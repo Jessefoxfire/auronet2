@@ -1,0 +1,600 @@
+{
+  "announcements": [
+    {
+      "author": "Farewell",
+      "authorUrl": "https://auronet.auroville.biz/group/farewell",
+      "date": "06/01 07:40 am",
+      "title": "Ira passes away",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101894"
+    },
+    {
+      "author": "Unity Pavilion",
+      "authorUrl": "https://auronet.auroville.biz/group/unity-pavilion",
+      "date": "05/01 05:55 pm",
+      "title": "The Mother’s Symbol, Matrimandir & The 12 Qualities",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101892"
+    },
+    {
+      "author": "Admissions & Terminations (formerly Entry Service)",
+      "authorUrl": "https://auronet.auroville.biz/group/admissions-terminations-formerly-entry-service",
+      "date": "05/01 04:30 pm",
+      "title": "Applying for the status of NEWCOMER & AUROVILIAN - ATR dated 05/01/2026",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101891"
+    },
+    {
+      "author": "Deven",
+      "authorUrl": "https://auronet.auroville.biz/profile/2244",
+      "date": "05/01 04:09 pm",
+      "title": "Expressing Gratitude",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101890"
+    },
+    {
+      "author": "Auroville Institute of Applied Technology - College (AIAT)",
+      "authorUrl": "https://auronet.auroville.biz/group/auroville-institute-applied-technology-college-aiat",
+      "date": "04/01 12:14 pm",
+      "title": "LIFE @ AIAT – Annual Newsletter 2025",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101886"
+    },
+    {
+      "author": "Sumit",
+      "authorUrl": "https://auronet.auroville.biz/profile/2112",
+      "date": "04/01 11:35 am",
+      "title": "Eco Service Pick-up Schedule: 05th – 10th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101885"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 04:56 pm",
+      "title": "Auroville Margazhi Festival 2026 - 10th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101877"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 04:32 pm",
+      "title": "Auroville Margazhi Festival 2026 - 9th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101876"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 04:20 pm",
+      "title": "Auroville Margazhi Festival 2026 - 8th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101875"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 03:44 pm",
+      "title": "Auroville Margazhi Festival 2026 - 7th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101874"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 02:56 pm",
+      "title": "Auroville Margazhi Festival 2026 - 6th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101873"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 12:49 pm",
+      "title": "Auroville Margazhi Festival 2026 - 5th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101869"
+    },
+    {
+      "author": "Bharat Nivas",
+      "authorUrl": "https://auronet.auroville.biz/group/bharat-nivas",
+      "date": "02/01 12:30 pm",
+      "title": "Auroville Margazhi Festival 2026 - 4th January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101868"
+    },
+    {
+      "author": "naturellement@a...",
+      "authorUrl": "https://auronet.auroville.biz/profile/1453",
+      "date": "02/01 11:01 am",
+      "title": "Karaoke at Bella Vita today, 2nd January",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101866"
+    },
+    {
+      "author": "Unity Pavilion",
+      "authorUrl": "https://auronet.auroville.biz/group/unity-pavilion",
+      "date": "02/01 10:20 am",
+      "title": "Sound Chakra Meditation",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101865"
+    },
+    {
+      "author": "William Antony",
+      "authorUrl": "https://auronet.auroville.biz/profile/2353",
+      "date": "01/01 06:16 pm",
+      "title": "Margazhi Mahotsav - Kolam Festival - 4th Jan Bharat Nivas",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101860"
+    },
+    {
+      "author": "Arpanaa",
+      "authorUrl": "https://auronet.auroville.biz/group/arpanaa",
+      "date": "01/01 10:05 am",
+      "title": "Welcoming the New Year with a Music Concert",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101856"
+    },
+    {
+      "author": "Auro-Traductions",
+      "authorUrl": "https://auronet.auroville.biz/group/auro-traductions",
+      "date": "31/12 08:55 pm",
+      "title": "செய்திகளும் குறிப்புகளும் (Tamil News)",
+      "type": "Newsletter",
+      "url": "https://auronet.auroville.biz/article/101852"
+    },
+    {
+      "author": "FoodLink",
+      "authorUrl": "https://auronet.auroville.biz/group/foodlink",
+      "date": "31/12 05:10 pm",
+      "title": "FoodLink closed for New Year",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101851"
+    },
+    {
+      "author": "FoodLink",
+      "authorUrl": "https://auronet.auroville.biz/group/foodlink",
+      "date": "31/12 05:10 pm",
+      "title": "FoodLink closed for New Year",
+      "type": "Announcement",
+      "url": "https://auronet.auroville.biz/article/101850"
+    }
+  ],
+  "discussions": [
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "07/01 10:17 am",
+      "title": "Daily one Thirukkural 07/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101896"
+    },
+    {
+      "author": "Kalyamurthy",
+      "authorUrl": "https://auronet.auroville.biz/profile/440",
+      "date": "06/01 07:48 am",
+      "title": "There Are No Shortcuts Except Surrender",
+      "type": "Discussion",
+      "url": "https://auronet.auroville.biz/article/101895"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "06/01 07:25 am",
+      "title": "Daily one Thirukkural 06/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101893"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "05/01 06:55 am",
+      "title": "Daily one Thirukkural 05/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101889"
+    },
+    {
+      "author": "Zech",
+      "authorUrl": "https://auronet.auroville.biz/profile/2791",
+      "date": "04/01 08:08 pm",
+      "title": "A Selected Few",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/zech/101887"
+    },
+    {
+      "author": "Pietro",
+      "authorUrl": "https://auronet.auroville.biz/profile/2464",
+      "date": "04/01 09:58 am",
+      "title": "Two or three things about the 3i/Atlas object.",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/pietro/101884"
+    },
+    {
+      "author": "Pietro",
+      "authorUrl": "https://auronet.auroville.biz/profile/2464",
+      "date": "04/01 09:47 am",
+      "title": "Two or three things about the 3i/Atlas object.",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/pietro/101883"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "04/01 09:25 am",
+      "title": "Daily one Thirukkural 04/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101881"
+    },
+    {
+      "author": "Anton",
+      "authorUrl": "https://auronet.auroville.biz/profile/71",
+      "date": "04/01 08:36 am",
+      "title": "Present college education",
+      "type": "Discussion",
+      "url": "https://auronet.auroville.biz/article/101880"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "03/01 07:13 am",
+      "title": "Daily one Thirukkural 03/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101879"
+    },
+    {
+      "author": "Pietro",
+      "authorUrl": "https://auronet.auroville.biz/profile/2464",
+      "date": "03/01 06:25 am",
+      "title": "… Unending education in progress",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/pietro/101878"
+    },
+    {
+      "author": "Lands for Auroville Unified (LFAU)",
+      "authorUrl": "https://auronet.auroville.biz/group/lands-auroville-unified-lfau",
+      "date": "02/01 01:38 pm",
+      "title": "John Mandeen : A Commemorative Photo Exhibition ‘Capturing Life’  ",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101872"
+    },
+    {
+      "author": "Lands for Auroville Unified (LFAU)",
+      "authorUrl": "https://auronet.auroville.biz/group/lands-auroville-unified-lfau",
+      "date": "02/01 01:38 pm",
+      "title": "John Mandeen : A Commemorative Photo Exhibition ‘Capturing Life’  ",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101870"
+    },
+    {
+      "author": "Lands for Auroville Unified (LFAU)",
+      "authorUrl": "https://auronet.auroville.biz/group/lands-auroville-unified-lfau",
+      "date": "02/01 01:38 pm",
+      "title": "John Mandeen : A Commemorative Photo Exhibition ‘Capturing Life’  ",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101871"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "02/01 05:46 am",
+      "title": "Daily one Thirukkural 2/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101863"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "02/01 05:42 am",
+      "title": "Daily one Thirukkural 01/01/2026",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101862"
+    },
+    {
+      "author": "Auroville Media Interface",
+      "authorUrl": "https://auronet.auroville.biz/group/auroville-media-interface",
+      "date": "01/01 06:47 pm",
+      "title": "With wishes for a New Year - The ATR anf ATSC Team",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101861"
+    },
+    {
+      "author": "Lands for Auroville Unified (LFAU)",
+      "authorUrl": "https://auronet.auroville.biz/group/lands-auroville-unified-lfau",
+      "date": "01/01 05:47 pm",
+      "title": "Happy New Year 2026!",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101859"
+    },
+    {
+      "author": "Auroville Media Interface",
+      "authorUrl": "https://auronet.auroville.biz/group/auroville-media-interface",
+      "date": "01/01 11:18 am",
+      "title": "New Year Greetings by Auroville Media Interface",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101858"
+    },
+    {
+      "author": "Auroville Media Interface",
+      "authorUrl": "https://auronet.auroville.biz/group/auroville-media-interface",
+      "date": "01/01 11:08 am",
+      "title": "New Year Greetings by Auroville Media Interface",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/pietro/101857"
+    },
+    {
+      "author": "Pietro",
+      "authorUrl": "https://auronet.auroville.biz/profile/2464",
+      "date": "01/01 09:25 am",
+      "title": "ĪŚA UPANIṢAD",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/pietro/101855"
+    },
+    {
+      "author": "Lakshay Dharan",
+      "authorUrl": "https://auronet.auroville.biz/profile/2230",
+      "date": "01/01 08:06 am",
+      "title": "Clarity in 2026",
+      "type": "General",
+      "url": "https://auronet.auroville.biz/article/101854"
+    },
+    {
+      "author": "Prasad",
+      "authorUrl": "https://auronet.auroville.biz/profile/94",
+      "date": "31/12 10:28 pm",
+      "title": "Mother's Dragons and Centenary Year Of Sri Aurobindo’s Siddhi Day (1926–2026)",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/prasad/101853"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "31/12 06:17 am",
+      "title": "Daily one Thirukkural 31/12/2025",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101843"
+    },
+    {
+      "author": "Boobalan",
+      "authorUrl": "https://auronet.auroville.biz/profile/1586",
+      "date": "31/12 06:12 am",
+      "title": "Daily one Thirukkural 30/12/2025",
+      "type": "Blog",
+      "url": "https://auronet.auroville.biz/blog/boobalan/101842"
+    }
+  ],
+  "links": [
+    {
+      "href": "https://auronet.auroville.biz/profile/1586",
+      "text": "Boobalan"
+    },
+    {
+      "href": "https://auronet.auroville.biz/blog/boobalan/101862",
+      "text": "Daily one Thirukkural 01/01/2026"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/auroville-media-interface",
+      "text": "Auroville Media  ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/article/101861",
+      "text": "With wishes for a New Year - The ATR anf ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/lands-auroville-unified-lfau",
+      "text": "Lands for Aurovi ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/article/101859",
+      "text": "Happy New Year 2026!"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/auroville-media-interface",
+      "text": "Auroville Media  ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/article/101858",
+      "text": "New Year Greetings by Auroville Media ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/auroville-media-interface",
+      "text": "Auroville Media  ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/blog/pietro/101857",
+      "text": "New Year Greetings by Auroville Media ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/profile/2464",
+      "text": "Pietro"
+    },
+    {
+      "href": "https://auronet.auroville.biz/blog/pietro/101855",
+      "text": "ĪŚA UPANIṢAD"
+    },
+    {
+      "href": "https://auronet.auroville.biz/profile/2230",
+      "text": "Lakshay Dharan"
+    },
+    {
+      "href": "https://auronet.auroville.biz/article/101854",
+      "text": "Clarity in 2026"
+    },
+    {
+      "href": "https://auronet.auroville.biz/profile/94",
+      "text": "Prasad"
+    },
+    {
+      "href": "https://auronet.auroville.biz/blog/prasad/101853",
+      "text": "Mother's Dragons and Centenary Year Of ..."
+    },
+    {
+      "href": "https://auronet.auroville.biz/profile/1586",
+      "text": "Boobalan"
+    },
+    {
+      "href": "https://auronet.auroville.biz/blog/boobalan/101843",
+      "text": "Daily one Thirukkural 31/12/2025"
+    },
+    {
+      "href": "https://auronet.auroville.biz/profile/1586",
+      "text": "Boobalan"
+    },
+    {
+      "href": "https://auronet.auroville.biz/blog/boobalan/101842",
+      "text": "Daily one Thirukkural 30/12/2025"
+    },
+    {
+      "href": "https://auronet.auroville.biz/posts/discussion-question-blog-general",
+      "text": "show more"
+    },
+    {
+      "href": "https://auronet.auroville.biz/category/announcement/latest",
+      "text": "Announcements"
+    },
+    {
+      "href": "https://aiis.auroville.org.in/events",
+      "text": "Events Calendar"
+    },
+    {
+      "href": "https://auronet.auroville.biz/category/report/latest",
+      "text": "Reports"
+    },
+    {
+      "href": "https://auronet.auroville.biz/category/newsletter/latest",
+      "text": "Newsletters"
+    },
+    {
+      "href": "https://auronet.auroville.biz/category/discussion/latest",
+      "text": "Discussions"
+    },
+    {
+      "href": "https://auronet.auroville.biz/category/question/latest",
+      "text": "Questions"
+    },
+    {
+      "href": "https://auronet.auroville.biz/listing/blog/latest",
+      "text": "Blogs"
+    },
+    {
+      "href": "https://auronet.auroville.biz/category/general/latest",
+      "text": "General Posts"
+    },
+    {
+      "href": "https://auronet.auroville.biz/good-news-thank-you-notes",
+      "text": "Good News & Thank You Notes"
+    },
+    {
+      "href": "https://auronet.auroville.biz/node/101797",
+      "text": "Av city of dawn and human unity"
+    },
+    {
+      "href": "https://auronet.auroville.biz/node/101696",
+      "text": "Concert by Korean traveling school"
+    },
+    {
+      "href": "https://auronet.auroville.biz/node/101695",
+      "text": "Concert by Korean traveling school"
+    },
+    {
+      "href": "https://auronet.auroville.biz/node/101694",
+      "text": "Concert by Korean traveling school"
+    },
+    {
+      "href": "https://auronet.auroville.biz/node/101689",
+      "text": "Prepare for the Month Ahead"
+    },
+    {
+      "href": "https://auronet.auroville.biz/good-news-thank-you-notes",
+      "text": ">> More"
+    },
+    {
+      "href": "https://auronet.auroville.biz/directory/userlist",
+      "text": "Auronet Users"
+    },
+    {
+      "href": "https://auronet.auroville.biz/groups",
+      "text": "Working Groups"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/admissions-terminations-formerly-entry-service",
+      "text": "Admissions & Terminations (formerly Entry Service)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/auroville-connect",
+      "text": "Auroville Connect"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/auroville-security-emergency-services-ases",
+      "text": "Auroville Security & Emergency Services (ASES)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/av-board-commerce-abc",
+      "text": "AV Board of Commerce (ABC)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/av-board-services-abs",
+      "text": "AV Board of Services (ABS)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/avf-legal",
+      "text": "AVF Legal"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/budget-coordination-committee-bcc",
+      "text": "Budget Coordination Committee (BCC)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/farm-group-avfg",
+      "text": "Farm Group (AVFG)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/farm-service",
+      "text": "Farm Service"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/funds-assets-management-committee-famc",
+      "text": "Funds & Assets Management Committee (FAMC)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/housing-service-hs",
+      "text": "Housing Service (HS)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/human-resources-service-hrs",
+      "text": "Human Resources Service (HRS)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/lavenir-dauroville-auroville-town-development-council-atdc",
+      "text": "L'avenir d'Auroville / Auroville Town Development Council (ATDC)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/land-board",
+      "text": "Land Board"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/matrimandir",
+      "text": "Matrimandir"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/ras-residents-assembly-service",
+      "text": "RAS (Residents' Assembly Service)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/group/working-committee-wc",
+      "text": "Working Committee (WC)"
+    },
+    {
+      "href": "https://auronet.auroville.biz/contact",
+      "text": "Contact Us"
+    },
+    {
+      "href": "https://auronet.auroville.biz/auronet-guidelines",
+      "text": "Auronet Guidelines"
+    },
+    {
+      "href": "https://auronet.auroville.biz/page/help",
+      "text": "Help"
+    }
+  ]
+}
