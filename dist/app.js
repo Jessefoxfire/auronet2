@@ -132,7 +132,7 @@ $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matc
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();
-Promise.all(['/assets/front-data.json','/assets/publish-groups.json','/assets/radio-episodes.json'].map(url=>fetch(url).then(response=>{if(!response.ok)throw Error('Unable to load community data');return response.json();}))).then(([posts,groups,radio])=>{data=posts;publishingGroups=groups;episodes=radio;renderSidebar();render();renderRadio();}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page, or continue on the original Auronet.','chat','https://auronet.auroville.biz/front');});
+Promise.all(['/assets/front-data.json','/assets/publish-groups.json','/assets/radio-episodes.json'].map(url=>fetch(url,{cache:"no-store"}).then(response=>{if(!response.ok)throw Error('Unable to load community data');return response.json();}))).then(([posts,groups,radio])=>{data=posts;publishingGroups=groups;episodes=radio;renderSidebar();render();renderRadio();}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page, or continue on the original Auronet.','chat','https://auronet.auroville.biz/front');});
 
 function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?1:matchMedia('(max-width:1100px)').matches?2:3;
