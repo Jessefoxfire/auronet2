@@ -1,32 +1,31 @@
-# Auronet recreation
+# AuroNet2 recreation
 
-A responsive, buildless recreation of Auronet's signed-in front page, based on the user's authenticated browser inspection on 22 November 2026. The original public entry-page recreation is retained at `/welcome.html`.
+A private, buildless recreation of the signed-in Auronet front page, inspected on 22–23 November 2026. `.openai/hosting.json` binds this repository to the existing owner-private Sites project. Preserve that audience.
 
-## Included
+## Current behavior
 
-- Original quote, page structure, artwork, and community links, with the user-supplied AuroNet2 branding. Copied posts have been cleared from both main public-feed sections at the user’s request.
-- Public/private feed switching; announcements, reports, newsletters, discussions, blogs, general posts; searchable post lists; category filters; expanding lists; and keyboard-accessible feed tabs.
-- Hot Topics with Most Commented and Most Viewed. Both were empty in the source during inspection.
-- Latest Comments links to the original feed. Its embedded service was unavailable during inspection; comment text has not been invented.
-- Private group post and issue snapshots; profile and group links.
-- Publishing modal with individual/group choices, four observed group memberships, and verified group-specific Article/Blog links. Individual publishing offers Good News & Thank You Notes, Article, and Blog.
-- News & Notes PDF links, a radio carousel using the original episode titles, thumbnails, and destinations, a live weather embed, event resources, working groups, and mobile navigation.
-- Working `/front/` and `/front/member/` routes, plus URL-persisted feed/search/filter selections.
+- Colorful responsive community board, user-supplied white wordmark, aerial banner, courtyard frame, soft shadows and pointer highlights.
+- Curved shaded Public and Private controls, keyboard-accessible feed tabs, URL-persisted filters/search and radio carousel.
+- Copied public announcements/discussions, good-news entries and working-group entries remain cleared as requested.
+- Internal navigation stays in AuroNet2. About, Guidelines and a 110-record reference snapshot use the shared design. The library supports category/document search. Unmigrated documents show an explicit unavailable state. Static route entry points support direct navigation and refresh.
+- Private-feed titles and issue summaries remain snapshot data. Full post/issue text and a member directory have not been migrated. Group pages remain empty.
+- Publish choices open a local draft editor. Drafts save only in this browser's localStorage and are not posted or shared with the original Auronet. The welcome page enters this gated recreation rather than redirecting authentication to the legacy site.
+- Events/Bazaar open local landing pages with explicit links to their separate services. PDFs, radio and weather retain their external sources.
 
-This is a privately hosted snapshot recreation, not a replacement Auronet backend. Authentication, full post reading, comments, posting, profiles, member directories, and external community services continue on the original domains. No credentials or authenticated session data are copied. No live posts or comments were submitted during inspection or testing. Post titles and dates are the inspected snapshot, not a live synchronized feed.
+## Security boundary
 
-## Preview
+The hosting permission currently restricts the whole site to the owner. Public/Private is a display control, not application authorization: the snapshot data is in downloadable static assets. Do not expand sharing with confidential group/member data bundled in the client. This is not a production membership backend and has not had a penetration test.
+
+Before a resident launch, implement server-side authentication and per-record/group authorization, protected file storage, secure session handling, administrator MFA/passkeys, input validation/sanitization, CSRF protection for cookie-authenticated writes, upload controls, rate limits, monitoring and tested backups. Do not store secrets or sensitive draft content in browser localStorage. Assess third-party embeds and enforce a tested Content Security Policy and other response headers through the hosting runtime. No claim is made that these controls are already implemented.
+
+Imported reference HTML is sanitized to a narrow set of text/table/link/image elements with no scripts, event handlers, forms or inline styles. Source credentials and authenticated cookies are not copied. No original posts or comments were submitted during inspection or testing.
+
+## Preview and validation
 
 `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`
 
-No dependency installation or build is required. JavaScript validation: `node --check dist/app.js`.
+No dependency installation or build is required. Syntax checks: `node --check dist/app.js` and `node --check dist/navigation.js`.
 
-## Assets and source
+## Sources
 
-Reference: https://auronet.auroville.biz/front
-
-The Auronet logo, urn artwork, News & Notes bird, and entry-page courtyard photograph are preserved from the original site. Radio and weather embeds use the same public sources as Auronet. Fonts are DM Sans and Manrope from Google Fonts, with system sans-serif fallbacks.
-
-## Visual design
-
-A richer cobalt, teal, coral, and lavender palette, courtyard photography, softly elevated cards, and category accents. Pointer highlights are scheduled once per animation frame and use delegated events so dynamically rendered posts retain their hover behavior. Keyboard focus remains visible; reduced-motion and touch preferences disable pointer glows and motion.
+Original reference: https://auronet.auroville.biz/front . User-supplied branding/aerial photograph; original courtyard/urn/newsletter artwork; Auroville Radio TV and weather sources. Fonts use Google Fonts with system fallbacks. Reduced-motion preferences disable pointer animation.

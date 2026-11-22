@@ -13,7 +13,7 @@ document.querySelectorAll('dialog').forEach(dialog => {
 document.querySelector('#search-form').addEventListener('submit', event => {
   event.preventDefault();
   const query = document.querySelector('#search-query').value.trim();
-  if (query) window.location.assign('https://auronet.auroville.biz/search/node/' + encodeURIComponent(query));
+  if (query) window.location.assign('/references/?q=' + encodeURIComponent(query));
 });
 const mobileToggle = document.querySelector('.mobile-resources');
 const mobileNav = document.querySelector('#mobile-nav');

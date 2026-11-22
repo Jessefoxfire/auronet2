@@ -9,11 +9,11 @@ let publishingGroups = [];
 let episodes = [];
 let radioStart = 0;
 const panel = $('#feed-panel');
-const isPrivatePath = location.pathname.includes('/member');
+const isPrivatePath = () => location.pathname.includes('/member');
 const normal = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase();
 function readURL() {
  const params = new URLSearchParams(location.search);
- state.scope = params.has('scope') ? (params.get('scope') === 'private' ? 'private' : 'public') : (isPrivatePath ? 'private' : 'public');
+ state.scope = params.has('scope') ? (params.get('scope') === 'private' ? 'private' : 'public') : (isPrivatePath() ? 'private' : 'public');
  state.tab = ['latest','hot','comments'].includes(params.get('tab')) ? params.get('tab') : 'latest';
  state.filter = ['Announcement','Report','Newsletter','Discussion','Question','Blog','General'].includes(params.get('filter')) ? params.get('filter') : 'all';
  state.query = params.get('q') || '';
@@ -21,7 +21,7 @@ function readURL() {
 }
 function writeURL() {
  const params = new URLSearchParams();
- if(state.scope !== 'public' || isPrivatePath) params.set('scope',state.scope);
+ if(state.scope !== 'public' || isPrivatePath()) params.set('scope',state.scope);
  if(state.tab !== 'latest') params.set('tab',state.tab);
  if(state.filter !== 'all') params.set('filter',state.filter);
  if(state.query) params.set('q',state.query);
@@ -43,18 +43,18 @@ function section(title,posts,id,showEmpty=false) {
 function empty(title,description,iconName='chat',link='',label='Open original Auronet') {
  return `<div class="empty-state">${icon(iconName)}<h2>${escapeHTML(title)}</h2><p>${escapeHTML(description)}</p>${link?`<a href="${escapeHTML(link)}" ${external}>${escapeHTML(label)}</a>`:`<button data-reset>Clear filters</button>`}</div>`;
 }
-const groupPosts = [{author:'Miraculous Productions',authorUrl:'https://auronet.auroville.biz/group/miraculous-productions',title:'Tani Illai is On Tonight!',url:'https://auronet.auroville.biz/article/87372',date:'20/11 07:57 pm',type:'General'}];
+const groupPosts = [{author:'Miraculous Productions',authorUrl:'/group/miraculous-productions',title:'Tani Illai is On Tonight!',url:'/article/87372',date:'20/11 07:57 pm',type:'General'}];
 const issues = [
- {group:'AV Board of Services (ABS)',date:'17 Feb / 07:25 pm',title:'Job Opportunities Link',url:'https://auronet.auroville.biz/issue/224'},
- {group:'AV Board of Services (ABS)',date:'17 Feb / 07:24 pm',title:'Job Opportunities Link',url:'https://auronet.auroville.biz/issue/223'},
- {group:'Auroville Collective',date:'31 Oct / 04:08 pm',title:'announcment: Visitor Center Cafeteria',url:'https://auronet.auroville.biz/issue/219'},
- {group:'Auroville Collective',date:'31 Jul / 09:33 pm',title:'La Piscine new schedule',url:'https://auronet.auroville.biz/issue/215'},
- {group:'Auroville Collective',date:'28 Jun / 03:25 pm',title:'U.S. Citizens Wishing to Vote',url:'https://auronet.auroville.biz/issue/201'},
- {group:'Auroville Collective',date:'28 Apr / 10:14 pm',title:'Bonne fete Charu!!!!',url:'https://auronet.auroville.biz/issue/198'},
- {group:'Auroville Collective',date:'21 Apr / 07:47 pm',title:'Meditation for Service Tree',url:'https://auronet.auroville.biz/issue/195'},
- {group:'Auroville Collective',date:'18 Mar / 10:40 pm',title:'mindset',url:'https://auronet.auroville.biz/issue/187'},
- {group:'Auroville Collective',date:'23 Feb / 09:34 am',title:'Electronic Gadget',url:'https://auronet.auroville.biz/issue/184'},
- {group:'Auroville Collective',date:'02 Jan / 09:19 am',title:'POUR TOUS ASPIRATION OPEN AGAIN',url:'https://auronet.auroville.biz/issue/181'}
+ {group:'AV Board of Services (ABS)',date:'17 Feb / 07:25 pm',title:'Job Opportunities Link',url:'/issue/224'},
+ {group:'AV Board of Services (ABS)',date:'17 Feb / 07:24 pm',title:'Job Opportunities Link',url:'/issue/223'},
+ {group:'Auroville Collective',date:'31 Oct / 04:08 pm',title:'announcment: Visitor Center Cafeteria',url:'/issue/219'},
+ {group:'Auroville Collective',date:'31 Jul / 09:33 pm',title:'La Piscine new schedule',url:'/issue/215'},
+ {group:'Auroville Collective',date:'28 Jun / 03:25 pm',title:'U.S. Citizens Wishing to Vote',url:'/issue/201'},
+ {group:'Auroville Collective',date:'28 Apr / 10:14 pm',title:'Bonne fete Charu!!!!',url:'/issue/198'},
+ {group:'Auroville Collective',date:'21 Apr / 07:47 pm',title:'Meditation for Service Tree',url:'/issue/195'},
+ {group:'Auroville Collective',date:'18 Mar / 10:40 pm',title:'mindset',url:'/issue/187'},
+ {group:'Auroville Collective',date:'23 Feb / 09:34 am',title:'Electronic Gadget',url:'/issue/184'},
+ {group:'Auroville Collective',date:'02 Jan / 09:19 am',title:'POUR TOUS ASPIRATION OPEN AGAIN',url:'/issue/181'}
 ];
 function render() {
  if(!data) return;
@@ -67,14 +67,14 @@ function render() {
  $('#feed-eyebrow').textContent=state.scope==='private'?'YOUR GROUPS, YOUR COMMUNITY':'THE COMMUNITY BOARD';
  document.title=(state.scope==='private'?'Home — Private':state.tab==='hot'?'Hot Topics':state.tab==='comments'?'Latest Comments':'Home')+' | Auronet';
  if(state.tab==='hot'){
-  panel.innerHTML=`<div class="topic-sorts" role="group" aria-label="Topic ranking"><button data-sort="commented" class="${state.sort==='commented'?'selected':''}" aria-pressed="${state.sort==='commented'}">Most commented</button><button data-sort="viewed" class="${state.sort==='viewed'?'selected':''}" aria-pressed="${state.sort==='viewed'}">Most viewed</button></div>${empty('No hot topics this month','There are no '+(state.sort==='viewed'?'most-viewed':'most-commented')+' topics to show for the last month.','chat',state.sort==='viewed'?'https://auronet.auroville.biz/most-viewed':'https://auronet.auroville.biz/hot-topics','View on Auronet')}`;
+  panel.innerHTML=`<div class="topic-sorts" role="group" aria-label="Topic ranking"><button data-sort="commented" class="${state.sort==='commented'?'selected':''}" aria-pressed="${state.sort==='commented'}">Most commented</button><button data-sort="viewed" class="${state.sort==='viewed'?'selected':''}" aria-pressed="${state.sort==='viewed'}">Most viewed</button></div>${empty('No hot topics this month','There are no '+(state.sort==='viewed'?'most-viewed':'most-commented')+' topics to show for the last month.','chat')}`;
  } else if(state.tab==='comments'){
-  panel.innerHTML=`<h2 class="view-heading">Latest comments</h2>${empty('Continue the conversation','Follow the latest community discussion and join the conversation on Auronet.','chat','https://auronet.auroville.biz/latest-comments/'+state.scope,'Open latest comments')}<div class="guidelines-note">A reminder for our conversations: reflect before speaking, keep a calm tone, and contribute with care.</div>`;
+  panel.innerHTML=`<h2 class="view-heading">Latest comments</h2>${empty('No comments yet','There are no comments to display.','chat')}<div class="guidelines-note">A reminder for our conversations: reflect before speaking, keep a calm tone, and contribute with care.</div>`;
  } else if(state.scope==='private'){
   const posts=groupPosts.filter(matches);
   const matchingIssues=issues.filter(issue=>(!state.query||normal([issue.title,issue.group].join(' ')).includes(normal(state.query)))&&(state.filter==='all'||state.filter==='General'));
   const expanded=state.expanded.has('issues');
-  panel.innerHTML=`<p class="private-note">${icon('lock')} Visible to you and your group members only.</p>${posts.length?section('All posts from my groups',posts,'private'):empty('No matching group posts','Try another search or clear the filters.','users')}<section class="private-issues"><h2>Issues in my groups</h2>${matchingIssues.length?matchingIssues.slice(0,expanded?100:4).map(issue=>`<article class="issue-row"><span>${escapeHTML(issue.group)} · ${escapeHTML(issue.date)}</span><a href="${issue.url}" ${external}>${escapeHTML(issue.title)}</a></article>`).join(''):'<p class="section-description">No matching issues.</p>'}${matchingIssues.length>4?`<button class="show-more" data-expand="issues" aria-expanded="${expanded}">${expanded?'Show fewer':'Show more issues'} ${icon('down')}</button>`:''}</section><section class="private-issues"><h2>My issues</h2><p class="section-description">You haven’t posted any issues.</p><a class="text-button" href="https://auronet.auroville.biz/issues" ${external}>Browse all issues</a></section>`;
+  panel.innerHTML=`<p class="private-note">${icon('lock')} Visible to you and your group members only.</p>${posts.length?section('All posts from my groups',posts,'private'):empty('No matching group posts','Try another search or clear the filters.','users')}<section class="private-issues"><h2>Issues in my groups</h2>${matchingIssues.length?matchingIssues.slice(0,expanded?100:4).map(issue=>`<article class="issue-row"><span>${escapeHTML(issue.group)} · ${escapeHTML(issue.date)}</span><a href="${issue.url}" ${external}>${escapeHTML(issue.title)}</a></article>`).join(''):'<p class="section-description">No matching issues.</p>'}${matchingIssues.length>4?`<button class="show-more" data-expand="issues" aria-expanded="${expanded}">${expanded?'Show fewer':'Show more issues'} ${icon('down')}</button>`:''}</section><section class="private-issues"><h2>My issues</h2><p class="section-description">You haven’t posted any issues.</p><a class="text-button" href="/issues" ${external}>Browse all issues</a></section>`;
  } else {
   const announcements=data.announcements.filter(matches),discussions=data.discussions.filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
@@ -82,6 +82,7 @@ function render() {
   if(!announcements.length&&!discussions.length&&!showEmptySections) panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
  }
  panel.setAttribute('aria-busy','false');
+ window.AuroNetNavigation?.refresh();
 }
 function renderSidebar(){
  const good=data.goodNews || [];
@@ -125,18 +126,18 @@ $$('[name="publish-as"]').forEach(radio=>radio.addEventListener('change',()=>{
    $('#group-types').innerHTML=group?'<div class="publish-types">'+group.links.map(link=>`<a href="${escapeHTML(link.url)}" ${external}><span><strong>${escapeHTML(link.label)}</strong><small>${link.label==='Article'?'Announcements, discussions, reports, newsletters & general posts.':'Personal views, ideas, literature, and experiences.'}</small></span>${icon('chevron')}</a>`).join('')+'</div>':'';
   });
  }else{
-  const types=[['Good news & thank you notes','Celebrate good things happening in the community.','https://auronet.auroville.biz/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','https://auronet.auroville.biz/node/add/article?gids%5B%5D=134&format=lightbox2'],['Blog','Personal views, ideas, literature, and experiences.','https://auronet.auroville.biz/node/add/blog?gids%5B%5D=134&format=lightbox2']];
+  const types=[['Good news & thank you notes','Celebrate good things happening in the community.','/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','/node/add/article?gids%5B%5D=134&format=lightbox2'],['Blog','Personal views, ideas, literature, and experiences.','/node/add/blog?gids%5B%5D=134&format=lightbox2']];
   $('#publish-options').innerHTML='<div class="publish-types">'+types.map(type=>`<a href="${escapeHTML(type[2])}" ${external}><span><strong>${escapeHTML(type[0])}</strong><small>${escapeHTML(type[1])}</small></span>${icon('chevron')}</a>`).join('')+'</div>';
  }
 }));
-$('#global-search').addEventListener('submit',event=>{event.preventDefault();const query=$('#global-query').value.trim();if(!query)return;setState({query,tab:'latest',filter:'all'});searchDialog.close();$('#main').scrollIntoView();$('#feed-query').focus({preventScroll:true});});
-$('#global-query').addEventListener('input',event=>$('.original-search').href='https://auronet.auroville.biz/search/node/'+encodeURIComponent(event.target.value.trim()));
+$('#global-search').addEventListener('submit',event=>{event.preventDefault();const query=$('#global-query').value.trim();if(!query)return;if(window.AuroNetNavigation)window.AuroNetNavigation.go('/?q='+encodeURIComponent(query));else setState({query,tab:'latest',filter:'all'});searchDialog.close();$('#main').scrollIntoView();$('#feed-query').focus({preventScroll:true});});
+$('#global-query').addEventListener('input',event=>$('.original-search').href='/references/?q='+encodeURIComponent(event.target.value.trim()));
 $('.nav-toggle').addEventListener('click',event=>{const button=event.currentTarget;const expanded=$('#main-nav').classList.toggle('expanded');button.setAttribute('aria-expanded',String(expanded));button.setAttribute('aria-label',expanded?'Hide navigation':'Show navigation');});
 $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();
-Promise.all(['/assets/front-data.json','/assets/publish-groups.json','/assets/radio-episodes.json'].map(url=>fetch(url,{cache:"no-store"}).then(response=>{if(!response.ok)throw Error('Unable to load community data');return response.json();}))).then(([posts,groups,radio])=>{data=posts;publishingGroups=groups;episodes=radio;renderSidebar();render();renderRadio();}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page, or continue on the original Auronet.','chat','https://auronet.auroville.biz/front');});
+Promise.all(['/assets/front-data.json','/assets/publish-groups.json','/assets/radio-episodes.json'].map(url=>fetch(url,{cache:"no-store"}).then(response=>{if(!response.ok)throw Error('Unable to load community data');return response.json();}))).then(([posts,groups,radio])=>{data=posts;publishingGroups=groups;episodes=radio;renderSidebar();render();renderRadio();}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
 
 function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?1:matchMedia('(max-width:1100px)').matches?2:3;

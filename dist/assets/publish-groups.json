@@ -5,11 +5,11 @@
     "links": [
       {
         "label": "Article",
-        "url": "https://auronet.auroville.biz/node/add/article?gids[]=88874&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Article&group=88874"
       },
       {
         "label": "Blog",
-        "url": "https://auronet.auroville.biz/node/add/blog?gids[]=88874&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Blog&group=88874"
       }
     ]
   },
@@ -19,11 +19,11 @@
     "links": [
       {
         "label": "Article",
-        "url": "https://auronet.auroville.biz/node/add/article?gids[]=46556&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Article&group=46556"
       },
       {
         "label": "Blog",
-        "url": "https://auronet.auroville.biz/node/add/blog?gids[]=46556&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Blog&group=46556"
       }
     ]
   },
@@ -33,11 +33,11 @@
     "links": [
       {
         "label": "Article",
-        "url": "https://auronet.auroville.biz/node/add/article?gids[]=86904&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Article&group=86904"
       },
       {
         "label": "Blog",
-        "url": "https://auronet.auroville.biz/node/add/blog?gids[]=86904&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Blog&group=86904"
       }
     ]
   },
@@ -47,11 +47,11 @@
     "links": [
       {
         "label": "Article",
-        "url": "https://auronet.auroville.biz/node/add/article?gids[]=85947&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Article&group=85947"
       },
       {
         "label": "Blog",
-        "url": "https://auronet.auroville.biz/node/add/blog?gids[]=85947&format=lightbox2&format=lightbox2"
+        "url": "/compose/?type=Blog&group=85947"
       }
     ]
   }
