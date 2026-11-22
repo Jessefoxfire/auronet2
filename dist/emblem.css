@@ -1,0 +1,5 @@
+/* Preserve the supplied emblem and its natural proportions. */
+.brand img.emblem{width:64px;height:66px;object-fit:contain;filter:drop-shadow(0 3px 6px #133d4733)}
+.brand:hover{filter:drop-shadow(0 0 10px #ffce4c50)}
+.footer-inner>div img.emblem,.footer-brand img.emblem{width:42px;height:44px;object-fit:contain;filter:none;opacity:1}
+@media(max-width:760px){.brand img.emblem{width:54px;height:56px}}
