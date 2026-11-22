@@ -18,3 +18,5 @@ dialog{border-color:#dce6f6;box-shadow:0 24px 90px #263b7038;background:linear-g
 .hero-photo figcaption>span,.post-badge,.snapshot-label,.side-label,.feed-topline .eyebrow{font-size:12px}.hero-photo figcaption>span{font-size:10px}.category-links button,.category-links a{font-size:14px}.feed-search input,.select-wrap select{font-size:14px}
 @media(max-width:760px){.hero-photo figcaption{font-size:11px;line-height:1.4}.hero-photo figcaption>span{display:none}.banner-intro>.eyebrow{font-size:10px}.banner-intro>p{font-size:14px}.scope-tab small{font-size:12px}.feed-topline .eyebrow,.snapshot-label{font-size:10px}.feed-tabs button{font-size:14px;padding-left:7px;padding-right:7px}.post-author{font-size:14px}.post-date{font-size:12px}.select-wrap select,.filter-bar .select-wrap select,.feed-search input{font-size:14px}}
 @media(max-width:370px){.feed-tabs button{font-size:12px}}
+.post-section .empty-state h2{display:block;text-align:center;color:#62738b;font-size:21px;margin:7px 0}
+.post-section .empty-state h2::before{display:none}

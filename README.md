@@ -4,7 +4,7 @@ A responsive, buildless recreation of Auronet's signed-in front page, based on t
 
 ## Included
 
-- Original logo, quote, page structure, artwork, community links, and observed post titles and metadata.
+- Original quote, page structure, artwork, and community links, with the user-supplied AuroNet2 branding. Copied posts have been cleared from both main public-feed sections at the user’s request.
 - Public/private feed switching; announcements, reports, newsletters, discussions, blogs, general posts; searchable post lists; category filters; expanding lists; and keyboard-accessible feed tabs.
 - Hot Topics with Most Commented and Most Viewed. Both were empty in the source during inspection.
 - Latest Comments links to the original feed. Its embedded service was unavailable during inspection; comment text has not been invented.
