@@ -11,32 +11,16 @@
       "text": "Daily one Thirukkural 01/01/2026"
     },
     {
-      "href": "https://auronet.auroville.biz/group/auroville-media-interface",
-      "text": "Auroville Media  ..."
-    },
-    {
       "href": "https://auronet.auroville.biz/article/101861",
       "text": "With wishes for a New Year - The ATR anf ..."
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/lands-auroville-unified-lfau",
-      "text": "Lands for Aurovi ..."
     },
     {
       "href": "https://auronet.auroville.biz/article/101859",
       "text": "Happy New Year 2026!"
     },
     {
-      "href": "https://auronet.auroville.biz/group/auroville-media-interface",
-      "text": "Auroville Media  ..."
-    },
-    {
       "href": "https://auronet.auroville.biz/article/101858",
       "text": "New Year Greetings by Auroville Media ..."
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/auroville-media-interface",
-      "text": "Auroville Media  ..."
     },
     {
       "href": "https://auronet.auroville.biz/blog/pietro/101857",
@@ -123,26 +107,6 @@
       "text": "Good News & Thank You Notes"
     },
     {
-      "href": "https://auronet.auroville.biz/node/101797",
-      "text": "Av city of dawn and human unity"
-    },
-    {
-      "href": "https://auronet.auroville.biz/node/101696",
-      "text": "Concert by Korean traveling school"
-    },
-    {
-      "href": "https://auronet.auroville.biz/node/101695",
-      "text": "Concert by Korean traveling school"
-    },
-    {
-      "href": "https://auronet.auroville.biz/node/101694",
-      "text": "Concert by Korean traveling school"
-    },
-    {
-      "href": "https://auronet.auroville.biz/node/101689",
-      "text": "Prepare for the Month Ahead"
-    },
-    {
       "href": "https://auronet.auroville.biz/good-news-thank-you-notes",
       "text": ">> More"
     },
@@ -153,74 +117,6 @@
     {
       "href": "https://auronet.auroville.biz/groups",
       "text": "Working Groups"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/admissions-terminations-formerly-entry-service",
-      "text": "Admissions & Terminations (formerly Entry Service)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/auroville-connect",
-      "text": "Auroville Connect"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/auroville-security-emergency-services-ases",
-      "text": "Auroville Security & Emergency Services (ASES)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/av-board-commerce-abc",
-      "text": "AV Board of Commerce (ABC)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/av-board-services-abs",
-      "text": "AV Board of Services (ABS)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/avf-legal",
-      "text": "AVF Legal"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/budget-coordination-committee-bcc",
-      "text": "Budget Coordination Committee (BCC)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/farm-group-avfg",
-      "text": "Farm Group (AVFG)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/farm-service",
-      "text": "Farm Service"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/funds-assets-management-committee-famc",
-      "text": "Funds & Assets Management Committee (FAMC)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/housing-service-hs",
-      "text": "Housing Service (HS)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/human-resources-service-hrs",
-      "text": "Human Resources Service (HRS)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/lavenir-dauroville-auroville-town-development-council-atdc",
-      "text": "L'avenir d'Auroville / Auroville Town Development Council (ATDC)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/land-board",
-      "text": "Land Board"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/matrimandir",
-      "text": "Matrimandir"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/ras-residents-assembly-service",
-      "text": "RAS (Residents' Assembly Service)"
-    },
-    {
-      "href": "https://auronet.auroville.biz/group/working-committee-wc",
-      "text": "Working Committee (WC)"
     },
     {
       "href": "https://auronet.auroville.biz/contact",
@@ -234,5 +130,7 @@
       "href": "https://auronet.auroville.biz/page/help",
       "text": "Help"
     }
-  ]
+  ],
+  "goodNews": [],
+  "workingGroups": []
 }

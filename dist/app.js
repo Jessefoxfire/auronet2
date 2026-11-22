@@ -84,11 +84,14 @@ function render() {
  panel.setAttribute('aria-busy','false');
 }
 function renderSidebar(){
- const good=data.links.filter(link=>/\/node\/101(797|696|695|694|689)$/.test(link.href));
- $('#good-news-links').innerHTML=good.slice(0,3).map(link=>`<a href="${escapeHTML(link.href)}" ${external}>${escapeHTML(link.text)}</a>`).join('');
- const start=data.links.findIndex(link=>link.text==='Working Groups');
- const groups=data.links.slice(start+1).filter(link=>link.href.includes('/group/'));
- $('#working-group-links').innerHTML=groups.map(link=>`<a href="${escapeHTML(link.href)}" ${external}>${escapeHTML(link.text)}</a>`).join('');
+ const good=data.goodNews || [];
+ $('#good-news-links').innerHTML=good.length ? good.slice(0,3).map(link=>`<a href="${escapeHTML(link.href)}" ${external}>${escapeHTML(link.text)}</a>`).join('') : '<p>No posts yet.</p>';
+ $('.good-news .side-more').hidden=!good.length;
+ $('.good-news .side-more').style.display=good.length?'':'none';
+ const groups=data.workingGroups || [];
+ $('#working-group-links').innerHTML=groups.length ? groups.map(link=>`<a href="${escapeHTML(link.href)}" ${external}>${escapeHTML(link.text)}</a>`).join('') : '<p>No working groups to display.</p>';
+ $('.groups-more').hidden=!groups.length;
+ $('.groups-more').style.display=groups.length?'':'none';
 }
 $$('.scope-tab').forEach(button=>button.addEventListener('click',()=>setState({scope:button.dataset.scope,tab:'latest',filter:'all',query:''})));
 $$('.feed-tabs button').forEach(button=>button.addEventListener('click',()=>setState({tab:button.dataset.tab})));
