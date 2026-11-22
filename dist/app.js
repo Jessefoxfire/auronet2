@@ -146,3 +146,24 @@ function renderRadio() {
 $('#radio-previous').addEventListener('click',()=>{radioStart=Math.max(0,radioStart-1);renderRadio();});
 $('#radio-next').addEventListener('click',()=>{radioStart++;renderRadio();});
 window.addEventListener('resize',()=>{if(episodes.length)renderRadio();});
+
+// A single, frame-scheduled highlight follows the pointer on interactive surfaces.
+const glowPreference = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+let glowFrame = 0;
+let glowTarget = null;
+let glowPoint = null;
+document.addEventListener('pointermove', event => {
+ if (!glowPreference.matches || event.pointerType !== 'mouse') return;
+ const target = event.target.closest('.side-card, .post-row, .radio-card, .publish-button');
+ if (!target) return;
+ glowTarget = target;
+ glowPoint = {x:event.clientX,y:event.clientY};
+ if (glowFrame) return;
+ glowFrame = requestAnimationFrame(() => {
+  glowFrame = 0;
+  if (!glowTarget?.isConnected || !glowPoint) return;
+  const bounds = glowTarget.getBoundingClientRect();
+  glowTarget.style.setProperty('--glow-x', (glowPoint.x - bounds.left) + 'px');
+  glowTarget.style.setProperty('--glow-y', (glowPoint.y - bounds.top) + 'px');
+ });
+}, {passive:true});

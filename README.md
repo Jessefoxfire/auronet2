@@ -26,3 +26,7 @@ No dependency installation or build is required. JavaScript validation: `node --
 Reference: https://auronet.auroville.biz/front
 
 The Auronet logo, urn artwork, News & Notes bird, and entry-page courtyard photograph are preserved from the original site. Radio and weather embeds use the same public sources as Auronet. Fonts are DM Sans and Manrope from Google Fonts, with system sans-serif fallbacks.
+
+## Visual design
+
+A richer cobalt, teal, coral, and lavender palette, courtyard photography, softly elevated cards, and category accents. Pointer highlights are scheduled once per animation frame and use delegated events so dynamically rendered posts retain their hover behavior. Keyboard focus remains visible; reduced-motion and touch preferences disable pointer glows and motion.
