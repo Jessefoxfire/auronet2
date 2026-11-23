@@ -68,7 +68,7 @@ async function nativeVerifyCsrf(request,env){
  if(!ok)throw new HttpError(403,'Please refresh this page and try again.');
 }
 function nativeEmail(value){if(typeof value!=='string'||value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw new HttpError(400,'Enter a valid email address.');return value.trim().toLowerCase();}
-function nativePassword(value){if(typeof value!=='string'||value.length<15||value.length>128)throw new HttpError(400,'Use a password with 15 to 128 characters.');return value;}
+function nativePassword(value){if(typeof value!=='string'||value.length<6||value.length>128)throw new HttpError(400,'Use a password with 6 to 128 characters.');return value;}
 async function nativeStartSession(env,credentials){
  const result=await nativeFirebase(env,'accounts:lookup',{idToken:credentials.idToken}),account=result.users?.[0];
  if(!account||account.disabled||account.localId!==credentials.localId)throw new HttpError(401,'Email or password is incorrect.');
@@ -80,7 +80,7 @@ async function nativeAuthApi(request,env,path){
  if(!env.DB||!env.BUCKET||!env.OWNER_EMAIL)throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
  const rateUser={id:'auth-ip:'+await digest(env,(request.headers.get('cf-connecting-ip')||'unattributed').slice(0,64))};
  await rateLimit(env,rateUser,'auth-api',60);
- if(path==='/api/auth/config'&&request.method==='GET'){const token=await nativeCsrf(env);return json({configured:nativeConfigured(env),csrfToken:token,minimumPasswordLength:15},200,{'set-cookie':nativeSetCookie(nativeCsrfName,token,1200)});}
+ if(path==='/api/auth/config'&&request.method==='GET'){const token=await nativeCsrf(env);return json({configured:nativeConfigured(env),csrfToken:token,minimumPasswordLength:6},200,{'set-cookie':nativeSetCookie(nativeCsrfName,token,1200)});}
  if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
  await nativeVerifyCsrf(request,env);
  if(path==='/api/auth/logout')return json({ok:true},200,{'set-cookie':nativeSetCookie(nativeCookieName,'signed-out',nativeSessionMs/1000)});

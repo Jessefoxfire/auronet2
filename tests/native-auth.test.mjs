@@ -6,14 +6,14 @@ const base='https://account.example.test',password='A long preview passphrase 12
 const asset=body=>({type:'text/html',body:Buffer.from(body).toString('base64')});
 const app=createWorker({publicAccess:true,assets:{'/index.html':asset('<h1>App</h1>')},routes:{'/':'/index.html','/account/':'/index.html','/admin/users/':'/index.html','/references/':'/index.html'},privateData:{groups:[],groupPosts:[],issues:[],eventsSeed:{events:[]}}});
 function context(){
- const store=setup(),jar=new Map(),accounts=new Map(),requests=[];let uid=0;
+ const store=setup(),jar=new Map(),accounts=new Map(),passwords=new Map(),requests=[];let uid=0;
  store.env.FIREBASE_API_KEY='preview-api-key-not-a-real-credential';store.env.FIREBASE_PROJECT_ID='preview-auronet';
  store.env.FIREBASE_FETCH=async(url,options)=>{
   const action=new URL(url).pathname.split('/').pop(),data=options.headers['content-type']==='application/json'?JSON.parse(options.body):Object.fromEntries(new URLSearchParams(options.body));requests.push({action,data});
   const failure=code=>new Response(JSON.stringify({error:{message:code}}),{status:400});
   const credentials=account=>({localId:account.localId,idToken:'id-'+account.localId,refreshToken:'refresh-'+account.localId,expiresIn:'3600'});
-  if(action==='accounts:signUp'){if([...accounts.values()].some(a=>a.email===data.email))return failure('EMAIL_EXISTS');const account={localId:'native-'+(++uid),email:data.email,emailVerified:false,displayName:'',validSince:'0'};accounts.set(account.localId,account);return Response.json(credentials(account));}
-  if(action==='accounts:signInWithPassword'){const a=[...accounts.values()].find(a=>a.email===data.email);return a&&data.password===password?Response.json(credentials(a)):failure('INVALID_LOGIN_CREDENTIALS');}
+  if(action==='accounts:signUp'){if([...accounts.values()].some(a=>a.email===data.email))return failure('EMAIL_EXISTS');const account={localId:'native-'+(++uid),email:data.email,emailVerified:false,displayName:'',validSince:'0'};accounts.set(account.localId,account);passwords.set(account.localId,data.password);return Response.json(credentials(account));}
+  if(action==='accounts:signInWithPassword'){const a=[...accounts.values()].find(a=>a.email===data.email);return a&&data.password===passwords.get(a.localId)?Response.json(credentials(a)):failure('INVALID_LOGIN_CREDENTIALS');}
   if(action==='accounts:lookup'){const a=accounts.get(data.idToken?.replace(/^id-/,''));return a?Response.json({users:[a]}):failure('INVALID_ID_TOKEN');}
   if(action==='accounts:update'){if(data.oobCode==='valid-verification-code'){[...accounts.values()].at(-1).emailVerified=true;return Response.json({});}const a=accounts.get(data.idToken?.replace(/^id-/,''));if(!a)return failure('INVALID_OOB_CODE');a.displayName=data.displayName;return Response.json({});}
   if(action==='accounts:sendOobCode')return Response.json({email:data.email||'preview@example.test'});
@@ -50,4 +50,19 @@ test('Password recovery is generic, email actions validate codes, and missing Fi
 
 test('Expired native sessions and cross-project refresh responses fail closed',async()=>{
  const h=context();try{await signup(h);const encode=async value=>{const e=JSON.parse(await encrypt(h.env,value,'firebase-session:preview-auronet'));return [e.iv,e.data].map(v=>v.replaceAll('+','-').replaceAll('/','_').replaceAll('=','')).join('.');};const value={uid:'native-1',email:'reviewer@example.test',idToken:'id-native-1',refreshToken:'refresh-native-1',tokenExpiresAt:0,createdAt:Date.now()-9*60*60*1000};h.jar.set('__Host-auronet-account',await encode(value));assert.equal((await h.request('/api/drafts')).status,401);value.createdAt=Date.now();h.jar.set('__Host-auronet-account',await encode(value));assert.equal((await (await h.request('/api/session')).json()).mode,'verify-email');assert.ok(h.requests.some(r=>r.action==='token'));const original=h.env.FIREBASE_FETCH;h.env.FIREBASE_FETCH=async(url,options)=>url.includes('securetoken.googleapis.com')?Response.json({id_token:'id-native-1',refresh_token:'refresh-native-1',expires_in:'3600',user_id:'native-1',project_id:'wrong-project'}):original(url,options);h.jar.set('__Host-auronet-account',await encode(value));assert.equal((await h.request('/api/drafts')).status,401);}finally{h.close();}
+});
+
+test('Six letters, six numbers and mixed passwords work for registration, sign-in and reset; five characters remain rejected',async()=>{
+ for(const candidate of ['abcdef','123456','abc123']){
+  const h=context();try{
+   const c=await config(h);assert.equal(c.minimumPasswordLength,6);
+   const input={name:'Reviewer',email:'six@example.test',password:candidate};
+   assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,password:candidate.slice(0,5)}})).status,400);
+   assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:input})).status,200);
+   assert.equal((await h.request('/api/auth/sign-in',{method:'POST',csrf:c.csrfToken,data:{email:input.email,password:candidate}})).status,200);
+   assert.equal((await h.request('/api/auth/email-action',{method:'POST',csrf:c.csrfToken,data:{mode:'resetPassword',code:'valid-reset-code',password:candidate}})).status,200);
+   assert.ok(h.requests.some(r=>r.action==='accounts:resetPassword'&&r.data.newPassword===candidate));
+   assert.equal((await h.request('/api/auth/email-action',{method:'POST',csrf:c.csrfToken,data:{mode:'resetPassword',code:'valid-reset-code',password:candidate.slice(0,5)}})).status,400);
+  }finally{h.close();}
+ }
 });
