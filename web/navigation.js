@@ -1,5 +1,13 @@
 /* Internal pages share the Auronet2 header and never open the legacy HTML site. */
 (() => {
+ const securityBadge=document.querySelector('.header-security');
+ if(securityBadge){
+  securityBadge.setAttribute('aria-label','Privacy and Security: protected accounts. Click to learn more.');
+  securityBadge.title='Protected accounts · Click to learn more';
+  const minimizeBadge=()=>setTimeout(()=>securityBadge.classList.add('is-compact'),8000);
+  if(document.readyState==='complete')minimizeBadge();
+  else window.addEventListener('load',minimizeBadge,{once:true});
+ }
  const page=$('#local-page');let library={roots:[],pages:{}},libraryReady=false;
  const trimmed=path=>path.replace(/\/+$/,'')||'/';
  const draftKey='auronet2-local-drafts-v1';

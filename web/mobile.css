@@ -32,7 +32,7 @@
 }
 
 /* Fit the daily quote to its text and keep the event previews inside the tile. */
-.banner-quote{align-self:center}.banner-inner blockquote{height:auto;min-height:0;align-self:start}
+.banner-quote{align-self:center}.banner-inner blockquote{width:fit-content;max-width:100%;height:auto;min-height:0;margin:0;align-self:start;overflow-wrap:anywhere}
 .updates-card.has-event-previews{min-height:364px;padding-bottom:78px}
 .has-event-previews .updates-event-rail{right:calc(14px - 2mm);bottom:75px}
 .updates-add-event{position:absolute;left:20px;right:20px;bottom:16px;min-height:44px;display:flex;align-items:center;justify-content:center;border:1px solid #d9e9df99;border-radius:9px;background:#e5eee7;color:#214f47;font-size:16px;font-weight:600;box-shadow:0 3px 9px #153e3830}
