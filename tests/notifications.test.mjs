@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createNotifications} from '../server/notifications.js';
+import {createNotifications,approvalEmailHtml} from '../server/notifications.js';
 import {createWorker,encrypt,decrypt} from '../server/worker.js';
 import {setup} from './support.mjs';
 const from='notifications@miraculousmedia.org',alertTo='jesse@miraculousmedia.org',replyTo='imajlskp@gmail.com',owner={'oai-authenticated-user-id':'owner-subject','oai-authenticated-user-email':'owner@example.test'},origin='https://community.test';
@@ -38,4 +38,9 @@ test('Registration notifies the owner and successful approval notifies the appli
  const admin=await (await request('/api/session')).json(),auth=await request('/api/auth/config',{},{}),authCookie=auth.headers.get('set-cookie').split(';')[0],cfg=await auth.json();const registration=await request('/api/auth/sign-up',{method:'POST',csrf:cfg.csrfToken,cookie:authCookie,body:{name:member.name,email:member.email,password:'abcdef',community:'Auroville',country:'India',communityStatus:'Aurovilian'}},{});assert.equal(registration.status,200,await registration.clone().text());assert.equal(sent.length,1);assert.deepEqual(sent[0].to,[alertTo]);const application=h.sqlite.prepare('SELECT * FROM auronet_members WHERE email=?').get(member.email);assert.equal(application.status,'Pending');
  let r=await request('/api/moderation/applications/'+application.id,{method:'PUT',csrf:admin.csrfToken,body:{decision:'Approved',version:application.version,note:'PRIVATE COMMITTEE NOTE'}});assert.equal(r.status,200,await r.clone().text());assert.equal(sent.length,2);assert.deepEqual(sent[1].to,[member.email]);assert.match(sent[1].subject,/approved/);assert.equal(sent[1].from,'Auronet2 <'+from+'>');assert.equal(sent[1].reply_to,replyTo);assert.ok(!JSON.stringify(sent[1]).includes(alertTo));assert.match(sent[1].text,/https:\/\/auronet2-private.vercel.app\/sign-in\//);assert.ok(!sent[1].text.includes('PRIVATE COMMITTEE NOTE'));r=await request('/api/moderation/applications/'+application.id,{method:'PUT',csrf:admin.csrfToken,body:{decision:'Approved',version:application.version,note:''}});assert.equal(r.status,409);assert.equal(sent.length,2);assert.equal((await request('/api/moderation/email-notifications/retry',{method:'POST',body:{}},{})).status,401);
  }finally{h.sqlite.close();}
+});
+
+test('Approval HTML uses Auronet2 branding and a safe personalized sign-in link, with plain text preserved',()=>{
+ const html=approvalEmailHtml('A & B <script>bad</script>');
+ assert.match(html,/A &amp; B &lt;script&gt;bad&lt;\/script&gt;/);assert.ok(!html.includes('<script>'));assert.match(html,/#425dd3/);assert.match(html,/#df715c/);assert.match(html,/https:\/\/auronet2-private.vercel.app\/sign-in\//);assert.match(html,/Sign in to Auronet2/);assert.ok(!html.includes(alertTo));assert.match(html,/role="presentation"/);assert.ok(Buffer.byteLength(html)<20000);
 });
