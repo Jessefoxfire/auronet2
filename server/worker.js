@@ -439,7 +439,7 @@ async function managementApi(request,env,user,privateData,path,requestId){
  requireAdmin(user);const method=request.method,groups=privateData.groups;
  if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
  if((path==='/api/admin/users'&&method==='POST')||(/^\/api\/admin\/users\/[^/]+$/.test(path)&&method==='PUT')){
-  const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin','password']);
+  const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin','password','sendWelcome']);
   const name=textField(input.name,100,true),email=textField(input.email,254,true).toLowerCase();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['Admin','Moderator','User'].includes(input.role)||!['Pending','Approved','Suspended'].includes(input.status)||!Array.isArray(input.groups)||input.groups.length>20||input.groups.some(id=>!groups.some(g=>g.value===id)))throw new HttpError(400,'Check the member details and permissions.');
   const id=method==='POST'?crypto.randomUUID():recordId(path.split('/').pop());
@@ -448,6 +448,8 @@ async function managementApi(request,env,user,privateData,path,requestId){
   if(id==='owner'||email===env.OWNER_EMAIL.trim().toLowerCase())throw new HttpError(403,'The site owner account is protected.');
   if((['Admin','Moderator'].includes(input.role)||old?.role==='Admin'||old?.is_moderator)&&!user.isOwner)throw new HttpError(403,'Only the site owner can change administrator permissions.');
   if((input.role==='Admin'&&old?.role!=='Admin'||input.role==='Moderator'&&!old?.is_moderator)&&input.confirmAdmin!==true)throw new HttpError(403,'Confirm the Admin or Moderator permission grant.');
+  if(input.sendWelcome!==undefined&&typeof input.sendWelcome!=='boolean')throw new HttpError(400,'Choose whether to send a welcome email.');
+  if(input.sendWelcome&&(input.status!=='Approved'||input.password===undefined&&!old?.provider_user_id))throw new HttpError(400,'An approved sign-in account is required to send a welcome email.');
   const now=Date.now();let result,loginCreated=false;
   try{if(input.password!==undefined){
    if(input.status!=='Approved')throw new HttpError(400,'Choose Approved access when creating a login.');
@@ -468,8 +470,8 @@ async function managementApi(request,env,user,privateData,path,requestId){
   if(!result.meta.changes)throw new HttpError(409,'The member changed elsewhere or the account limit was reached.');
   await audit(env,user,method==='POST'?'member.create':'member.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
   if(loginCreated)await audit(env,user,'member.login.create','success',requestId);
-  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=!loginCreated&&old?.status==='Pending'&&member.status==='Approved'?await notificationService.notify(env,'approved',member):null;
-  return json({member:publicMember(member),backupSaved,loginCreated,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
+  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=input.sendWelcome?await notificationService.notify(env,'welcome',member):!loginCreated&&old?.status==='Pending'&&member.status==='Approved'?await notificationService.notify(env,'approved',member):null;
+  return json({member:publicMember(member),backupSaved,loginCreated,welcomeEmailRequested:input.sendWelcome===true,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
  }
  if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});
  if(path==='/api/admin/content'&&method==='GET')return json({posts:await records(env,'content')});

@@ -1,11 +1,12 @@
 /* A durable encrypted outbox keeps email failures separate from membership changes. */
-export function approvalEmailHtml(displayName){
+function memberEmailHtml(displayName,{welcome=false,email=''}={}){
  const name=String(displayName||'there').replace(/[\r\n]/g,' ').trim()||'there';
  const escaped=name.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const escapedEmail=String(email).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const site='https://auronet2-private.vercel.app';
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Welcome to Auronet2</title></head>
 <body style="margin:0;padding:0;background-color:#eef3f0;color:#29493e;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
-<div style="display:none;font-size:1px;line-height:1px;color:#eef3f0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">Your registration has been approved. Your community is waiting.</div>
+<div style="display:none;font-size:1px;line-height:1px;color:#eef3f0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${welcome?'Your Auronet2 account is ready. Your community is waiting.':'Your registration has been approved. Your community is waiting.'}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#eef3f0"><tr><td align="center" style="padding:32px 16px">
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;border:1px solid #dce6df;border-radius:20px;background-color:#ffffff;overflow:hidden">
@@ -13,14 +14,14 @@ export function approvalEmailHtml(displayName){
 <img src="${site}/assets/email/auronet2-wordmark-white.png?v=aligned-20261123" width="165" height="60" alt="Auronet2" style="display:block;width:165px;max-width:100%;height:auto;border:0;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:27px"><p style="margin:4px 0 0;color:#d8e7ff;font-size:11px;line-height:17px;letter-spacing:1.6px;text-transform:uppercase">Auroville collective online</p>
 </td></tr>
 <tr><td style="padding:32px 28px 29px;background-color:#fbf7ef;border-bottom:1px solid #eee7d8">
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:6px 11px;border:1px solid #c9dfcf;border-radius:20px;background-color:#e9f3e9;color:#42694a;font-size:11px;line-height:17px;font-weight:600;letter-spacing:1px;text-transform:uppercase">Registration approved</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:6px 11px;border:1px solid #c9dfcf;border-radius:20px;background-color:#e9f3e9;color:#42694a;font-size:11px;line-height:17px;font-weight:600;letter-spacing:1px;text-transform:uppercase">${welcome?'Your account is ready':'Registration approved'}</td></tr></table>
 <h1 style="margin:19px 0 14px;color:#293f55;font-family:Georgia,'Times New Roman',serif;font-size:32px;line-height:40px;font-weight:400">Our community,<br><span style="color:#46785d;font-style:italic">reconnected.</span></h1>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="68" height="2" style="width:68px;height:2px;background-color:#cfa452;font-size:1px;line-height:1px">&nbsp;</td></tr></table>
 </td></tr>
 <tr><td style="padding:30px 28px 32px">
 <p style="margin:0 0 17px;color:#29493e;font-size:17px;line-height:27px">Hi ${escaped},</p>
-<p style="margin:0 0 16px;color:#496174;font-size:16px;line-height:27px">Your registration on Auronet2 has been approved. Welcome to the community!</p>
-<p style="margin:0 0 25px;color:#496174;font-size:16px;line-height:27px">Your place to share, discover, and return to the conversation is ready. Sign in using the email address and password you registered with.</p>
+<p style="margin:0 0 16px;color:#496174;font-size:16px;line-height:27px">${welcome?'An Auronet2 account has been created for you. Welcome to the community!':'Your registration on Auronet2 has been approved. Welcome to the community!'}</p>
+<p style="margin:0 0 25px;color:#496174;font-size:16px;line-height:27px">Your place to share, discover, and return to the conversation is ready. ${welcome?'Sign in with <strong>'+escapedEmail+'</strong> and the password your administrator shares with you.':'Sign in using the email address and password you registered with.'}</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="#df715c" style="border:1px solid #df715c;border-radius:8px;mso-padding-alt:14px 24px"><a href="${site}/sign-in/" style="display:inline-block;padding:14px 24px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;font-weight:600;text-decoration:none;border-radius:8px">Sign in to Auronet2</a></td></tr></table>
 <p style="margin:22px 0 0;color:#718394;font-size:13px;line-height:22px">If the button doesn’t open, use this link:<br><a href="${site}/sign-in/" style="color:#4266a3;text-decoration:underline;word-break:break-all">${site}/sign-in/</a></p>
 <p style="margin:26px 0 0;color:#496174;font-size:16px;line-height:26px">See you on Auronet2!<br><strong style="color:#29493e;font-weight:600">The Auronet2 team</strong></p>
@@ -30,6 +31,8 @@ export function approvalEmailHtml(displayName){
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`;
 }
+export function approvalEmailHtml(displayName){return memberEmailHtml(displayName);}
+export function welcomeEmailHtml(displayName,email){return memberEmailHtml(displayName,{welcome:true,email});}
 export function createNotifications({encrypt,decrypt}){
  const site='https://auronet2-private.vercel.app',emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
  const clean=value=>String(value||'').replace(/[\r\n]/g,' ').trim();
@@ -37,10 +40,11 @@ export function createNotifications({encrypt,decrypt}){
  function configured(env){return (bridge(env)||typeof env.RESEND_API_KEY==='string'&&env.RESEND_API_KEY.length>15)&&emailPattern.test(env.NOTIFICATION_FROM_EMAIL||'')&&emailPattern.test(env.APPLICATION_NOTIFY_EMAIL||'')&&(!env.NOTIFICATION_REPLY_TO_EMAIL||emailPattern.test(env.NOTIFICATION_REPLY_TO_EMAIL));}
  function message(env,kind,member){
   if(kind==='received')return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[env.APPLICATION_NOTIFY_EMAIL],reply_to:member.email,subject:'Auronet2: new application from '+clean(member.name),text:`A new application to join Auronet2 has been received.\n\nName: ${member.name}\nEmail: ${member.email}\nCommunity: ${member.community||'Not supplied'}\nCountry: ${member.country||'Not supplied'}\nCommunity status: ${member.community_status||'Not supplied'}\n\nReview the application: ${site}/moderation/\n\nPlease sign in with your administrator or moderator account to review it.`};
+  if(kind==='welcome')return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[member.email],reply_to:env.NOTIFICATION_REPLY_TO_EMAIL||env.NOTIFICATION_FROM_EMAIL,subject:'Welcome to Auronet2 — your account is ready',html:welcomeEmailHtml(member.name,member.email),text:`Hi ${clean(member.name)||'there'},\n\nWelcome to Auronet2! An account has been created for you.\n\nEmail: ${member.email}\nSign in: ${site}/sign-in/\n\nYour administrator will share your password separately.\n\nYour place to share, discover, and return to the conversation is ready.\n\nSee you on Auronet2!\nThe Auronet2 team`};
   return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[member.email],reply_to:env.NOTIFICATION_REPLY_TO_EMAIL||env.NOTIFICATION_FROM_EMAIL,subject:'Your Auronet2 registration has been approved',html:approvalEmailHtml(member.name),text:`Hi ${clean(member.name)||'there'},\n\nYour registration on Auronet2 has been approved. Welcome to the community!\n\nYou can now sign in using the email address and password you registered with:\n${site}/sign-in/\n\nSee you on Auronet2!\nThe Auronet2 team`};
  }
  async function enqueue(env,kind,member){
-  if(!['received','approved'].includes(kind)||!member?.id||!emailPattern.test(member.email))return null;
+  if(!['received','approved','welcome'].includes(kind)||!member?.id||!emailPattern.test(member.email))return null;
   const id=`mail:${kind}:${member.id}:${kind==='received'?'application':member.version}`,now=Date.now(),payload=await encrypt(env,{kind,member},id);
   const value={kind,memberId:member.id,state:'Queued',attempts:0,nextAt:0,leaseUntil:0,createdAt:now,updatedAt:now,payload};
   await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(id,JSON.stringify(value)).run();return id;
@@ -52,7 +56,7 @@ export function createNotifications({encrypt,decrypt}){
   try{
    const {kind,member}=await decrypt(env,row.payload,id);
    // Recheck approval before delivering a queued welcome after a later suspension.
-   if(kind==='approved'){const current=await env.DB.prepare('SELECT status FROM auronet_members WHERE id=?').bind(member.id).first();if(current?.status!=='Approved'){state='Cancelled';code='access_changed';}else code='';}
+   if(kind==='approved'||kind==='welcome'){const current=await env.DB.prepare('SELECT status,provider_user_id FROM auronet_members WHERE id=?').bind(member.id).first();if(current?.status!=='Approved'||kind==='welcome'&&!current.provider_user_id){state='Cancelled';code='access_changed';}else code='';}
    if(state!=='Cancelled'){
     const result=await (env.EMAIL_FETCH||fetch)(bridge(env)?env.NOTIFICATION_EMAIL_BRIDGE_URL:'https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+(bridge(env)?env.EVENT_AI_BRIDGE_SECRET:env.RESEND_API_KEY),'Content-Type':'application/json','Idempotency-Key':id},body:JSON.stringify(message(env,kind,member)),signal:AbortSignal.timeout(12000)});
     const response=await result.json();if(result.ok&&typeof response.id==='string'&&response.id.length<100){state='Sent';providerId=response.id;code='';}else{code='provider_'+result.status;state=row.attempts>=5?'Failed':'Queued';}
