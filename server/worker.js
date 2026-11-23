@@ -1,3 +1,4 @@
+import {createNewsletterSearch} from './newsletter-search.js';
 import {createProfile} from './profile.js';
 import {createNativeAuth} from './native-auth.js';
 import {createEventAssistant} from './event-assistant.js';
@@ -152,7 +153,8 @@ async function listBackups(env,user) {
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
 const {nativeAuthorize,nativeAuthApi}=createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
-const newsSyncMcp=createNewsSync({authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
+const newsletterSearch=createNewsletterSearch({HttpError,json});
+const newsSyncMcp=createNewsSync({newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
 const moderationService=createModeration({HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
@@ -212,7 +214,9 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:await eventUpdatedAt(env,privateData),events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published').map(e=>publicEvent(e,user))});
     else if(path.startsWith('/api/events'))response=await memberEventsApi(request,env,user,privateData,path,requestId);
-    else if(path==='/api/news-notes/pdf'&&request.method==='GET')response=await newsletterPdf(request,env);
+    else if(path==='/api/news-notes/search'&&request.method==='GET')response=await newsletterSearch.search(request,env,privateData);
+    else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
+    else if(path==='/api/news-notes/pdf'&&request.method==='GET')response=await newsletterPdf(request,env,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(publicPost)});
     else if(path==='/api/content'&&request.method==='POST'){
      await rateLimit(env,user,'publish',10,3600);
@@ -354,8 +358,8 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
  try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
  return json({record:publicEvent(saved,user)},creating?201:200);
 }
-async function newsletterPdf(request,env){
- const edition=new URL(request.url).searchParams.get('edition')||'desktop',urls={desktop:'https://auroville.org/auroville-org/289448_comp-1158-19_November_2026.pdf',mobile:'https://auroville.org/auroville-org/289449_mob-1158-19_November_2026.pdf'};if(!urls[edition])throw new HttpError(404,'Newsletter edition not found.');
+async function newsletterPdf(request,env,privateData){
+ const params=new URL(request.url).searchParams,edition=params.get('edition')||'desktop',issue=await newsletterSearch.issue(env,privateData,params.get('issue')),urls={desktop:issue.pdfUrl,mobile:issue.mobileUrl};if(!['desktop','mobile'].includes(edition)||!urls[edition])throw new HttpError(404,'Newsletter edition not found.');
  let result;try{result=await (env.NEWSLETTER_FETCH||fetch)(urls[edition],{redirect:'error',headers:{Accept:'application/pdf','User-Agent':'Mozilla/5.0','Referer':'https://auroville.org/'},signal:AbortSignal.timeout(20000)});}catch{throw new HttpError(503,'The newsletter reader is temporarily unavailable. Please try the original PDF link.');}if(!result.ok||!result.body)throw new HttpError(503,'The newsletter reader is temporarily unavailable. Please try the original PDF link.');
  if(Number(result.headers.get('content-length'))>20*1024*1024)throw new HttpError(503,'This newsletter is too large for the reader.');
  const reader=result.body.getReader(),prefix=[];let size=0;while(size<5){const part=await reader.read();if(part.done)break;prefix.push(part.value);size+=part.value.length;}const first=new Uint8Array(size);let offset=0;for(const chunk of prefix){first.set(chunk,offset);offset+=chunk.length;}if(new TextDecoder().decode(first.slice(0,5))!=='%PDF-'){await reader.cancel();throw new HttpError(503,'The source did not return a readable PDF.');}

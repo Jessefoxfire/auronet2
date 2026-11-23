@@ -77,7 +77,7 @@
   else if(name==='events')html=window.AuroManagement.eventsMarkup();
   else if(name==='moderation')html=window.AuroModeration.markup();
   else if(name==='admin')html=window.AuroManagement.adminMarkup(slug);
-  else if(name==='news-notes'){const edition=new URLSearchParams(location.search).get('edition')==='mobile'?'mobile':'desktop';html=header('News & Notes','Read our weekly community newsletter online.')+`<section class="newsletter-reader"><nav class="newsletter-reader-tools" aria-label="Newsletter reader"><a class="local-action" href="/news-notes/?edition=desktop" ${edition==='desktop'?'aria-current="page"':''}>Desktop edition</a><a class="local-action" href="/news-notes/?edition=mobile" ${edition==='mobile'?'aria-current="page"':''}>Mobile edition</a><a href="/api/news-notes/pdf?edition=${edition}" target="_blank" rel="noopener noreferrer" data-external>Open full-screen reader</a></nav><p>Issue 1158 · 19 November 2026. Use the reader’s page controls to browse.</p><iframe class="newsletter-pdf" title="News and Notes issue 1158, ${edition} edition" src="/api/news-notes/pdf?edition=${edition}#view=FitH&toolbar=1"></iframe><p>If the embedded reader is unavailable, <a href="/api/news-notes/pdf?edition=${edition}" target="_blank" rel="noopener noreferrer" data-external>open the newsletter reader</a>.</p></section>`;}
+  else if(name==='news-notes')html=header('News & Notes','Read our weekly community newsletter online.')+window.AuroNewsletterSearch.readerMarkup();
   else if(name==='library')html=header('Library','A community resource.')+emptyPage('Library link temporarily unavailable','The library link will be available once technical issues on the library side have been resolved.');
   else if(name==='references')html=renderReferences(slug);
   else if(name==='compose')html=composer();
@@ -107,6 +107,7 @@
   }else html=header('Resources','Community information.')+emptyPage('This resource is not available yet','Return to the reference library to browse the available documents.');
   page.innerHTML=html;page.dataset.routeKey=location.pathname+location.search;document.title=(titleMap[name]||'Reference document')+' | Auronet2';localizeLinks();
   if(name==='references'&&!slug)bindReferenceSearch();
+  if(name==='news-notes')window.AuroNewsletterSearch.bindReader();
   if(name==='profile')window.AuroProfile.bind();
   if(name==='security')bindSecurity();
   if(['sign-in','create-account','forgot-password','account-action','account'].includes(name))window.AuroAccount.bind(name);

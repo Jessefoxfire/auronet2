@@ -29,7 +29,7 @@ function writeURL() {
  history.replaceState(null,'',location.pathname + (params.size ? '?' + params : ''));
 }
 function setState(change) { Object.assign(state,change); state.expanded.clear(); writeURL(); render(); }
-function matches(post) {return (state.filter === 'all' || state.filter === post.type) && (!state.query || normal([post.title,post.author,post.type].join(' ')).includes(normal(state.query)));}
+function matches(post) {return (state.filter === 'all' || state.filter === post.type) && (!state.query || normal([post.title,post.body,post.author,post.type].join(' ')).includes(normal(state.query)));}
 function row(post) {
  const initials = post.author.split(/\s+/).filter(Boolean).slice(0,2).map(s=>s[0]).join('');
  return `<article class="post-row"><${post.authorUrl?'a':'div'} class="post-author" ${post.authorUrl?`href="${escapeHTML(post.authorUrl)}" ${external}`:''}><span class="group-initial" aria-hidden="true">${escapeHTML(initials)}</span><span>${escapeHTML(post.author)}</span></${post.authorUrl?'a':'div'}><div class="post-info"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><span class="post-date">${escapeHTML(post.date)}</span></div><span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type)}</span></article>`;
@@ -69,7 +69,9 @@ function render() {
   const announcements=data.announcements.filter(matches),discussions=data.discussions.filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
   panel.innerHTML=section('Community conversations',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
-  if(!announcements.length&&!discussions.length&&!showEmptySections) panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
+  const newsletter=state.query&&['all','Newsletter'].includes(state.filter)?window.AuroNewsletterSearch?.markup(state.query)||'':'';
+  if(!announcements.length&&!discussions.length&&!showEmptySections&&!newsletter)panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
+  panel.innerHTML+=newsletter;
  }
  panel.setAttribute('aria-busy','false');
  window.AuroNetNavigation?.refresh();
