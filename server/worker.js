@@ -55,7 +55,7 @@ function headers(nonce) {
    "default-src 'none'", `script-src ${nonce?"'nonce-"+nonce+"' 'strict-dynamic'":"'self'"}`, "script-src-attr 'none'",
    "style-src 'self' https://fonts.googleapis.com", "style-src-attr 'none'", "font-src 'self' https://fonts.gstatic.com",
    "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://aiis.auroville.org.in https://upload.wikimedia.org",
-   "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+   "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in https://www.youtube-nocookie.com https://player.vimeo.com", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
   'Strict-Transport-Security':'max-age=31536000', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
@@ -126,7 +126,7 @@ async function readBody(request,max=65536) {
  if(!data||Array.isArray(data)||typeof data!=='object')throw new HttpError(400,'A JSON object is required.');return data;
 }
 export function validateDraft(data, groups) {
- const allowed=new Set(['title','body','type','visibility','group','version']);
+ const allowed=new Set(['title','body','type','visibility','group','version','image','video','link']);
  if(Object.keys(data).some(k=>!allowed.has(k)))throw new HttpError(400,'Unexpected draft fields.');
  for(const key of ['title','body','type','visibility','group'])if(typeof data[key]!=='string')throw new HttpError(400,'Invalid draft fields.');
  const title=data.title.trim(),body=data.body.trim();
@@ -134,7 +134,7 @@ export function validateDraft(data, groups) {
  if(!['Article','Blog','Good news'].includes(data.type)||!['Public','Private'].includes(data.visibility))throw new HttpError(400,'Invalid post type or visibility.');
  if(data.group&&!groups.some(g=>g.value===data.group))throw new HttpError(403,'You do not have access to that group.');
  if(data.version!==undefined&&(!Number.isSafeInteger(data.version)||data.version<1))throw new HttpError(400,'Invalid draft version.');
- return {title,body,type:data.type,visibility:data.visibility,group:data.group};
+ return {title,body,type:data.type,visibility:data.visibility,group:data.group,...validatePostMedia(data)};
 }
 async function listDrafts(env,user) {
  const {results}=await env.DB.prepare('SELECT id,ciphertext,version,created_at,updated_at FROM auronet_drafts WHERE owner_id=? ORDER BY updated_at DESC LIMIT 100').bind(user.id).all();
@@ -173,7 +173,7 @@ function publicResource(request,assets,routes){
  if(path.startsWith('/api/'))return publicApiPaths.has(path);
  if(/^\/events\/(?:new|[A-Za-z0-9_-]+\/edit)\/?$/.test(path))return false;
  // The copied reference library and all account/group documents remain restricted.
- if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
+ if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
  const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
@@ -213,7 +213,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/my-posts'&&request.method==='GET'){
-     const posts=(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published').map(publicPost),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
+     const posts=(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published').map(p=>publicPost(p,user)),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }
     else if(path.startsWith('/api/moderation/'))response=await moderationService.api(request,env,user,path,requestId,ctx);
     else if(path==='/api/admin/event-image'&&request.method==='POST'){requireAdmin(user);response=await carouselService.eventUpload(request,env,user,requestId);}
@@ -225,19 +225,21 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/search'&&request.method==='GET')response=await newsletterSearch.search(request,env,privateData);
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&request.method==='GET')response=await newsletterPdf(request,env,privateData);
-    else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(publicPost)});
+    else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user))});
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId);
+    else if(path==='/api/content/photo'&&request.method==='POST')response=await postPhotoUpload(request,env,user,requestId);
+    else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId);
     else if(path==='/api/content'&&request.method==='POST'){
      await rateLimit(env,user,'publish',10,3600);
-     const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important']);
+     const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important','image','video','link']);
      if(input.important!==undefined&&typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important){requireAdmin(user);if(input.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');}
-     const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(key=>[key,input[key]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
+     const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group','image','video','link'].map(key=>[key,input[key]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
      let id=crypto.randomUUID();
      if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
      const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0);
      await audit(env,user,'content.publish','success',requestId);
      try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
-     response=json({post:publicPost(saved)},201);
+     response=json({post:publicPost(saved,user)},201);
     }
     else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
     else if(path==='/api/carousel'&&request.method==='GET')response=json({photos:await carouselService.photos(env)});
@@ -300,6 +302,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(path.startsWith('/profile-media/'))response=await profileService.media(env,path);
     else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);
+    else if(path.startsWith('/post-media/'))response=await postPhotoMedia(env,user,path);
     else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path);
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
     else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
@@ -384,7 +387,38 @@ async function newsletterPdf(request,env,privateData){
 }
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
-function publicPost(record){const {ownerId,...post}=record;return post;}
+function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}
+function publicPost(record,user){const {ownerId,...post}=record;return {...post,canEdit:canManagePost(record,user)};}
+function validatePostMedia(input){
+ const image=textField(input.image||'',120),video=safeLink(textField(input.video||'',2000)),link=safeLink(textField(input.link||'',2000));
+ if(image&&!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image))throw new HttpError(400,'Choose an uploaded post image.');
+ return {...(image?{image}:{}),...(video?{video}:{}),...(link?{link}:{})};
+}
+async function postPhotoUpload(request,env,user,requestId){
+ if(user.isPublic)throw new HttpError(403,'An approved account is required.');
+ await rateLimit(env,user,'post-photo-hour',10,3600);await rateLimit(env,{id:'post-photos'},'post-photo-day',50,86400);
+ const form=await carouselService.readForm(request),file=form.get('photo');if([...form.keys()].some(k=>k!=='photo')||form.getAll('photo').length!==1||!file||file.type!=='image/jpeg'||typeof file.arrayBuffer!=='function')throw new HttpError(400,'Choose one JPEG photo.');
+ const bytes=carouselService.cleanJpeg(new Uint8Array(await file.arrayBuffer())),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join(''),key='post-media/'+hash+'.jpg';
+ await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});await audit(env,user,'post.photo.upload','success',requestId);return json({image:'/'+key},201);
+}
+async function postPhotoMedia(env,user,path){
+ if(!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(path))throw new HttpError(404,'Image not found.');
+ const visible=(await records(env,'content')).some(p=>p.image===path&&canReadContent(user,p));
+ if(!visible&&(user.isPublic||!(await listDrafts(env,user)).some(d=>d.image===path)))throw new HttpError(404,'Image not found.');
+ const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Image not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});
+}
+async function memberPostApi(request,env,user,path,requestId){
+ const match=path.match(/^\/api\/content\/([a-f0-9-]{36})(\/delete)?$/);recordId(match[1]);
+ if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
+ const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(match[1],'content').first(),old=row?await decrypt(env,row.payload,'record:content:'+match[1]):null;
+ if(!old||!canManagePost(old,user)||old.status!=='Published')throw new HttpError(404,'Post not found.');
+ const input=await readBody(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','video','link']);
+ if(!Number.isSafeInteger(input.version)||input.version!==row.version)throw new HttpError(409,'This post changed. Reload before saving.');
+ let data;if(match[2]){if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this post.');data={...old,status:'Archived'};}
+ else{const media=Object.fromEntries(['image','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));}
+ const post=await saveRecord(env,user,'content',match[1],data,input.version);await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
+ let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;}return json({post:publicPost(post,user),backupSaved});
+}
 async function postReactionsApi(request,env,user,id,requestId){
  recordId(id);
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
@@ -485,7 +519,7 @@ async function managementApi(request,env,user,privateData,path,requestId){
  const version=method==='POST'?0:input.version;
  if(kind==='event'&&version===0&&method==='PUT'){const seed=privateData.eventsSeed?.events.find(e=>e.id===id);if(!seed)throw new HttpError(404,'Event not found.');data.addedAt=seedEventAddedAt(seed,privateData);data.publishedAt=seedEventAddedAt(seed,privateData);}
  if(kind==='event'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'event').first();const old=prior?await decrypt(env,prior.payload,`record:event:${id}`):null;if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
- if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
+ if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;for(const key of ['image','video','link'])if(old?.[key])data[key]=old[key];if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
  const saved=await saveRecord(env,user,kind,id,data,version);
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
  let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
