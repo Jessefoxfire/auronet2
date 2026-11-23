@@ -19,6 +19,7 @@ export function createEventAssistant({HttpError,json,readBody,exactFields,textFi
   if(suggestion.category&&!['Events','Classes','Courses','Workshops','Cultural','Yoga Classes','Cinema'].includes(suggestion.category))suggestion.category='';
   for(const key of ['startsAt','endsAt'])if(suggestion[key]&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(suggestion[key]))suggestion[key]='';
   if(suggestion.website&&!/^https?:\/\//i.test(suggestion.website))suggestion.website='';
+  if(input.action==='description'&&!suggestion.description.trim())throw new HttpError(503,'AI returned an empty description. Please try again. Your event is unchanged.');
   await audit(env,user,'event.assist.'+input.action,'success',requestId);return json({suggestion});
  }
  return {api};
