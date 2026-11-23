@@ -42,5 +42,5 @@ test('Registration notifies the owner and successful approval notifies the appli
 
 test('Approval HTML uses Auronet2 branding and a safe personalized sign-in link, with plain text preserved',()=>{
  const html=approvalEmailHtml('A & B <script>bad</script>');
- assert.match(html,/A &amp; B &lt;script&gt;bad&lt;\/script&gt;/);assert.ok(!html.includes('<script>'));assert.match(html,/#425dd3/);assert.match(html,/#df715c/);assert.match(html,/https:\/\/auronet2-private.vercel.app\/sign-in\//);assert.match(html,/Sign in to Auronet2/);assert.ok(!html.includes(alertTo));assert.match(html,/role="presentation"/);assert.ok(Buffer.byteLength(html)<20000);
+ assert.match(html,/A &amp; B &lt;script&gt;bad&lt;\/script&gt;/);assert.ok(!html.includes('<script>'));assert.match(html,/assets\/email\/auronet2-wordmark-white\.png/);assert.ok(!html.includes("assets/pwa/icon-192.png"));assert.match(html,/#425dd3/);assert.match(html,/#df715c/);assert.match(html,/https:\/\/auronet2-private.vercel.app\/sign-in\//);assert.match(html,/Sign in to Auronet2/);assert.ok(!html.includes(alertTo));assert.match(html,/role="presentation"/);assert.ok(Buffer.byteLength(html)<20000);
 });

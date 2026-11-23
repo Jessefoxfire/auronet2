@@ -5,12 +5,12 @@ import vm from 'node:vm';
 import {createWorker} from '../server/worker.js';
 import {setup} from './support.mjs';
 
-const publicFiles=['/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png'];
+const publicFiles=['/assets/email/auronet2-wordmark-white.png','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png'];
 const assets=Object.fromEntries([...publicFiles,'/auth-shell.html','/index.html'].map(path=>[path,{type:path.endsWith('.webmanifest')?'application/manifest+json':path.endsWith('.html')?'text/html':path.endsWith('.js')?'text/javascript':path.endsWith('.png')?'image/png':'text/css',body:fs.readFileSync('web'+path).toString('base64')}]));
 test('Installation files are public with correct worker scope and CSP while community access remains protected',async()=>{
  const h=setup(),app=createWorker({assets,routes:{'/':'/index.html'},privateData:{groups:[]}});
  try{
-  for(const path of publicFiles){const r=await app.fetch(new Request('https://app.test'+path),h.env,{});assert.equal(r.status,200,path);assert.match(r.headers.get('cache-control'),/no-store/);if(path==='/sw.js'){assert.match(r.headers.get('content-type'),/javascript/);assert.equal(r.headers.get('service-worker-allowed'),'/');}}
+  for(const path of publicFiles){const r=await app.fetch(new Request('https://app.test'+path),h.env,{});assert.equal(r.status,200,path);assert.match(r.headers.get('cache-control'),/no-store/);assert.equal(r.headers.get('cross-origin-resource-policy'),path.startsWith('/assets/email/')?'cross-origin':'same-origin');if(path==='/sw.js'){assert.match(r.headers.get('content-type'),/javascript/);assert.equal(r.headers.get('service-worker-allowed'),'/');}}
   const signIn=await app.fetch(new Request('https://app.test/sign-in/'),h.env,{}),csp=signIn.headers.get('content-security-policy');assert.equal(signIn.status,200);assert.ok(csp.includes("worker-src 'self'"));assert.ok(csp.includes("manifest-src 'self'"));assert.match(await signIn.text(),/rel="manifest"/);
   assert.equal((await app.fetch(new Request('https://app.test/'),h.env,{})).status,302);
   assert.equal((await app.fetch(new Request('https://app.test/api/drafts'),h.env,{})).status,401);
