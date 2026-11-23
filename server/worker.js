@@ -320,6 +320,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   response.headers.set('X-Request-Id',requestId);
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
   // Bounded housekeeping is not on the request's critical path. No content is included in logs.
+  // A session check can wake the outbox, but cannot choose recipients or create mail.
+  if(request.method==='GET'&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(notificationService.pump(env).catch(()=>console.error(JSON.stringify({event:'auronet.mail.maintenance.failure',requestId}))));
   if(user&&!user.isPublic&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000)

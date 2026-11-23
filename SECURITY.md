@@ -81,6 +81,8 @@ Application email delivery uses notifications@miraculousmedia.org as the sender 
 
 The Vercel CDN serves only the two explicitly named, content-hashed Matrimandir banner WebP files as public immutable assets. These are decorative artwork without account or member data. Uploaded profile/event photos, newsletter content, account APIs and all other application resources continue through the authenticated gateway. The original large PNG remains in source but is excluded from the Worker deployment.
 
+Session checks may wake the encrypted email outbox in background. A database claim limits automatic dispatch to five existing, due notifications per 30 seconds, with provider pacing and per-message leases. Session callers cannot supply recipients, read the queue, or create mail. Automatic retries respect backoff and attempt limits; authorized reviewers retain the explicit retry action.
+
 ## Installed app and offline access
 
 The PWA uses the same membership checks and secure cookies as the website. Its service worker caches only the public offline screen and four brand icons from an explicit allowlist. Navigations use the network; posts, account pages, photos, API responses, drafts, sign-in tokens, and passwords are never written to Cache Storage. The manifest, service worker, installation helpers, offline page, and icons are publicly readable so installation also works from the sign-in screen.

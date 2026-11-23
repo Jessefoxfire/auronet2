@@ -7,6 +7,17 @@ const from='notifications@miraculousmedia.org',alertTo='jesse@miraculousmedia.or
 const mail=createNotifications({encrypt,decrypt});
 const member={id:'11111111-1111-4111-8111-111111111111',name:'New applicant',email:'applicant@example.test',version:2,community:'Auroville',country:'India',community_status:'Aurovilian'};
 function config(env){env.RESEND_API_KEY='re_test_only_not_a_real_key';env.NOTIFICATION_FROM_EMAIL=from;env.APPLICATION_NOTIFY_EMAIL=alertTo;env.NOTIFICATION_REPLY_TO_EMAIL=replyTo;}
+test('Background outbox dispatch has a shared throttle, sends only due mail, and cannot duplicate concurrent work',async()=>{
+ const h=setup();try{
+  await mail.notify(h.env,'received',member);await mail.notify(h.env,'received',{...member,id:'second-applicant'});
+  config(h.env);let calls=0;h.env.EMAIL_FETCH=async()=>{calls++;return Response.json({id:'delivered-'+calls});};
+  await Promise.all([mail.pump(h.env),mail.pump(h.env)]);assert.equal(calls,2);assert.equal((await mail.status(h.env)).pending,0);
+  await mail.notify(h.env,'received',{...member,id:'third-applicant'});assert.equal(calls,3);await mail.pump(h.env);assert.equal(calls,3);
+  h.sqlite.prepare("UPDATE auronet_settings SET value='0' WHERE key='notification-dispatch-after'").run();
+  const key='mail:received:third-applicant:application',row=JSON.parse(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(key).value);row.state='Queued';row.nextAt=Date.now()+60000;h.sqlite.prepare('UPDATE auronet_settings SET value=? WHERE key=?').run(JSON.stringify(row),key);
+  await mail.pump(h.env);assert.equal(calls,3);assert.equal((await mail.status(h.env)).pending,1);
+ }finally{h.sqlite.close();}
+});
 test('Durable encrypted notifications use the chosen sender and recipients and prevent duplicate delivery',async()=>{
  const h=setup();try{config(h.env);const sent=[];h.env.EMAIL_FETCH=async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');sent.push({body:JSON.parse(options.body),key:options.headers['Idempotency-Key']});return Response.json({id:'provider-id-'+sent.length});};
  assert.equal((await mail.notify(h.env,'received',member)).state,'Sent');assert.equal((await mail.notify(h.env,'received',member)).state,'Unchanged');assert.equal(sent.length,1);assert.equal(sent[0].body.from,'Auronet2 <'+from+'>');assert.deepEqual(sent[0].body.to,[alertTo]);assert.match(sent[0].body.text,/Review the application: https:\/\/auronet2-private.vercel.app\/moderation\//);assert.equal(sent[0].body.reply_to,member.email);

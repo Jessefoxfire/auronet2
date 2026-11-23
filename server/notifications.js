@@ -34,6 +34,11 @@ export function createNotifications({encrypt,decrypt}){
   try{const id=await enqueue(env,kind,member);if(!id)return {state:'Not applicable'};if(!configured(env))return {state:'Needs setup'};const task=deliver(env,id).catch(()=>({state:'Queued'}));if(ctx?.waitUntil){ctx.waitUntil(task);return {state:'Queued'};}return await task;}catch{return {state:'Needs attention'};}
  }
  async function status(env){const rows=(await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'mail:%' LIMIT 1000").all()).results;const entries=rows.map(r=>{const {payload,...row}=JSON.parse(r.value);return {id:r.key,...row};});return {configured:configured(env),pending:entries.filter(e=>['Queued','Sending','Failed'].includes(e.state)).length,entries};}
- async function retry(env){const current=await status(env);if(!current.configured)return {configured:false,sent:0,pending:current.pending};let sent=0;for(const e of current.entries.filter(e=>['Queued','Failed','Sending'].includes(e.state)&&e.leaseUntil<Date.now()).slice(0,5)){const result=await deliver(env,e.id,true);if(result.state==='Sent')sent++;}return {configured:true,sent,pending:(await status(env)).pending};}
- return {configured,notify,status,retry};
+ async function retry(env,force=true){const current=await status(env);if(!current.configured)return {configured:false,sent:0,pending:current.pending};let sent=0,attempted=0;for(const e of current.entries.filter(e=>['Queued','Failed','Sending'].includes(e.state)&&e.leaseUntil<Date.now()&&(force||e.attempts<5&&e.nextAt<=Date.now())).slice(0,5)){if(attempted++)await new Promise(resolve=>setTimeout(resolve,550));const result=await deliver(env,e.id,force);if(result.state==='Sent')sent++;}return {configured:true,sent,pending:(await status(env)).pending};}
+ async function pump(env){
+  if(!configured(env))return;
+  const now=Date.now(),claim=await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(auronet_settings.value AS INTEGER)<? RETURNING key').bind('notification-dispatch-after',String(now+30000),now).first();
+  if(claim)return retry(env,false);
+ }
+ return {configured,notify,status,retry,pump};
 }
