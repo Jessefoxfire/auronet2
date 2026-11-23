@@ -1,7 +1,6 @@
 (() => {
  const names={'sign-in':'Welcome back.','create-account':'Welcome home.','forgot-password':'A fresh start.','account-action':'Your account, protected.','account':'Your AuroNet account.'};
  const titles={'sign-in':'Sign in','create-account':'Request to join','forgot-password':'Reset your password','account-action':'Email confirmation',account:'Your account'};
- const safeReturn=()=>{const next=new URLSearchParams(location.search).get('return_to')||'/';try{const u=new URL(next,location.origin);return u.origin===location.origin&&!/^\/\//.test(next)?u.pathname+u.search:'/';}catch{return '/';}};
  function passwordField(label,name,autocomplete){return `<label>${label}<span class="password-field"><input type="password" name="${name}" aria-label="${label}" autocomplete="${autocomplete}" minlength="6" maxlength="128" required><button class="password-toggle" type="button" aria-label="Show ${label.toLowerCase()}" data-password="${name}">Show</button></span></label>`;}
  function markup(name){
   const signup=name==='create-account',reset=name==='forgot-password',action=name==='account-action',account=name==='account';
@@ -21,7 +20,8 @@
    if(!s.authenticated)status.innerHTML='<p>You’re browsing as a visitor.</p><a class="local-action" href="/sign-in/">Sign in</a>';
    else if(s.mode==='pending')status.innerHTML='<h2>You’re on the list.</h2><p>Your application has been submitted and is awaiting committee review. We’ll get back to you within 48 hours to let you know whether you’ve been approved. Community pages open after approval.</p>';
    else if(s.mode==='suspended')status.innerHTML='<h2>Account access is paused.</h2><p>Your request was not approved or your account access has been paused. Please contact the review committee for more information.</p>';
-   else status.innerHTML='<h2>Welcome, '+escapeHTML(s.displayName)+'.</h2><p>Your account is ready.</p><a class="local-action" href="'+escapeHTML(safeReturn())+'">Continue</a>';
+   else if(['Admin','Moderator','User'].includes(s.role)){location.replace('/');return;}
+   else status.innerHTML='<p>Your account requires review before community access is available.</p>';
    if(s.authenticated){const logout=document.createElement('button');logout.className='text-button account-signout';logout.textContent='Sign out';logout.onclick=async()=>{logout.disabled=true;try{await send('logout',{},configuration);location.assign('/');}catch(e){status.textContent=e.message;logout.disabled=false;}};status.append(logout);}
    return;
   }
@@ -36,7 +36,7 @@
      const value=await send('sign-up',{name:String(data.get('name')).trim(),community:String(data.get('community')).trim(),country:String(data.get('country')).trim(),communityStatus:String(data.get('communityStatus')),email:String(data.get('email')).trim(),password:String(data.get('password'))},configuration);
      form.reset();location.assign('/account/?request=submitted');
     }else if(name==='sign-in'){
-     await send('sign-in',{email:String(data.get('email')).trim(),password:String(data.get('password'))},configuration);form.reset();location.assign('/account/?return_to='+encodeURIComponent(safeReturn()));
+     await send('sign-in',{email:String(data.get('email')).trim(),password:String(data.get('password'))},configuration);form.reset();location.replace('/');
     }else if(name==='forgot-password'){
      const value=await send('reset-password',{email:String(data.get('email')).trim()},configuration);status.textContent=value.message;form.reset();
     }else{

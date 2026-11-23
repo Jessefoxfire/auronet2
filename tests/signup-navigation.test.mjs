@@ -12,3 +12,14 @@ test('Join requests redirect to application status without any email confirmatio
   assert.equal(target,'/account/?request=submitted');assert.equal(reset,true);assert.ok(requests.some(r=>r.url==='/api/auth/sign-up'));for(const request of requests){assert.equal(request.options.mode,'same-origin');assert.equal(request.options.referrerPolicy,'same-origin');assert.equal(request.options.redirect,'error');}
  }
 });
+test('Successful sign-in goes straight home, without stopping on Continue or accepting an external return target',async()=>{
+ const fields=new Map([['email','member@example.test'],['password','abc123']]);let target,reset=false;const form={querySelector:()=>({}),reset(){reset=true;}};const root={isConnected:true,querySelectorAll:()=>[],querySelector:selector=>selector==='#account-form'?form:{}};
+ const context={window:{},document:{querySelector:()=>root},URL,URLSearchParams,FormData:function(){return fields;},location:{search:'?return_to=https%3A%2F%2Fother.example',origin:'https://community.test',replace(value){target=value;}},fetch:async()=>({ok:true,json:async()=>({configured:true,csrfToken:'test-csrf',ok:true})})};
+ vm.runInNewContext(fs.readFileSync('web/account.js','utf8'),context);await context.window.AuroAccount.bind('sign-in');await form.onsubmit({preventDefault(){}});assert.equal(target,'/');assert.equal(reset,true);
+});
+test('Approved account status redirects home while pending and suspended accounts retain their status screen',async()=>{
+ for(const session of [{authenticated:true,role:'Admin'},{authenticated:true,role:'User'},{authenticated:true,role:'Moderator'},{authenticated:true,role:'Visitor',mode:'pending'},{authenticated:true,role:'Visitor',mode:'suspended'}]){
+  let target;const state={innerHTML:'',append(){}};const root={isConnected:true,querySelectorAll:()=>[],querySelector:()=>state};const context={window:{AuroSecurity:{ready:Promise.resolve(session)}},document:{querySelector:()=>root,createElement:()=>({})},URL,URLSearchParams,location:{search:'',origin:'https://community.test',replace(value){target=value;}},fetch:async()=>({ok:true,json:async()=>({configured:true,csrfToken:'test-csrf'})})};
+  vm.runInNewContext(fs.readFileSync('web/account.js','utf8'),context);await context.window.AuroAccount.bind('account');if(session.role==='Visitor'){assert.equal(target,undefined);assert.ok(!state.innerHTML.includes('Continue'));assert.match(state.innerHTML,session.mode==='pending'?/awaiting committee review/:/Account access is paused/);}else assert.equal(target,'/');
+ }
+});

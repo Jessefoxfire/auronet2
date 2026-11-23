@@ -295,7 +295,8 @@ function publicMember(row){return {id:row.id,email:row.email,name:row.name,role:
 async function allMembers(env){const {results}=await env.DB.prepare('SELECT * FROM auronet_members ORDER BY created_at,id').all();return results.map(publicMember);}
 async function records(env,kind){const {results}=await env.DB.prepare('SELECT id,payload,version,updated_at FROM auronet_records WHERE kind=? ORDER BY updated_at DESC LIMIT 1000').bind(kind).all();return Promise.all(results.map(async r=>({...await decrypt(env,r.payload,`record:${kind}:${r.id}`),id:r.id,version:r.version,updatedAt:r.updated_at})));}
 async function eventUpdatedAt(env,privateData){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('news-notes-sync').first();const checked=row?JSON.parse(row.value).checkedAt:privateData.eventsSeed?.newsNotesIssue?.checkedAt;if(checked&&Number.isFinite(Date.parse(checked)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(checked));return privateData.eventsSeed?.updatedAt||new Date().toISOString().slice(0,10);}
-async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)),...saved];}
+function seedEventAddedAt(event,privateData){const seed=privateData.eventsSeed||{},stamp=event.id.startsWith('NN-')?seed.newsNotesIssue?.checkedAt:seed.updatedAt+'T00:00:00Z';return Date.parse(stamp)||0;}
+async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)).map(e=>({...e,addedAt:seedEventAddedAt(e,privateData)})),...saved.map(e=>({...e,addedAt:e.addedAt||e.updatedAt}))];}
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.groupIds.includes(record.group));}
 function validateEvent(input){
@@ -316,9 +317,12 @@ function validateContent(input,groups){
 }
 async function saveRecord(env,user,kind,id,data,version){
  recordId(id);if(!Number.isSafeInteger(version)||version<0)throw new HttpError(400,'A valid version is required.');
- const encrypted=await encrypt(env,data,`record:${kind}:${id}`),now=Date.now();let result;
+ const now=Date.now();let result,previous;
+ if(version>0){previous=await env.DB.prepare('SELECT payload,version,updated_at FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first();if(!previous)throw new HttpError(404,'Not found.');if(previous.version!==version)throw new HttpError(409,'This item changed elsewhere. Reload it before saving.');}
+ if(kind==='event'){const old=previous?await decrypt(env,previous.payload,`record:event:${id}`):null;data={...data,addedAt:old?.addedAt||previous?.updated_at||data.addedAt||now};}
+ const encrypted=await encrypt(env,data,`record:${kind}:${id}`);
  if(version===0){result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_records (id,kind,payload,version,updated_at,updated_by) SELECT ?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_records)<1000').bind(id,kind,encrypted,now,user.id).run();}
- else{const previous=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first();if(!previous)throw new HttpError(404,'Not found.');if(previous.version!==version)throw new HttpError(409,'This item changed elsewhere. Reload it before saving.');await env.BUCKET.put(`management-history/${kind}/${id}/${version}.enc`,previous.payload);result=await env.DB.prepare('UPDATE auronet_records SET payload=?,version=version+1,updated_at=?,updated_by=? WHERE id=? AND kind=? AND version=?').bind(encrypted,now,user.id,id,kind,version).run();}
+ else{await env.BUCKET.put(`management-history/${kind}/${id}/${version}.enc`,previous.payload);result=await env.DB.prepare('UPDATE auronet_records SET payload=?,version=version+1,updated_at=?,updated_by=? WHERE id=? AND kind=? AND version=?').bind(encrypted,now,user.id,id,kind,version).run();}
  if(!result.meta.changes)throw new HttpError(409,'This item changed elsewhere or the record limit was reached. Reload before saving.');if(version>20){try{await env.BUCKET.delete(`management-history/${kind}/${id}/${version-20}.enc`);}catch{await audit(env,user,'management.retention','failed',crypto.randomUUID());}}return {...data,id,version:version+1,updatedAt:now};
 }
 async function managementBackup(env,user){
@@ -359,7 +363,7 @@ async function managementApi(request,env,user,privateData,path,requestId){
  else if(path==='/api/admin/site-copy'&&method==='PUT'){kind='copy';id='site-copy';input=await readBody(request,8000);exactFields(input,[...Object.keys(COPY_DEFAULTS),'version']);data=Object.fromEntries(Object.keys(COPY_DEFAULTS).map(key=>[key,textField(input[key],key==='quote'?1200:300,true)]));}
  else throw new HttpError(404,'Not found.');
  const version=method==='POST'?0:input.version;
- if(kind==='event'&&version===0&&method==='PUT'&&!privateData.eventsSeed?.events.some(e=>e.id===id))throw new HttpError(404,'Event not found.');
+ if(kind==='event'&&version===0&&method==='PUT'){const seed=privateData.eventsSeed?.events.find(e=>e.id===id);if(!seed)throw new HttpError(404,'Event not found.');data.addedAt=seedEventAddedAt(seed,privateData);}
  if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;}
  const saved=await saveRecord(env,user,kind,id,data,version);
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
