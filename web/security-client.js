@@ -19,8 +19,8 @@
  ready.then(value=>{
   const visitor=value.role==='Visitor';
   document.querySelectorAll('.account-menu').forEach(el=>el.hidden=visitor);
-  document.querySelectorAll('.visitor-signin').forEach(el=>el.hidden=!visitor);
-  document.querySelectorAll('.publish-button').forEach(el=>{el.hidden=false;if(visitor)el.lastChild.textContent=' Sign in to publish';});
+
+  document.querySelectorAll('.publish-button').forEach(el=>el.hidden=false);
  }).catch(()=>{});
  document.addEventListener('click',event=>{
   if(session?.role!=='Visitor')return;
@@ -31,7 +31,7 @@
   if(!privateTab&&!protectedLink)return;
   event.preventDefault();event.stopImmediatePropagation();
   const returnTo=privateTab?'/?scope=private':target.pathname+target.search;
-  location.assign('/signin-with-chatgpt?return_to='+encodeURIComponent(returnTo));
+  location.assign('/sign-in/?return_to='+encodeURIComponent(returnTo));
  },true);
  // Retain the rejection for callers, but avoid an unhandled rejection on a blocked session.
  ready.catch(()=>{});

@@ -1,3 +1,4 @@
+import {createNativeAuth} from './native-auth.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -47,6 +48,7 @@ function headers(nonce) {
 }
 async function authorize(request, env) {
  if(!env.DB || !env.BUCKET || !env.OWNER_EMAIL) throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
+ const native=await nativeAuthorize(request,env);if(native)return native;
  const userId=request.headers.get('oai-authenticated-user-id'),rawEmail=request.headers.get('oai-authenticated-user-email');
  if(!userId||!rawEmail)throw new HttpError(401,'Sign in to access this private site.');
  if(userId.length>256||rawEmail.length>254)throw new HttpError(403,'Access is not available.');
@@ -133,6 +135,7 @@ async function listBackups(env,user) {
  const response=await env.BUCKET.list({prefix:`backups/${user.actor}/`,limit:366});
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
+const {nativeAuthorize,nativeAuthApi}=createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy']);
 function publicResource(request,assets,routes){
  const url=new URL(request.url),path=url.pathname;
@@ -148,11 +151,14 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
   let response;
   try{
+   if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
+   else{
    // Only an explicit read-only resource allowlist can be served without membership.
    try{user=await authorize(request,env);}catch(error){
     if(!publicAccess||!publicResource(request,assets,routes)||![401,403].includes(error.status))throw error;
     user={name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
    }
+   if(user.isPublic&&!publicResource(request,assets,routes))throw new HttpError(403,'Approved account access is required.');
    if(request.headers.get('sec-fetch-site')==='cross-site'&&!(request.method==='GET'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'))throw new HttpError(403,'Cross-site resource requests are not allowed.');
    const path=url.pathname;
    if(path.startsWith('/admin'))requireAdmin(user);
@@ -161,7 +167,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     await rateLimit(env,rateUser,'api',120);
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
-    if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:'Visitor',role:'Visitor',isOwner:false,mode:'public',authenticated:false}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
+    if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:privateData.eventsSeed?.updatedAt||'2026-11-23',events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p))});
@@ -228,6 +234,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     }
     response=new Response(bytes,{headers:{'content-type':asset.type}});
    }
+   }
   }catch(error){
    const quota=!(error instanceof HttpError)&&String(error?.message).includes('draft_quota_exceeded');
    const status=quota?409:error instanceof HttpError?error.status:503;
@@ -236,6 +243,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId},status,status===429?{'retry-after':'60'}:{});
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
+  if(user?.nativeCookie)response.headers.set('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
   // Bounded housekeeping is not on the request's critical path. No content is included in logs.
@@ -249,7 +257,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
 const EVENT_CATEGORIES=['Events','Classes','Courses','Workshops','Cultural','Yoga Classes','Cinema'];
 const CONTENT_TYPES=['Announcement','Report','Newsletter','Discussion','Question','Blog','General','Good news'];
-const COPY_DEFAULTS={headline:'Our community,',accent:'reconnect.',tagline:'A place to share, discover, and return to the conversation.',quote:'It is easy to distinguish the evil worked by sin & vice, but the trained eye sees also the evil done by self-righteous or self-regarding virtue.',quoteAuthor:'Sri Aurobindo'};
+const COPY_DEFAULTS={headline:'Our community,',accent:'reconnected.',tagline:'A place to share, discover, and return to the conversation.',quote:'It is easy to distinguish the evil worked by sin & vice, but the trained eye sees also the evil done by self-righteous or self-regarding virtue.',quoteAuthor:'Sri Aurobindo'};
 function requireAdmin(user){if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');}
 function textField(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)||required&&!value.trim())throw new HttpError(400,'Please check the required text fields.');return value.trim();}
 function exactFields(data,keys){if(Object.keys(data).some(k=>!keys.includes(k)))throw new HttpError(400,'Unexpected fields.');}

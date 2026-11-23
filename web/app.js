@@ -102,7 +102,7 @@ panel.addEventListener('click',event=>{
 });
 $('.groups-more').addEventListener('click',event=>{const expanded=$('.groups-card').classList.toggle('expanded');event.target.textContent=expanded?'Show fewer groups':'Show all groups';event.target.setAttribute('aria-expanded',String(expanded));});
 const publishDialog=$('.publish-dialog'),searchDialog=$('.search-dialog');
-$('.publish-button').addEventListener('click',()=>{if(window.AuroSecurity.session?.role==='Visitor'){location.assign('/signin-with-chatgpt?return_to=%2Fcompose%2F');return;}publishDialog.showModal();});
+$('.account-actions>.publish-button').addEventListener('click',()=>{if(window.AuroSecurity.session?.role==='Visitor'){if(window.AuroSecurity.session.authenticated)window.AuroNetNavigation.go('/account/');else $('.sign-in-dialog').showModal();return;}publishDialog.showModal();});
 $('.header-search').addEventListener('click',()=>{searchDialog.showModal();$('#global-query').focus();});
 $$('dialog').forEach(dialog=>{
  $$('[data-close]',dialog).forEach(button=>button.addEventListener('click',()=>dialog.close()));

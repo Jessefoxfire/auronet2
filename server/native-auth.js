@@ -1,0 +1,122 @@
+export function createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder}) {
+// Firebase owns password storage and email actions. Only encrypted provider
+// tokens enter an HttpOnly cookie; passwords and provider tokens never enter D1.
+const nativeCookieName='__Host-auronet-account';
+const nativeCsrfName='__Host-auronet-auth-csrf';
+const nativeSessionMs=8*60*60*1000;
+function nativeConfigured(env){return typeof env.FIREBASE_API_KEY==='string'&&env.FIREBASE_API_KEY.length>20&&/^[a-z][a-z0-9-]{4,62}$/.test(env.FIREBASE_PROJECT_ID||'');}
+function nativeCookie(request,name){return (request.headers.get('cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='))?.slice(name.length+1)||'';}
+function nativeSetCookie(name,value,maxAge){return `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;}
+function nativeUrl64(value){return value.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');}
+function nativeFrom64(value){return value.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-value.length%4)%4);}
+async function nativeSeal(env,value){const e=JSON.parse(await encrypt(env,value,'firebase-session:'+env.FIREBASE_PROJECT_ID));return nativeUrl64(e.iv)+'.'+nativeUrl64(e.data);}
+async function nativeOpen(env,value){const parts=value.split('.');if(parts.length!==2||value.length>3800)throw new HttpError(401,'Please sign in again.');return decrypt(env,JSON.stringify({v:1,iv:nativeFrom64(parts[0]),data:nativeFrom64(parts[1])}),'firebase-session:'+env.FIREBASE_PROJECT_ID);}
+async function nativeFirebase(env,action,data,refresh=false){
+ if(!nativeConfigured(env))throw new HttpError(503,'Account sign-in is temporarily unavailable.');
+ const endpoint=refresh?'https://securetoken.googleapis.com/v1/token':'https://identitytoolkit.googleapis.com/v1/'+action;
+ let result;
+ try{result=await (env.FIREBASE_FETCH||fetch)(endpoint+'?key='+encodeURIComponent(env.FIREBASE_API_KEY),{method:'POST',headers:{'content-type':refresh?'application/x-www-form-urlencoded':'application/json'},body:refresh?new URLSearchParams(data).toString():JSON.stringify(data),signal:AbortSignal.timeout(12000)});}catch{throw new HttpError(503,'Account sign-in is temporarily unavailable.');}
+ let value;try{value=await result.json();}catch{throw new HttpError(503,'Account sign-in is temporarily unavailable.');}
+ if(!result.ok){const code=String(value.error?.message||'').split(' : ')[0];const error=new HttpError(result.status>=500?503:400,'The account request could not be completed.');error.firebaseCode=code;throw error;}
+ return value;
+}
+async function nativeReadSession(request,env){
+ const cookie=nativeCookie(request,nativeCookieName);if(!cookie||cookie==='signed-out'||!nativeConfigured(env))return null;
+ let saved;try{saved=await nativeOpen(env,cookie);}catch{throw new HttpError(401,'Please sign in again.');}
+ if(!saved.uid||!saved.email||!Number.isFinite(saved.createdAt)||saved.createdAt>Date.now()||Date.now()-saved.createdAt>nativeSessionMs)throw new HttpError(401,'Please sign in again.');
+ let refreshed=false;
+ try{
+  if(saved.tokenExpiresAt<=Date.now()+60000){const next=await nativeFirebase(env,'',{grant_type:'refresh_token',refresh_token:saved.refreshToken},true);if(next.user_id!==saved.uid||next.project_id!==env.FIREBASE_PROJECT_ID)throw new HttpError(401,'Please sign in again.');saved.idToken=next.id_token;saved.refreshToken=next.refresh_token;saved.tokenExpiresAt=Date.now()+Math.min(Number(next.expires_in)||0,3600)*1000;refreshed=true;}
+  const result=await nativeFirebase(env,'accounts:lookup',{idToken:saved.idToken});const account=result.users?.[0];
+  if(!account||account.disabled||account.localId!==saved.uid||account.email?.toLowerCase()!==saved.email||Number(account.validSince||0)*1000>saved.createdAt)throw new HttpError(401,'Please sign in again.');
+  return {saved,account,cookie:refreshed?nativeSetCookie(nativeCookieName,await nativeSeal(env,saved),Math.max(0,Math.floor((saved.createdAt+nativeSessionMs-Date.now())/1000))):null};
+ }catch(error){if(error.status===503)throw error;throw new HttpError(401,'Please sign in again.');}
+}
+async function nativeMember(env,account){
+ const email=account.email.toLowerCase(),uid=account.localId,now=Date.now(),isOwner=email===env.OWNER_EMAIL.trim().toLowerCase();
+ if(account.emailVerified!==true)return null;
+ let member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=?').bind(email).first();
+ if(!member&&!isOwner){
+  await env.DB.prepare('INSERT OR IGNORE INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_members)<500').bind(crypto.randomUUID(),'firebase:'+uid,email,String(account.displayName||'Community member').slice(0,100),'User','Pending','[]',now,now).run();
+  member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=?').bind(email).first();
+ }
+ if(!member)throw new HttpError(403,'Your account needs administrator review.');
+ if(isOwner&&member.id!=='owner')throw new HttpError(403,'Owner identity needs administrator review.');
+ // Pin both directions without replacing a previous identity or its draft keys.
+ await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-member:'+member.id,uid),env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-uid:'+uid,member.id)]);
+ const bound=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-member:'+member.id).first();const reverse=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-uid:'+uid).first();
+ if(bound?.value!==uid||reverse?.value!==member.id)throw new HttpError(403,'Your sign-in identity needs administrator review.');
+ if(!member.provider_user_id){await env.DB.prepare('UPDATE auronet_members SET provider_user_id=? WHERE id=? AND provider_user_id IS NULL').bind('firebase:'+uid,member.id).run();member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first();}
+ return {...member,isOwner};
+}
+async function nativeAuthorize(request,env){
+ if(nativeCookie(request,nativeCookieName)==='signed-out')return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
+ const native=await nativeReadSession(request,env);if(!native)return null;
+ const {account}=native;
+ if(account.emailVerified!==true)return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'verify-email',groupIds:[],nativeCookie:native.cookie};
+ const member=await nativeMember(env,account);
+ if(member.status!=='Approved'||!member.isOwner&&env.RESIDENT_ACCESS!=='enabled')return {name:member.name,role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:member.status==='Suspended'?'suspended':'pending',groupIds:[],nativeCookie:native.cookie};
+ return {id:member.provider_user_id,memberId:member.id,actor:await digest(env,member.provider_user_id),name:member.name,role:member.isOwner?'Admin':member.role,isOwner:member.isOwner,groupIds:JSON.parse(member.groups_json),nativeCookie:native.cookie,authProvider:'firebase'};
+}
+async function nativeCsrf(env){const expires=Date.now()+20*60000,nonce=nativeUrl64(b64(crypto.getRandomValues(new Uint8Array(24))));return `${expires}.${nonce}.${nativeUrl64(await sign(env,`native-auth:${expires}:${nonce}`))}`;}
+async function nativeVerifyCsrf(request,env){
+ if(request.headers.get('origin')!==new URL(request.url).origin||!['same-origin','none',null].includes(request.headers.get('sec-fetch-site')))throw new HttpError(403,'Please use the account form on this site.');
+ const token=request.headers.get('x-csrf-token')||'',parts=token.split('.');
+ if(token!==nativeCookie(request,nativeCsrfName)||parts.length!==3||!/^\d{13}$/.test(parts[0])||+parts[0]<Date.now()||+parts[0]>Date.now()+21*60000)throw new HttpError(403,'Please refresh this page and try again.');
+ const key=await crypto.subtle.importKey('raw',keyBytes(env),{name:'HMAC',hash:'SHA-256'},false,['verify']);let ok=false;
+ try{ok=await crypto.subtle.verify('HMAC',key,unb64(nativeFrom64(parts[2])),encoder.encode(`native-auth:${parts[0]}:${parts[1]}`));}catch{}
+ if(!ok)throw new HttpError(403,'Please refresh this page and try again.');
+}
+function nativeEmail(value){if(typeof value!=='string'||value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw new HttpError(400,'Enter a valid email address.');return value.trim().toLowerCase();}
+function nativePassword(value){if(typeof value!=='string'||value.length<15||value.length>128)throw new HttpError(400,'Use a password with 15 to 128 characters.');return value;}
+async function nativeStartSession(env,credentials){
+ const result=await nativeFirebase(env,'accounts:lookup',{idToken:credentials.idToken}),account=result.users?.[0];
+ if(!account||account.disabled||account.localId!==credentials.localId)throw new HttpError(401,'Email or password is incorrect.');
+ const saved={uid:account.localId,email:account.email.toLowerCase(),idToken:credentials.idToken,refreshToken:credentials.refreshToken,tokenExpiresAt:Date.now()+Math.min(Number(credentials.expiresIn)||0,3600)*1000,createdAt:Date.now()};
+ const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account sign-in is temporarily unavailable.');
+ return {account,cookie:nativeSetCookie(nativeCookieName,value,nativeSessionMs/1000)};
+}
+async function nativeAuthApi(request,env,path){
+ if(!env.DB||!env.BUCKET||!env.OWNER_EMAIL)throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
+ const rateUser={id:'auth-ip:'+await digest(env,(request.headers.get('cf-connecting-ip')||'unattributed').slice(0,64))};
+ await rateLimit(env,rateUser,'auth-api',60);
+ if(path==='/api/auth/config'&&request.method==='GET'){const token=await nativeCsrf(env);return json({configured:nativeConfigured(env),csrfToken:token,minimumPasswordLength:15},200,{'set-cookie':nativeSetCookie(nativeCsrfName,token,1200)});}
+ if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
+ await nativeVerifyCsrf(request,env);
+ if(path==='/api/auth/logout')return json({ok:true},200,{'set-cookie':nativeSetCookie(nativeCookieName,'signed-out',nativeSessionMs/1000)});
+ if(!nativeConfigured(env))throw new HttpError(503,'Account sign-in is temporarily unavailable.');
+ const input=await readBody(request,8192);
+ if(path==='/api/auth/sign-up'||path==='/api/auth/sign-in'){
+  exactFields(input,path.endsWith('sign-up')?['name','email','password']:['email','password']);
+  const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up');
+  await rateLimit(env,rateUser,creating?'signup':'login',creating?4:12,creating?3600:900);
+  await rateLimit(env,{id:'auth-email:'+email},'login',12,900);
+  const name=creating?textField(input.name,100,true):'';let credentials;
+  try{credentials=await nativeFirebase(env,creating?'accounts:signUp':'accounts:signInWithPassword',{email,password,returnSecureToken:true});}
+  catch(error){if(error.status===503)throw error;throw new HttpError(creating?400:401,creating?'This account could not be created. Try signing in or resetting your password.':'Email or password is incorrect.');}
+  if(creating)await nativeFirebase(env,'accounts:update',{idToken:credentials.idToken,displayName:name});
+  const started=await nativeStartSession(env,credentials);let verificationSent=started.account.emailVerified===true;
+  if(creating&&started.account.emailVerified!==true){try{await nativeFirebase(env,'accounts:sendOobCode',{requestType:'VERIFY_EMAIL',idToken:credentials.idToken});verificationSent=true;}catch{verificationSent=false;}}
+  if(started.account.emailVerified===true)await nativeMember(env,started.account);
+  return json({ok:true,needsVerification:started.account.emailVerified!==true,verificationSent},200,{'set-cookie':started.cookie});
+ }
+ if(path==='/api/auth/reset-password'){
+  exactFields(input,['email']);const email=nativeEmail(input.email);await rateLimit(env,rateUser,'password-reset',5,3600);
+  try{await nativeFirebase(env,'accounts:sendOobCode',{requestType:'PASSWORD_RESET',email});}catch(error){if(error.status===503)throw error;if(!['EMAIL_NOT_FOUND','INVALID_EMAIL'].includes(error.firebaseCode))throw new HttpError(503,'Password recovery is temporarily unavailable.');}
+  return json({ok:true,message:'If an account matches that address, a password-reset email has been sent.'});
+ }
+ if(path==='/api/auth/resend-verification'){
+  exactFields(input,[]);await rateLimit(env,rateUser,'verify-email',4,3600);const session=await nativeReadSession(request,env);if(!session)throw new HttpError(401,'Sign in to resend your verification email.');
+  if(session.account.emailVerified!==true)await nativeFirebase(env,'accounts:sendOobCode',{requestType:'VERIFY_EMAIL',idToken:session.saved.idToken});return json({ok:true});
+ }
+ if(path==='/api/auth/email-action'){
+  exactFields(input,['mode','code','password']);if(typeof input.code!=='string'||input.code.length<10||input.code.length>2048)throw new HttpError(400,'This email link is invalid or expired.');
+  await rateLimit(env,rateUser,'email-action',10,900);
+  try{if(['verifyEmail','recoverEmail','verifyAndChangeEmail'].includes(input.mode))await nativeFirebase(env,'accounts:update',{oobCode:input.code});else if(input.mode==='resetPassword')await nativeFirebase(env,'accounts:resetPassword',{oobCode:input.code,newPassword:nativePassword(input.password)});else throw new HttpError(400,'This email action is not supported.');}catch(error){if(error.status===503)throw error;throw new HttpError(400,'This email link is invalid or expired. Request a new one.');}
+  return json({ok:true});
+ }
+ throw new HttpError(404,'Not found.');
+}
+
+return {nativeAuthorize,nativeAuthApi};
+}
