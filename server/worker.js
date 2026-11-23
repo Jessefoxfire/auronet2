@@ -249,7 +249,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
 const EVENT_CATEGORIES=['Events','Classes','Courses','Workshops','Cultural','Yoga Classes','Cinema'];
 const CONTENT_TYPES=['Announcement','Report','Newsletter','Discussion','Question','Blog','General','Good news'];
-const COPY_DEFAULTS={headline:'Our community,',accent:'connected.',tagline:'A place to share, discover, and return to the conversation.',quote:'It is easy to distinguish the evil worked by sin & vice, but the trained eye sees also the evil done by self-righteous or self-regarding virtue.',quoteAuthor:'Sri Aurobindo'};
+const COPY_DEFAULTS={headline:'Our community,',accent:'reconnect.',tagline:'A place to share, discover, and return to the conversation.',quote:'It is easy to distinguish the evil worked by sin & vice, but the trained eye sees also the evil done by self-righteous or self-regarding virtue.',quoteAuthor:'Sri Aurobindo'};
 function requireAdmin(user){if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');}
 function textField(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)||required&&!value.trim())throw new HttpError(400,'Please check the required text fields.');return value.trim();}
 function exactFields(data,keys){if(Object.keys(data).some(k=>!keys.includes(k)))throw new HttpError(400,'Unexpected fields.');}

@@ -29,7 +29,8 @@ dialog{border-color:#dce6f6;box-shadow:0 24px 90px #263b7038;background:linear-g
 .banner-intro>p{color:#e2efe8}
 .banner-inner blockquote{background:#fffffff0;border-color:#ffffffb8;color:#40546b;box-shadow:0 8px 25px #082e3526}
 .banner-inner cite{color:#6c8070}
-.quote-mark{color:#e7cf8e}
+.quote-mark{top:0;line-height:1;color:#d6bc73;text-shadow:0 2px 4px #25403b66,0 0 1px #ffffffb3}
+.banner-inner blockquote{padding-top:34px}
 .community-banner .hero-photo>img{object-position:center}
 @media(max-width:760px){.community-banner{background-position:56% center;background-image:linear-gradient(90deg,#123a35ed,#123a35a8),url('/assets/auroville-from-above.jpg')}}
 
