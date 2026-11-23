@@ -14,7 +14,7 @@ function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
  assets[relative]={type,body:fs.readFileSync(file).toString('base64')};
 }}
 scan(web);routes['/']='/index.html';routes['/security']=routes['/security/']='/index.html';routes['/privacy-security']=routes['/privacy-security/']='/index.html';
-for(const route of ['moderation','library','admin','admin/users','admin/events','admin/content','admin/site-copy','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
+for(const route of ['moderation','news-notes','library','admin','admin/users','admin/events','admin/content','admin/site-copy','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
 const config=JSON.parse(fs.readFileSync('.openai/hosting.json','utf8'));if(config.static||config.d1!=='DB'||config.r2!=='BUCKET')throw Error('Protected Worker configuration is required');
 const privateData={...JSON.parse(fs.readFileSync('server/private-data.json','utf8')),newsSyncInstructions:fs.readFileSync('server/news-sync-instructions.md','utf8'),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json','utf8'))};
 fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});

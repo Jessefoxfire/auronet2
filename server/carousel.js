@@ -42,7 +42,7 @@ export function createCarousel({HttpError,json,rateLimit,audit,textField}) {
   return json({photos:await photos(env)},201);
  }
  async function eventUpload(request,env,user,requestId){
-  if(user.isPublic||user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');
+  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved member account is required.');
   await rateLimit(env,user,'event-image-hour',10,3600);await rateLimit(env,{id:'event-images'},'event-image-day',50,86400);
   const form=await readForm(request);if([...form.keys()].some(k=>k!=='photo')||form.getAll('photo').length!==1)throw new HttpError(400,'Choose one event image.');
   const file=form.get('photo');if(!file||typeof file.arrayBuffer!=='function'||file.type!=='image/jpeg')throw new HttpError(400,'Choose a JPEG event photo.');if(file.size>1572864)throw new HttpError(413,'The prepared image is too large.');const image=cleanJpeg(new Uint8Array(await file.arrayBuffer()));

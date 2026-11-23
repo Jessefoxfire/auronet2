@@ -41,7 +41,7 @@ function headers(nonce) {
    "default-src 'none'", `script-src ${nonce?"'nonce-"+nonce+"' 'strict-dynamic'":"'self'"}`, "script-src-attr 'none'",
    "style-src 'self' https://fonts.googleapis.com", "style-src-attr 'none'", "font-src 'self' https://fonts.gstatic.com",
    "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://aiis.auroville.org.in",
-   "connect-src 'self'", "frame-src https://radiofeed.auroville.org.in", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+   "connect-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
   'Strict-Transport-Security':'max-age=31536000', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
@@ -150,11 +150,12 @@ function publicResource(request,assets,routes){
  const url=new URL(request.url),path=url.pathname;
  if(!['GET','HEAD'].includes(request.method)||url.searchParams.get('scope')==='private')return false;
  if(path.startsWith('/api/'))return publicApiPaths.has(path);
+ if(/^\/events\/(?:new|[A-Za-z0-9_-]+\/edit)\/?$/.test(path))return false;
  // The copied reference library and all account/group documents remain restricted.
  if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
- const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path);
+ const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
  return !!assets[target];
 }
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
@@ -188,18 +189,22 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
     else if(path.startsWith('/api/moderation/'))response=await moderationService.api(request,env,user,path,requestId);
-    else if(path==='/api/admin/event-image'&&request.method==='POST')response=await carouselService.eventUpload(request,env,user,requestId);
+    else if(path==='/api/admin/event-image'&&request.method==='POST'){requireAdmin(user);response=await carouselService.eventUpload(request,env,user,requestId);}
+    else if(path==='/api/event-image'&&request.method==='POST')response=await carouselService.eventUpload(request,env,user,requestId);
     else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
-    else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:await eventUpdatedAt(env,privateData),events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
+    else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:await eventUpdatedAt(env,privateData),events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published').map(e=>publicEvent(e,user))});
+    else if(path.startsWith('/api/events'))response=await memberEventsApi(request,env,user,privateData,path,requestId);
+    else if(path==='/api/news-notes/pdf'&&request.method==='GET')response=await newsletterPdf(request,env);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(publicPost)});
     else if(path==='/api/content'&&request.method==='POST'){
      await rateLimit(env,user,'publish',10,3600);
-     const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId']);
+     const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important']);
+     if(input.important!==undefined&&typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important){requireAdmin(user);if(input.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');}
      const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(key=>[key,input[key]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
      let id=crypto.randomUUID();
      if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
-     const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:'Normal',author:user.name,ownerId:user.id},0);
+     const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0);
      await audit(env,user,'content.publish','success',requestId);
      try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
      response=json({post:publicPost(saved)},201);
@@ -263,7 +268,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4));
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
-    else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
+    else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
@@ -307,7 +312,33 @@ async function allMembers(env){const {results}=await env.DB.prepare('SELECT * FR
 async function records(env,kind){const {results}=await env.DB.prepare('SELECT id,payload,version,updated_at FROM auronet_records WHERE kind=? ORDER BY updated_at DESC LIMIT 1000').bind(kind).all();return Promise.all(results.map(async r=>({...await decrypt(env,r.payload,`record:${kind}:${r.id}`),id:r.id,version:r.version,updatedAt:r.updated_at})));}
 async function eventUpdatedAt(env,privateData){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('news-notes-sync').first();const checked=row?JSON.parse(row.value).checkedAt:privateData.eventsSeed?.newsNotesIssue?.checkedAt;if(checked&&Number.isFinite(Date.parse(checked)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(checked));return privateData.eventsSeed?.updatedAt||new Date().toISOString().slice(0,10);}
 function seedEventAddedAt(event,privateData){const seed=privateData.eventsSeed||{},stamp=event.id.startsWith('NN-')?seed.newsNotesIssue?.checkedAt:seed.updatedAt+'T00:00:00Z';return Date.parse(stamp)||0;}
-async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)).map(e=>({...e,addedAt:seedEventAddedAt(e,privateData)})),...saved.map(e=>({...e,addedAt:e.addedAt||e.updatedAt}))];}
+async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)).map(e=>({...e,addedAt:seedEventAddedAt(e,privateData),publishedAt:seedEventAddedAt(e,privateData)})),...saved.map(e=>({...e,addedAt:e.addedAt||e.updatedAt,publishedAt:e.publishedAt||e.addedAt||e.updatedAt}))];}
+function canManageEvent(event,user){return user.role==='Admin'||!!user.id&&event.ownerId===user.id;}
+function publicEvent(event,user){const {ownerId,...result}=event;return {...result,canEdit:canManageEvent(event,user)};}
+async function memberEventsApi(request,env,user,privateData,path,requestId){
+ if(user.isPublic)throw new HttpError(403,'Sign in with an approved account to manage events.');
+ const all=await eventRecords(env,privateData);
+ if(path==='/api/events/mine'&&request.method==='GET')return json({events:all.filter(e=>canManageEvent(e,user)).map(e=>publicEvent(e,user))});
+ const match=path.match(/^\/api\/events\/([A-Za-z0-9_-]{1,64})(\/delete)?$/),creating=path==='/api/events'&&request.method==='POST';
+ if(!creating&&(!match||!['POST','PUT'].includes(request.method)||!!match[2]!== (request.method==='POST')))throw new HttpError(404,'Not found.');
+ const prior=creating?null:all.find(e=>e.id===match[1]);if(!creating&&(!prior||!canManageEvent(prior,user)))throw new HttpError(403,'You can only change your own events.');
+ const input=await readBody(request),id=creating?crypto.randomUUID():prior.id;let data;
+ if(creating)await rateLimit(env,user,'event-create',10,3600);
+ if(match?.[2]){exactFields(input,['version','confirm']);if(input.confirm!==true)throw new HttpError(400,'Please confirm removing this event.');data={...prior,status:'Archived'};delete data.id;delete data.version;delete data.updatedAt;}
+ else{data={...validateEvent(input),...(creating?{ownerId:user.id}:prior.ownerId?{ownerId:prior.ownerId}:{})};if(user.role!=='Admin'&&data.sourceUrl!==(prior?.sourceUrl||''))throw new HttpError(400,'Source attribution is managed by administrators.');if(prior&&!prior.version){data.addedAt=prior.addedAt;data.publishedAt=prior.publishedAt;}}
+ const version=creating?0:input.version;if(!creating&&version!==(prior.version||0))throw new HttpError(409,'This event changed. Reload it before saving.');
+ const saved=await saveRecord(env,user,'event',id,data,version);await audit(env,user,match?.[2]?'event.remove':creating?'event.create':'event.update','success',requestId);
+ try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
+ return json({record:publicEvent(saved,user)},creating?201:200);
+}
+async function newsletterPdf(request,env){
+ const edition=new URL(request.url).searchParams.get('edition')||'desktop',urls={desktop:'https://auroville.org/auroville-org/289448_comp-1158-19_November_2026.pdf',mobile:'https://auroville.org/auroville-org/289449_mob-1158-19_November_2026.pdf'};if(!urls[edition])throw new HttpError(404,'Newsletter edition not found.');
+ let result;try{result=await (env.NEWSLETTER_FETCH||fetch)(urls[edition],{redirect:'error',headers:{Accept:'application/pdf','User-Agent':'Mozilla/5.0','Referer':'https://auroville.org/'},signal:AbortSignal.timeout(20000)});}catch{throw new HttpError(503,'The newsletter reader is temporarily unavailable. Please try the original PDF link.');}if(!result.ok||!result.body)throw new HttpError(503,'The newsletter reader is temporarily unavailable. Please try the original PDF link.');
+ if(Number(result.headers.get('content-length'))>20*1024*1024)throw new HttpError(503,'This newsletter is too large for the reader.');
+ const reader=result.body.getReader(),prefix=[];let size=0;while(size<5){const part=await reader.read();if(part.done)break;prefix.push(part.value);size+=part.value.length;}const first=new Uint8Array(size);let offset=0;for(const chunk of prefix){first.set(chunk,offset);offset+=chunk.length;}if(new TextDecoder().decode(first.slice(0,5))!=='%PDF-'){await reader.cancel();throw new HttpError(503,'The source did not return a readable PDF.');}
+ const body=new ReadableStream({start(controller){for(const chunk of prefix)controller.enqueue(chunk);},async pull(controller){const part=await reader.read();if(part.done){controller.close();return;}size+=part.value.length;if(size>20*1024*1024){await reader.cancel();controller.error(new Error('Newsletter size limit exceeded.'));return;}controller.enqueue(part.value);},cancel(reason){return reader.cancel(reason);}});
+ return new Response(body,{headers:{'content-type':'application/pdf','content-disposition':`inline; filename="news-notes-1158-${edition}.pdf"`}});
+}
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function publicPost(record){const {ownerId,...post}=record;return post;}
@@ -331,7 +362,7 @@ async function saveRecord(env,user,kind,id,data,version){
  recordId(id);if(!Number.isSafeInteger(version)||version<0)throw new HttpError(400,'A valid version is required.');
  const now=Date.now();let result,previous;
  if(version>0){previous=await env.DB.prepare('SELECT payload,version,updated_at FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first();if(!previous)throw new HttpError(404,'Not found.');if(previous.version!==version)throw new HttpError(409,'This item changed elsewhere. Reload it before saving.');}
- if(kind==='event'){const old=previous?await decrypt(env,previous.payload,`record:event:${id}`):null;data={...data,addedAt:old?.addedAt||previous?.updated_at||data.addedAt||now};}
+ if(kind==='event'){const old=previous?await decrypt(env,previous.payload,`record:event:${id}`):null;data={...data,addedAt:old?.addedAt||previous?.updated_at||data.addedAt||now,publishedAt:data.status==='Published'?(old?.status==='Published'?(old.publishedAt||old.addedAt||previous.updated_at):(data.publishedAt||now)):(old?.publishedAt||data.publishedAt||0)};}
  const encrypted=await encrypt(env,data,`record:${kind}:${id}`);
  if(version===0){result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_records (id,kind,payload,version,updated_at,updated_by) SELECT ?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_records)<1000').bind(id,kind,encrypted,now,user.id).run();}
  else{await env.BUCKET.put(`management-history/${kind}/${id}/${version}.enc`,previous.payload);result=await env.DB.prepare('UPDATE auronet_records SET payload=?,version=version+1,updated_at=?,updated_by=? WHERE id=? AND kind=? AND version=?').bind(encrypted,now,user.id,id,kind,version).run();}
@@ -375,7 +406,8 @@ async function managementApi(request,env,user,privateData,path,requestId){
  else if(path==='/api/admin/site-copy'&&method==='PUT'){kind='copy';id='site-copy';input=await readBody(request,8000);exactFields(input,[...Object.keys(COPY_DEFAULTS),'version']);data=Object.fromEntries(Object.keys(COPY_DEFAULTS).map(key=>[key,textField(input[key],key==='quote'?1200:300,true)]));}
  else throw new HttpError(404,'Not found.');
  const version=method==='POST'?0:input.version;
- if(kind==='event'&&version===0&&method==='PUT'){const seed=privateData.eventsSeed?.events.find(e=>e.id===id);if(!seed)throw new HttpError(404,'Event not found.');data.addedAt=seedEventAddedAt(seed,privateData);}
+ if(kind==='event'&&version===0&&method==='PUT'){const seed=privateData.eventsSeed?.events.find(e=>e.id===id);if(!seed)throw new HttpError(404,'Event not found.');data.addedAt=seedEventAddedAt(seed,privateData);data.publishedAt=seedEventAddedAt(seed,privateData);}
+ if(kind==='event'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'event').first();const old=prior?await decrypt(env,prior.payload,`record:event:${id}`):null;if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
  if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;if(old?.ownerId)data.ownerId=old.ownerId;}
  const saved=await saveRecord(env,user,kind,id,data,version);
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);

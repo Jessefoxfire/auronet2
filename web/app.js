@@ -68,7 +68,7 @@ function render() {
  } else {
   const announcements=data.announcements.filter(matches),discussions=data.discussions.filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
-  panel.innerHTML=section('Discussions, questions, blogs & general posts',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
+  panel.innerHTML=section('Community conversations',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
   if(!announcements.length&&!discussions.length&&!showEmptySections) panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
  }
  panel.setAttribute('aria-busy','false');
