@@ -34,13 +34,14 @@ async function nativeReadSession(request,env){
 }
 async function nativeMember(env,account){
  const email=account.email.toLowerCase(),uid=account.localId,now=Date.now(),isOwner=email===env.OWNER_EMAIL.trim().toLowerCase();
- if(account.emailVerified!==true)return null;
  let member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=?').bind(email).first();
  if(!member&&!isOwner){
   await env.DB.prepare('INSERT OR IGNORE INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_members)<500').bind(crypto.randomUUID(),'firebase:'+uid,email,String(account.displayName||'Community member').slice(0,100),'User','Pending','[]',now,now).run();
   member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=?').bind(email).first();
  }
  if(!member)throw new HttpError(403,'Your account needs administrator review.');
+ if(account.emailVerified!==true)return {...member,isOwner};
+ await env.DB.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').bind(member.id).run();
  if(isOwner&&member.id!=='owner')throw new HttpError(403,'Owner identity needs administrator review.');
  // Pin both directions without replacing a previous identity or its draft keys.
  await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-member:'+member.id,uid),env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-uid:'+uid,member.id)]);
@@ -53,11 +54,12 @@ async function nativeAuthorize(request,env){
  if(nativeCookie(request,nativeCookieName)==='signed-out')return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
  const native=await nativeReadSession(request,env);if(!native)return null;
  const {account}=native;
+ await nativeMember(env,account);
  if(account.emailVerified!==true){const registered=await env.DB.prepare('SELECT status FROM auronet_members WHERE email=?').bind(account.email.toLowerCase()).first();if(registered?.status==='Suspended')return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'suspended',groupIds:[],nativeCookie:native.cookie};}
  if(account.emailVerified!==true)return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'verify-email',groupIds:[],nativeCookie:native.cookie};
  const member=await nativeMember(env,account);
  if(member.status!=='Approved'||!member.isOwner&&env.RESIDENT_ACCESS!=='enabled')return {name:member.name,role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:member.status==='Suspended'?'suspended':'pending',groupIds:[],nativeCookie:native.cookie};
- return {id:member.provider_user_id,memberId:member.id,actor:await digest(env,member.provider_user_id),name:member.name,role:member.isOwner?'Admin':member.role,isOwner:member.isOwner,groupIds:JSON.parse(member.groups_json),nativeCookie:native.cookie,authProvider:'firebase'};
+ return {id:member.provider_user_id,memberId:member.id,actor:await digest(env,member.provider_user_id),name:member.name,role:member.isOwner?'Admin':member.is_moderator?'Moderator':member.role,isOwner:member.isOwner,groupIds:JSON.parse(member.groups_json),nativeCookie:native.cookie,authProvider:'firebase'};
 }
 async function nativeCsrf(env){const expires=Date.now()+20*60000,nonce=nativeUrl64(b64(crypto.getRandomValues(new Uint8Array(24))));return `${expires}.${nonce}.${nativeUrl64(await sign(env,`native-auth:${expires}:${nonce}`))}`;}
 async function nativeVerifyCsrf(request,env){
@@ -98,7 +100,7 @@ async function nativeAuthApi(request,env,path){
   if(creating)await nativeFirebase(env,'accounts:update',{idToken:credentials.idToken,displayName:name});
   const started=await nativeStartSession(env,credentials);let verificationSent=started.account.emailVerified===true;
   if(creating&&started.account.emailVerified!==true){try{await nativeFirebase(env,'accounts:sendOobCode',{requestType:'VERIFY_EMAIL',idToken:credentials.idToken});verificationSent=true;}catch{verificationSent=false;}}
-  if(started.account.emailVerified===true)await nativeMember(env,started.account);
+  await nativeMember(env,started.account);
   return json({ok:true,needsVerification:started.account.emailVerified!==true,verificationSent},200,{'set-cookie':started.cookie});
  }
  if(path==='/api/auth/reset-password'){

@@ -1,0 +1,42 @@
+/* Shared member photos. Account attribution remains private even for anonymous credit. */
+export function createCarousel({HttpError,json,rateLimit,audit,textField}) {
+ const seeds=[['together','Together in Auroville'],['garden','Growing together'],['hands','Connected in community'],['ladies','Community moments'],['gathering','Gathering together']].map(([id,caption])=>({id:'seed-'+id,src:'/assets/community-'+id+'.jpg',caption,credit:''}));
+ async function rows(env){return (await env.DB.prepare('SELECT id,object_key,caption,credit_mode,display_name FROM auronet_carousel_photos ORDER BY seq DESC LIMIT 5').all()).results;}
+ async function photos(env){const latest=await rows(env);return [...seeds.slice(latest.length),...latest.reverse().map(r=>({id:r.id,src:'/carousel-media/'+r.id+'.jpg',caption:r.caption,credit:r.credit_mode==='named'?'Shared by '+r.display_name:'Shared anonymously'}))];}
+ function cleanJpeg(bytes){
+  const bad=()=>{throw new HttpError(400,'Choose a valid photo. Please export it as JPEG and try again.');};
+  if(bytes.length<20||bytes.length>1572864||bytes[0]!==255||bytes[1]!==216)bad();
+  const kept=[bytes.subarray(0,2)];let pos=2,dimensions=false;
+  while(pos<bytes.length){
+   const start=pos;if(bytes[pos++]!==255)bad();const marker=bytes[pos++];
+   if(pos+2>bytes.length)bad();const length=(bytes[pos]<<8)|bytes[pos+1],end=pos+length;if(length<2||end>bytes.length)bad();
+   if(marker===192){if(length<11)bad();const h=(bytes[pos+3]<<8)|bytes[pos+4],w=(bytes[pos+5]<<8)|bytes[pos+6];if(!w||!h||w>1600||h>1600||w*h>2560000||bytes[pos+2]!==8)bad();dimensions=true;}
+   else if(marker===218){if(!dimensions)bad();let scan=end;while(scan<bytes.length){if(bytes[scan++]!==255)continue;const next=bytes[scan++];if(next===0||next>=208&&next<=215)continue;if(next===217&&scan===bytes.length){kept.push(bytes.subarray(start));const total=kept.reduce((n,b)=>n+b.length,0),out=new Uint8Array(total);let offset=0;for(const b of kept){out.set(b,offset);offset+=b.length;}return out;}bad();}bad();}
+   else if(!(marker>=224&&marker<=239||marker===254||[219,196,221].includes(marker)))bad();
+   // Strip APP segments (including EXIF/GPS) and comments. Keep only decoding data.
+   if(!(marker>=224&&marker<=239||marker===254))kept.push(bytes.subarray(start,end));pos=end;
+  }bad();
+ }
+ async function upload(request,env,user,requestId){
+  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved member account is required to submit photos.');
+  await rateLimit(env,user,'carousel-hour',10,3600);await rateLimit(env,user,'carousel-day',20,86400);await rateLimit(env,{id:'site-carousel'},'carousel-day',50,86400);
+  if(!/^multipart\/form-data;\s*boundary=/i.test(request.headers.get('content-type')||''))throw new HttpError(415,'A photo upload is required.');
+  const reader=request.body?.getReader();if(!reader)throw new HttpError(400,'Choose a photo.');const chunks=[];let size=0;
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1700000){await reader.cancel();throw new HttpError(413,'The prepared photo is too large.');}chunks.push(value);}
+  const bytes=new Uint8Array(size);let offset=0;for(const b of chunks){bytes.set(b,offset);offset+=b.length;}
+  let form;try{form=await new Response(bytes,{headers:{'content-type':request.headers.get('content-type')}}).formData();}catch{throw new HttpError(400,'The photo form could not be read.');}
+  for(const key of form.keys())if(!['photo','caption','credit'].includes(key)||form.getAll(key).length!==1)throw new HttpError(400,'Unexpected photo fields.');
+  const file=form.get('photo'),credit=form.get('credit'),caption=textField(form.get('caption')||'Community moments',120,true);
+  if(!file||typeof file.arrayBuffer!=='function'||file.type!=='image/jpeg'||!['anonymous','named'].includes(credit))throw new HttpError(400,'Choose a photo and how you would like to be credited.');
+  if(file.size>1572864)throw new HttpError(413,'The prepared photo is too large.');const image=cleanJpeg(new Uint8Array(await file.arrayBuffer()));
+  const id=crypto.randomUUID(),key='community-photos/'+id+'.jpg';await env.BUCKET.put(key,image,{httpMetadata:{contentType:'image/jpeg'}});
+  try{await env.DB.prepare('INSERT INTO auronet_carousel_photos (id,object_key,caption,credit_mode,display_name,uploader_id,created_at) VALUES (?,?,?,?,?,?,?)').bind(id,key,caption,credit,credit==='named'?user.name:'',user.id,Date.now()).run();}catch(error){await env.BUCKET.delete(key);throw error;}
+  await audit(env,user,'carousel.publish','success',requestId);
+  // Inactive photos remain private for moderation, with bounded 30-day cleanup.
+  const old=(await env.DB.prepare('SELECT id,object_key FROM auronet_carousel_photos WHERE created_at<? AND id NOT IN (SELECT id FROM auronet_carousel_photos ORDER BY seq DESC LIMIT 5) LIMIT 20').bind(Date.now()-30*86400000).all()).results;
+  for(const row of old){await env.BUCKET.delete(row.object_key);await env.DB.prepare('DELETE FROM auronet_carousel_photos WHERE id=?').bind(row.id).run();}
+  return json({photos:await photos(env)},201);
+ }
+ async function media(env,id){const row=(await rows(env)).find(r=>r.id===id);if(!row)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(row.object_key);if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg','content-disposition':'inline; filename="community-photo.jpg"'}});}
+ return {photos,upload,media,cleanJpeg};
+}

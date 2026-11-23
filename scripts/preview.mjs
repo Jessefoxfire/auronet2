@@ -18,7 +18,7 @@ const server=http.createServer(async(req,res)=>{
   const origin='http://127.0.0.1:4173';if(!['127.0.0.1:4173','localhost:4173'].includes(req.headers.host)){res.writeHead(400).end();return;}
   const headers=new Headers(req.headers);headers.delete('oai-authenticated-user-id');headers.delete('oai-authenticated-user-email');if(process.env.PUBLIC_PREVIEW!=='1'){headers.set('oai-authenticated-user-id','local-preview-owner');headers.set('oai-authenticated-user-email',env.OWNER_EMAIL);}
   if(previewMemberCookie)headers.set('cookie',previewMemberCookie);
-  const body=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>70000){res.writeHead(413).end();return;}body.push(chunk);}
+  const body=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>1700000){res.writeHead(413).end();return;}body.push(chunk);}
   const request=new Request(new URL(req.url,origin),{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(body)}:{})});
   const pending=[];const response=await worker.fetch(request,env,{waitUntil:p=>pending.push(p)});
   if(process.env.AUTH_DIAGNOSTICS==='1'&&req.method==='POST'&&request.url.includes('/api/auth/'))console.log(JSON.stringify({event:'local-auth-check',path:new URL(request.url).pathname,origin:headers.get('origin'),fetchSite:headers.get('sec-fetch-site'),status:response.status}));

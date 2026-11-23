@@ -30,7 +30,7 @@ function context(worker=app){
 async function config(h){const response=await h.request('/api/auth/config');assert.equal(response.status,200);return response.json();}
 async function signup(h,email='reviewer@example.test'){const c=await config(h),r=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{name:'Reviewer',email,password}});assert.equal(r.status,200,await r.clone().text());return c;}
 test('Native sign-up uses Firebase, encrypted secure cookies, and no plaintext passwords or tokens in D1',async()=>{
- const h=context();try{await signup(h);const cookie=h.jar.get('__Host-auronet-account');assert.ok(cookie&&!cookie.includes('id-native')&&!cookie.includes('refresh-native'));const session=await (await h.request('/api/session')).json();assert.equal(session.mode,'verify-email');assert.equal(session.role,'Visitor');assert.equal(session.authenticated,true);assert.equal(session.csrfToken,undefined);assert.equal((await h.request('/references/')).status,403);const dump=JSON.stringify(h.sqlite.prepare('SELECT * FROM auronet_settings').all());assert.ok(!dump.includes(password));assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_members').get().n,0);assert.ok(h.requests.some(r=>r.action==='accounts:sendOobCode'&&r.data.requestType==='VERIFY_EMAIL'));}finally{h.close();}
+ const h=context();try{await signup(h);const cookie=h.jar.get('__Host-auronet-account');assert.ok(cookie&&!cookie.includes('id-native')&&!cookie.includes('refresh-native'));const session=await (await h.request('/api/session')).json();assert.equal(session.mode,'verify-email');assert.equal(session.role,'Visitor');assert.equal(session.authenticated,true);assert.equal(session.csrfToken,undefined);assert.equal((await h.request('/references/')).status,403);const dump=JSON.stringify(h.sqlite.prepare('SELECT * FROM auronet_settings').all());assert.ok(!dump.includes(password));assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_members').get().n,1);assert.equal(h.sqlite.prepare('SELECT status FROM auronet_members').get().status,'Pending');assert.ok(h.requests.some(r=>r.action==='accounts:sendOobCode'&&r.data.requestType==='VERIFY_EMAIL'));}finally{h.close();}
 });
 test('Pre-auth CSRF, field allowlists, password length, and rate limits reject hostile sign-up requests',async()=>{
  const h=context();try{const c=await config(h),input={name:'Reviewer',email:'reviewer@example.test',password};assert.equal((await h.request('/api/auth/sign-up',{method:'POST',data:input})).status,403);assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:input,headers:{origin:'https://evil.example'}})).status,403);assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,role:'Admin'}})).status,400);assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,password:'short'}})).status,400);for(let i=0;i<4;i++)assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,email:`reviewer${i}@example.test`}})).status,200);assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,email:'burst@example.test'}})).status,429);}finally{h.close();}
@@ -68,11 +68,11 @@ test('Six letters, six numbers and mixed passwords work for registration, sign-i
 });
 
 const privateMemberApp=createWorker({publicAccess:false,assets:{'/index.html':asset('<h1>Member home</h1>'),'/app.js':{type:'text/javascript',body:Buffer.from('/* shared client */').toString('base64')}},routes:{'/':'/index.html','/events/':'/index.html','/references/':'/index.html'},privateData:{groups:[],groupPosts:[],issues:[],eventsSeed:{events:[]}}});
-test('A new registration cookie opens member home immediately; anonymous access and private account operations remain gated',async()=>{
+test('A join request creates an account session but gates all community content until verification and approval',async()=>{
  const h=context(privateMemberApp);try{
   assert.equal((await h.request('/')).status,302);
   const c=await signup(h);
-  assert.equal((await h.request('/')).status,200);assert.equal((await h.request('/app.js')).status,200);assert.equal((await h.request('/api/events')).status,200);
+  assert.equal((await h.request('/')).status,302);assert.equal((await h.request('/app.js')).status,403);assert.equal((await h.request('/api/events')).status,403);
   const session=await (await h.request('/api/session')).json();assert.equal(session.authenticated,true);assert.equal(session.mode,'verify-email');assert.equal(session.csrfToken,undefined);
   for(const path of ['/api/admin/users','/api/private-feed','/api/drafts','/api/groups','/assets/references.json'])assert.equal((await h.request(path)).status,403,path);
   assert.equal((await h.request('/api/drafts',{method:'POST',data:{title:'Not approved'}})).status,403);
@@ -81,10 +81,10 @@ test('A new registration cookie opens member home immediately; anonymous access 
   assert.equal((await h.request('/')).status,302);assert.equal((await (await h.request('/api/session')).json()).authenticated,false);
  }finally{h.close();}
 });
-test('Pending verified members can browse home, but suspension and provider disable immediately block shared content too',async()=>{
+test('Pending members wait for vetting; only approved verified members can enter and suspension revokes access',async()=>{
  const h=context(privateMemberApp);try{
   await signup(h);const account=h.accounts.get('native-1');account.emailVerified=true;
-  let session=await (await h.request('/api/session')).json();assert.equal(session.mode,'pending');assert.equal((await h.request('/')).status,200);
+  let session=await (await h.request('/api/session')).json();assert.equal(session.mode,'pending');assert.equal((await h.request('/')).status,302);h.env.RESIDENT_ACCESS='enabled';h.sqlite.prepare("UPDATE auronet_members SET status='Approved' WHERE email=?").run('reviewer@example.test');assert.equal((await h.request('/')).status,200);
   h.sqlite.prepare("UPDATE auronet_members SET status='Suspended' WHERE email=?").run('reviewer@example.test');
   assert.equal((await h.request('/api/events')).status,403);assert.equal((await h.request('/')).status,302);
   account.emailVerified=false;session=await (await h.request('/api/session')).json();assert.equal(session.mode,'suspended');assert.equal((await h.request('/api/events')).status,403);

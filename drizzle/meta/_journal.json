@@ -15,6 +15,20 @@
       "when": 1795404721005,
       "tag": "0001_management",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795410000000,
+      "tag": "0002_carousel",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795411000000,
+      "tag": "0003_moderation",
+      "breakpoints": true
     }
   ]
 }
