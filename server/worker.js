@@ -235,6 +235,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
     else if(path==='/api/carousel'&&request.method==='GET')response=json({photos:await carouselService.photos(env)});
     else if(path==='/api/carousel'&&request.method==='POST')response=await carouselService.upload(request,env,user,requestId);
+    else if(path==='/api/carousel/mine'&&request.method==='GET')response=json({photos:await carouselService.mine(env,user)});
+    else if(/^\/api\/carousel\/[a-f0-9-]{36}\/remove$/.test(path)&&request.method==='POST')response=await carouselService.remove(env,user,path.split('/')[3],requestId);
     else if(path==='/api/groups'&&request.method==='GET')response=json(privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
     else if(path==='/api/private-feed'&&request.method==='GET')response=json(user.isOwner?{posts:privateData.groupPosts,issues:privateData.issues}:{posts:[],issues:[]});
     else if(path==='/api/drafts'&&request.method==='GET')response=json({drafts:await listDrafts(env,user)});
@@ -290,7 +292,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    }else{
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(path.startsWith('/profile-media/'))response=await profileService.media(env,path);
-    else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4));
+    else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
     else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
