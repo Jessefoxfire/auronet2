@@ -49,5 +49,5 @@ export function createCarousel({HttpError,json,rateLimit,audit,textField}) {
   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',image))].map(b=>b.toString(16).padStart(2,'0')).join(''),key='event-media/'+hash+'.jpg';await env.BUCKET.put(key,image,{httpMetadata:{contentType:'image/jpeg'}});await audit(env,user,'event.image.upload','success',requestId);return json({image:'/'+key},201);
  }
  async function media(env,id){const row=(await rows(env)).find(r=>r.id===id);if(!row)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(row.object_key);if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg','content-disposition':'inline; filename="community-photo.jpg"'}});}
- return {photos,upload,media,eventUpload,cleanJpeg};
+ return {photos,upload,media,eventUpload,cleanJpeg,readForm};
 }
