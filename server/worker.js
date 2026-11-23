@@ -1,5 +1,6 @@
 import {createNativeAuth} from './native-auth.js';
 import {quoteOfDay} from './daily-quotes.js';
+import {createNewsSync} from './news-sync.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -137,6 +138,7 @@ async function listBackups(env,user) {
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
 const {nativeAuthorize,nativeAuthApi}=createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const newsSyncMcp=createNewsSync({authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy']);
 function publicResource(request,assets,routes){
  const url=new URL(request.url),path=url.pathname;
@@ -144,6 +146,7 @@ function publicResource(request,assets,routes){
  if(path.startsWith('/api/'))return publicApiPaths.has(path);
  // The copied reference library and all account/group documents remain restricted.
  if(/^\/(?:admin|security|profile|drafts|compose|issues|groups|references|resources|directory)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
+ if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
  const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path);
  return !!assets[target];
 }
@@ -152,7 +155,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
   let response;
   try{
-   if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
+   if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
+   else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
    else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png'].includes(url.pathname))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
@@ -233,13 +237,14 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     }else throw new HttpError(404,'Not found.');
    }else{
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
-    const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
+    if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
+    else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
      bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
-    response=new Response(bytes,{headers:{'content-type':asset.type}});
+    response=new Response(bytes,{headers:{'content-type':asset.type}});}
    }
    }
   }catch(error){
@@ -279,14 +284,15 @@ async function eventRecords(env,privateData){const saved=await records(env,'even
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.groupIds.includes(record.group));}
 function validateEvent(input){
- exactFields(input,['title','category','startsAt','repeated','recurrence','schedule','location','email','phone','description','image','links','sourceUrl','status','version']);
+ exactFields(input,['title','category','startsAt','endsAt','repeated','recurrence','schedule','location','email','phone','description','image','links','sourceUrl','status','version']);
  if(!EVENT_CATEGORIES.includes(input.category)||!['Draft','Published','Archived'].includes(input.status)||typeof input.repeated!=='boolean')throw new HttpError(400,'Check the category and publishing status.');
  if(typeof input.startsAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\+05:30|Z)$/.test(input.startsAt)||!Number.isFinite(Date.parse(input.startsAt)))throw new HttpError(400,'A valid event date and time is required.');
  const datePart=input.startsAt.slice(0,10),clock=input.startsAt.slice(11,16);if(new Date(datePart+'T00:00:00Z').toISOString().slice(0,10)!==datePart||Number(clock.slice(0,2))>23||Number(clock.slice(3,5))>59)throw new HttpError(400,'The event date and time are invalid.');
  if(!['None','Daily','Weekly','Monthly','Yearly','See schedule'].includes(input.recurrence))throw new HttpError(400,'Check the repeat schedule.');
- let image=textField(input.image||'',1000);if(image&&!image.startsWith('/assets/')){image=safeLink(image);if(new URL(image).origin!=='https://aiis.auroville.org.in')throw new HttpError(400,'Use a site image or an image from the Auroville events service.');}if(image.startsWith('/assets/')&&!/^\/assets\/[A-Za-z0-9._-]+$/.test(image))throw new HttpError(400,'Invalid image path.');
+ const endsAt=input.endsAt||'';if(endsAt&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\+05:30|Z)$/.test(endsAt)||!Number.isFinite(Date.parse(endsAt))||Date.parse(endsAt)<Date.parse(input.startsAt)))throw new HttpError(400,'A valid end date after the start is required.');
+ let image=textField(input.image||'',1000);if(image&&!/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(image)&&!image.startsWith('/assets/')){image=safeLink(image);if(new URL(image).origin!=='https://aiis.auroville.org.in')throw new HttpError(400,'Use a site image or an image from the Auroville events service.');}if(image.startsWith('/assets/')&&!/^\/assets\/[A-Za-z0-9._-]+$/.test(image))throw new HttpError(400,'Invalid image path.');
  const links=input.links||[];if(!Array.isArray(links)||links.length>8)throw new HttpError(400,'Too many event links.');
- return {title:textField(input.title,180,true),category:input.category,startsAt:input.startsAt,repeated:input.repeated,recurrence:input.repeated?input.recurrence:'None',schedule:textField(input.schedule||'',240),location:textField(input.location||'',240),email:textField(input.email||'',254),phone:textField(input.phone||'',60),description:textField(input.description||'',10000),image,links:links.map(l=>({label:textField(l.label,100,true),href:safeLink(l.href)})),sourceUrl:input.sourceUrl?safeLink(input.sourceUrl):'',status:input.status};
+ return {title:textField(input.title,180,true),category:input.category,startsAt:input.startsAt,endsAt,repeated:input.repeated,recurrence:input.repeated?input.recurrence:'None',schedule:textField(input.schedule||'',240),location:textField(input.location||'',240),email:textField(input.email||'',254),phone:textField(input.phone||'',60),description:textField(input.description||'',10000),image,links:links.map(l=>({label:textField(l.label,100,true),href:safeLink(l.href)})),sourceUrl:input.sourceUrl?safeLink(input.sourceUrl):'',status:input.status};
 }
 function validateContent(input,groups){
  exactFields(input,['title','body','type','visibility','group','status','version']);const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(k=>[k,k==='type'?'Article':input[k]])),groups);
