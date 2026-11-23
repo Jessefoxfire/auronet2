@@ -14,12 +14,13 @@ function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
  assets[relative]={type,body:fs.readFileSync(file).toString('base64')};
 }}
 scan(web);routes['/']='/index.html';routes['/security']=routes['/security/']='/index.html';routes['/privacy-security']=routes['/privacy-security/']='/index.html';
-for(const route of ['admin','admin/users','admin/events','admin/content','admin/site-copy','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
+for(const route of ['library','admin','admin/users','admin/events','admin/content','admin/site-copy','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
 const config=JSON.parse(fs.readFileSync('.openai/hosting.json','utf8'));if(config.static||config.d1!=='DB'||config.r2!=='BUCKET')throw Error('Protected Worker configuration is required');
 const privateData={...JSON.parse(fs.readFileSync('server/private-data.json','utf8')),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json','utf8'))};
 fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});
 const source=fs.readFileSync('server/worker.js','utf8').replace("import {createNativeAuth} from './native-auth.js';",fs.readFileSync('server/native-auth.js','utf8').replace('export function createNativeAuth','function createNativeAuth'));
+const bundledSource=source.replace("import {quoteOfDay} from './daily-quotes.js';",fs.readFileSync('server/daily-quotes.js','utf8').replaceAll('export const ','const ').replaceAll('export function ','function '));
 const publicAccess=JSON.parse(fs.readFileSync('server/public-access.json','utf8')).enabled===true;
-fs.writeFileSync('dist/server/index.js',source+'\nexport default createWorker('+JSON.stringify({assets,routes,privateData,publicAccess})+');\n');
+fs.writeFileSync('dist/server/index.js',bundledSource+'\nexport default createWorker('+JSON.stringify({assets,routes,privateData,publicAccess})+');\n');
 fs.writeFileSync('dist/.openai/hosting.json',JSON.stringify(config,null,2)+'\n');
 console.log(`Built protected Worker: ${Object.keys(assets).length} assets, ${Object.keys(routes).length} routes`);

@@ -1,4 +1,5 @@
 import {createNativeAuth} from './native-auth.js';
+import {quoteOfDay} from './daily-quotes.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -152,13 +153,19 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   let response;
   try{
    if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
-   else{
+   else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png'].includes(url.pathname))){
+    const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
+    const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
+    if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));}
+    response=new Response(bytes,{headers:{'content-type':asset.type}});
+   }else{
    // Only an explicit read-only resource allowlist can be served without membership.
    try{user=await authorize(request,env);}catch(error){
-    if(!publicAccess||!publicResource(request,assets,routes)||![401,403].includes(error.status))throw error;
+    if(![401,403].includes(error.status))throw error;
+    if((!publicAccess&&error.status!==401)||(url.pathname!=='/api/session'&&(!publicAccess||!publicResource(request,assets,routes))))throw error;
     user={name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
    }
-   if(user.isPublic&&!publicResource(request,assets,routes))throw new HttpError(403,'Approved account access is required.');
+   if(user.isPublic&&url.pathname!=='/api/session'&&(!publicAccess||!publicResource(request,assets,routes)))throw new HttpError(403,'Approved account access is required.');
    if(request.headers.get('sec-fetch-site')==='cross-site'&&!(request.method==='GET'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'))throw new HttpError(403,'Cross-site resource requests are not allowed.');
    const path=url.pathname;
    if(path.startsWith('/admin'))requireAdmin(user);
@@ -171,7 +178,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:privateData.eventsSeed?.updatedAt||'2026-11-23',events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p))});
-    else if(path==='/api/site-copy'&&request.method==='GET')response=json(await siteCopy(env));
+    else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
     else if(path==='/api/groups'&&request.method==='GET')response=json(privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
     else if(path==='/api/private-feed'&&request.method==='GET')response=json(user.isOwner?{posts:privateData.groupPosts,issues:privateData.issues}:{posts:[],issues:[]});
     else if(path==='/api/drafts'&&request.method==='GET')response=json({drafts:await listDrafts(env,user)});
@@ -240,7 +247,9 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    const status=quota?409:error instanceof HttpError?error.status:503;
    if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
-   response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId},status,status===429?{'retry-after':'60'}:{});
+   if(!publicAccess&&(status===401||status===403&&user?.isPublic&&user?.authenticated)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)}});
+   else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId},status,status===429?{'retry-after':'60'}:{});
+
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
   if(user?.nativeCookie)response.headers.set('Set-Cookie',user.nativeCookie);
@@ -257,7 +266,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
 const EVENT_CATEGORIES=['Events','Classes','Courses','Workshops','Cultural','Yoga Classes','Cinema'];
 const CONTENT_TYPES=['Announcement','Report','Newsletter','Discussion','Question','Blog','General','Good news'];
-const COPY_DEFAULTS={headline:'Our community,',accent:'reconnected.',tagline:'A place to share, discover, and return to the conversation.',quote:'It is easy to distinguish the evil worked by sin & vice, but the trained eye sees also the evil done by self-righteous or self-regarding virtue.',quoteAuthor:'Sri Aurobindo'};
+const COPY_DEFAULTS={headline:'Our community,',accent:'reconnected.',tagline:'A place to share, discover, and return to the conversation.',quote:'In progress lies true joy.',quoteAuthor:'The Mother'};
 function requireAdmin(user){if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');}
 function textField(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)||required&&!value.trim())throw new HttpError(400,'Please check the required text fields.');return value.trim();}
 function exactFields(data,keys){if(Object.keys(data).some(k=>!keys.includes(k)))throw new HttpError(400,'Unexpected fields.');}
