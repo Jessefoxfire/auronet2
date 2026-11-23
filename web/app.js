@@ -102,7 +102,7 @@ panel.addEventListener('click',event=>{
 });
 $('.groups-more').addEventListener('click',event=>{const expanded=$('.groups-card').classList.toggle('expanded');event.target.textContent=expanded?'Show fewer groups':'Show all groups';event.target.setAttribute('aria-expanded',String(expanded));});
 const publishDialog=$('.publish-dialog'),searchDialog=$('.search-dialog');
-$('.publish-button').addEventListener('click',()=>publishDialog.showModal());
+$('.publish-button').addEventListener('click',()=>{if(window.AuroSecurity.session?.role==='Visitor'){location.assign('/signin-with-chatgpt?return_to=%2Fcompose%2F');return;}publishDialog.showModal();});
 $('.header-search').addEventListener('click',()=>{searchDialog.showModal();$('#global-query').focus();});
 $$('dialog').forEach(dialog=>{
  $$('[data-close]',dialog).forEach(button=>button.addEventListener('click',()=>dialog.close()));
@@ -127,7 +127,7 @@ $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matc
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();
-window.AuroSecurity.ready.then(()=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),window.AuroSecurity.request('/api/private-feed')])).then(([posts,groups,radio,privateFeed])=>{data=posts;publishingGroups=groups;episodes=radio;snapshotGroupPosts=privateFeed.posts;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();return Promise.all([window.refreshManagedContent(),window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy)]);}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
+window.AuroSecurity.ready.then(session=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),session.role==='Visitor'?[]:window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),session.role==='Visitor'?{posts:[],issues:[]}:window.AuroSecurity.request('/api/private-feed')])).then(([posts,groups,radio,privateFeed])=>{data=posts;publishingGroups=groups;episodes=radio;snapshotGroupPosts=privateFeed.posts;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();return Promise.all([window.refreshManagedContent(),window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy)]);}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
 
 function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?1:matchMedia('(max-width:1100px)').matches?2:3;

@@ -19,6 +19,7 @@ const config=JSON.parse(fs.readFileSync('.openai/hosting.json','utf8'));if(confi
 const privateData={...JSON.parse(fs.readFileSync('server/private-data.json','utf8')),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json','utf8'))};
 fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});
 const source=fs.readFileSync('server/worker.js','utf8');
-fs.writeFileSync('dist/server/index.js',source+'\nexport default createWorker('+JSON.stringify({assets,routes,privateData})+');\n');
+const publicAccess=JSON.parse(fs.readFileSync('server/public-access.json','utf8')).enabled===true;
+fs.writeFileSync('dist/server/index.js',source+'\nexport default createWorker('+JSON.stringify({assets,routes,privateData,publicAccess})+');\n');
 fs.writeFileSync('dist/.openai/hosting.json',JSON.stringify(config,null,2)+'\n');
 console.log(`Built protected Worker: ${Object.keys(assets).length} assets, ${Object.keys(routes).length} routes`);

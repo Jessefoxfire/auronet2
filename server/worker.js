@@ -133,21 +133,35 @@ async function listBackups(env,user) {
  const response=await env.BUCKET.list({prefix:`backups/${user.actor}/`,limit:366});
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
-export function createWorker({assets,routes,privateData}) {
+const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy']);
+function publicResource(request,assets,routes){
+ const url=new URL(request.url),path=url.pathname;
+ if(!['GET','HEAD'].includes(request.method)||url.searchParams.get('scope')==='private')return false;
+ if(path.startsWith('/api/'))return publicApiPaths.has(path);
+ // The copied reference library and all account/group documents remain restricted.
+ if(/^\/(?:admin|security|profile|drafts|compose|issues|groups|references|resources|directory)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
+ const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path);
+ return !!assets[target];
+}
+export function createWorker({assets,routes,privateData,publicAccess=false}) {
  return {async fetch(request,env,ctx) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
   let response;
   try{
-   // No public bypass/health/upload endpoint. Identity, preview lock and member approval precede all resources.
-   user=await authorize(request,env);
+   // Only an explicit read-only resource allowlist can be served without membership.
+   try{user=await authorize(request,env);}catch(error){
+    if(!publicAccess||!publicResource(request,assets,routes)||![401,403].includes(error.status))throw error;
+    user={name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
+   }
    if(request.headers.get('sec-fetch-site')==='cross-site'&&!(request.method==='GET'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'))throw new HttpError(403,'Cross-site resource requests are not allowed.');
    const path=url.pathname;
    if(path.startsWith('/admin'))requireAdmin(user);
    if(path.startsWith('/api/')){
-    await rateLimit(env,user,'api',120);
+    const rateUser=user.isPublic?{id:'public:'+await digest(env,'visitor-ip:'+(request.headers.get('cf-connecting-ip')||'unattributed').slice(0,64))}:user;
+    await rateLimit(env,rateUser,'api',120);
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
-    if(path==='/api/session'&&request.method==='GET')response=json({displayName:user.name,role:user.role,isOwner:user.isOwner,mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
+    if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:'Visitor',role:'Visitor',isOwner:false,mode:'public',authenticated:false}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:privateData.eventsSeed?.updatedAt||'2026-11-23',events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p))});
@@ -217,7 +231,7 @@ export function createWorker({assets,routes,privateData}) {
   }catch(error){
    const quota=!(error instanceof HttpError)&&String(error?.message).includes('draft_quota_exceeded');
    const status=quota?409:error instanceof HttpError?error.status:503;
-   if(user&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
+   if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
    response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId},status,status===429?{'retry-after':'60'}:{});
   }
@@ -225,7 +239,7 @@ export function createWorker({assets,routes,privateData}) {
   response.headers.set('X-Request-Id',requestId);
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
   // Bounded housekeeping is not on the request's critical path. No content is included in logs.
-  if(user&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
+  if(user&&!user.isPublic&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
