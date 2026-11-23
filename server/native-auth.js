@@ -53,6 +53,7 @@ async function nativeAuthorize(request,env){
  if(nativeCookie(request,nativeCookieName)==='signed-out')return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
  const native=await nativeReadSession(request,env);if(!native)return null;
  const {account}=native;
+ if(account.emailVerified!==true){const registered=await env.DB.prepare('SELECT status FROM auronet_members WHERE email=?').bind(account.email.toLowerCase()).first();if(registered?.status==='Suspended')return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'suspended',groupIds:[],nativeCookie:native.cookie};}
  if(account.emailVerified!==true)return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'verify-email',groupIds:[],nativeCookie:native.cookie};
  const member=await nativeMember(env,account);
  if(member.status!=='Approved'||!member.isOwner&&env.RESIDENT_ACCESS!=='enabled')return {name:member.name,role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:member.status==='Suspended'?'suspended':'pending',groupIds:[],nativeCookie:native.cookie};

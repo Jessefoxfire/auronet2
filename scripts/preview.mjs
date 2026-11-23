@@ -2,12 +2,22 @@
 import http from 'node:http';
 import {setup} from '../tests/support.mjs';
 import worker from '../dist/server/index.js';
+import {encrypt} from '../server/worker.js';
 const {env,sqlite}=setup();
 if(process.env.AUTH_PREVIEW==='1'){env.FIREBASE_PROJECT_ID='auronet2-preview';env.FIREBASE_API_KEY='preview-only-key-not-a-real-credential';env.FIREBASE_FETCH=async()=>new Response(JSON.stringify({error:{message:'PREVIEW_ONLY'}}),{status:503});}
+// Local-only fixture for reviewing a newly registered member without a real account.
+let previewMemberCookie='';
+if(process.env.MEMBER_PREVIEW==='1'){
+ env.FIREBASE_PROJECT_ID='auronet2-preview';env.FIREBASE_API_KEY='preview-only-key-not-a-real-credential';
+ env.FIREBASE_FETCH=async url=>String(url).includes('accounts:lookup')?Response.json({users:[{localId:'preview-member',email:'member@example.test',displayName:'New member',emailVerified:false,validSince:'0'}]}):Response.json({error:{message:'PREVIEW_ONLY'}},{status:503});
+ const sealed=JSON.parse(await encrypt(env,{uid:'preview-member',email:'member@example.test',idToken:'preview-id-token',refreshToken:'preview-refresh-token',createdAt:Date.now(),tokenExpiresAt:Date.now()+3600000},'firebase-session:'+env.FIREBASE_PROJECT_ID));
+ previewMemberCookie='__Host-auronet-account='+[sealed.iv,sealed.data].map(v=>v.replaceAll('+','-').replaceAll('/','_').replaceAll('=','')).join('.');
+}
 const server=http.createServer(async(req,res)=>{
  try{
   const origin='http://127.0.0.1:4173';if(!['127.0.0.1:4173','localhost:4173'].includes(req.headers.host)){res.writeHead(400).end();return;}
   const headers=new Headers(req.headers);headers.delete('oai-authenticated-user-id');headers.delete('oai-authenticated-user-email');if(process.env.PUBLIC_PREVIEW!=='1'){headers.set('oai-authenticated-user-id','local-preview-owner');headers.set('oai-authenticated-user-email',env.OWNER_EMAIL);}
+  if(previewMemberCookie)headers.set('cookie',previewMemberCookie);
   const body=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>70000){res.writeHead(413).end();return;}body.push(chunk);}
   const request=new Request(new URL(req.url,origin),{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(body)}:{})});
   const pending=[];const response=await worker.fetch(request,env,{waitUntil:p=>pending.push(p)});

@@ -5,7 +5,7 @@ import {setup} from './support.mjs';
 const base='https://account.example.test',password='A long preview passphrase 123';
 const asset=body=>({type:'text/html',body:Buffer.from(body).toString('base64')});
 const app=createWorker({publicAccess:true,assets:{'/index.html':asset('<h1>App</h1>')},routes:{'/':'/index.html','/account/':'/index.html','/admin/users/':'/index.html','/references/':'/index.html'},privateData:{groups:[],groupPosts:[],issues:[],eventsSeed:{events:[]}}});
-function context(){
+function context(worker=app){
  const store=setup(),jar=new Map(),accounts=new Map(),passwords=new Map(),requests=[];let uid=0;
  store.env.FIREBASE_API_KEY='preview-api-key-not-a-real-credential';store.env.FIREBASE_PROJECT_ID='preview-auronet';
  store.env.FIREBASE_FETCH=async(url,options)=>{
@@ -22,7 +22,7 @@ function context(){
   throw Error('Unexpected test Firebase action '+action);
  };
  return {...store,jar,accounts,requests,async request(path,{method='GET',data,csrf,headers={},identity={}}={}){
-  const pending=[];const r=await app.fetch(new Request(base+path,{method,headers:{cookie:[...jar].map(([k,v])=>k+'='+v).join('; '),...identity,...(method==='POST'?{origin:base,'content-type':'application/json','sec-fetch-site':'same-origin','x-csrf-token':csrf||''}:{}),...headers},...(data!==undefined?{body:JSON.stringify(data)}:{})}),store.env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);
+  const pending=[];const r=await worker.fetch(new Request(base+path,{method,headers:{cookie:[...jar].map(([k,v])=>k+'='+v).join('; '),...identity,...(method==='POST'?{origin:base,'content-type':'application/json','sec-fetch-site':'same-origin','x-csrf-token':csrf||''}:{}),...headers},...(data!==undefined?{body:JSON.stringify(data)}:{})}),store.env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);
   const cookie=r.headers.get('set-cookie');if(cookie){const [name,...value]=cookie.split(';')[0].split('=');jar.set(name,value.join('='));}
   return r;
  },close(){store.sqlite.close();}};
@@ -65,4 +65,29 @@ test('Six letters, six numbers and mixed passwords work for registration, sign-i
    assert.equal((await h.request('/api/auth/email-action',{method:'POST',csrf:c.csrfToken,data:{mode:'resetPassword',code:'valid-reset-code',password:candidate.slice(0,5)}})).status,400);
   }finally{h.close();}
  }
+});
+
+const privateMemberApp=createWorker({publicAccess:false,assets:{'/index.html':asset('<h1>Member home</h1>'),'/app.js':{type:'text/javascript',body:Buffer.from('/* shared client */').toString('base64')}},routes:{'/':'/index.html','/events/':'/index.html','/references/':'/index.html'},privateData:{groups:[],groupPosts:[],issues:[],eventsSeed:{events:[]}}});
+test('A new registration cookie opens member home immediately; anonymous access and private account operations remain gated',async()=>{
+ const h=context(privateMemberApp);try{
+  assert.equal((await h.request('/')).status,302);
+  const c=await signup(h);
+  assert.equal((await h.request('/')).status,200);assert.equal((await h.request('/app.js')).status,200);assert.equal((await h.request('/api/events')).status,200);
+  const session=await (await h.request('/api/session')).json();assert.equal(session.authenticated,true);assert.equal(session.mode,'verify-email');assert.equal(session.csrfToken,undefined);
+  for(const path of ['/api/admin/users','/api/private-feed','/api/drafts','/api/groups','/assets/references.json'])assert.equal((await h.request(path)).status,403,path);
+  assert.equal((await h.request('/api/drafts',{method:'POST',data:{title:'Not approved'}})).status,403);
+  assert.equal((await h.request('/?scope=private')).status,302);
+  assert.equal((await h.request('/api/auth/logout',{method:'POST',csrf:c.csrfToken,data:{}})).status,200);
+  assert.equal((await h.request('/')).status,302);assert.equal((await (await h.request('/api/session')).json()).authenticated,false);
+ }finally{h.close();}
+});
+test('Pending verified members can browse home, but suspension and provider disable immediately block shared content too',async()=>{
+ const h=context(privateMemberApp);try{
+  await signup(h);const account=h.accounts.get('native-1');account.emailVerified=true;
+  let session=await (await h.request('/api/session')).json();assert.equal(session.mode,'pending');assert.equal((await h.request('/')).status,200);
+  h.sqlite.prepare("UPDATE auronet_members SET status='Suspended' WHERE email=?").run('reviewer@example.test');
+  assert.equal((await h.request('/api/events')).status,403);assert.equal((await h.request('/')).status,302);
+  account.emailVerified=false;session=await (await h.request('/api/session')).json();assert.equal(session.mode,'suspended');assert.equal((await h.request('/api/events')).status,403);
+  account.disabled=true;assert.equal((await h.request('/api/events')).status,401);
+ }finally{h.close();}
 });

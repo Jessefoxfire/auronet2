@@ -18,7 +18,15 @@
  window.AuroSecurity={ready,request,get session(){return session;}};
  ready.then(value=>{
   const visitor=value.role==='Visitor';
-  document.querySelectorAll('.account-menu').forEach(el=>el.hidden=visitor);
+  document.querySelectorAll('.account-menu').forEach(el=>{
+   el.hidden=visitor&&!value.authenticated;
+   const avatar=el.querySelector('.avatar');if(avatar)avatar.textContent=(value.displayName||'Member').trim().slice(0,1).toUpperCase();
+   if(visitor&&value.authenticated){const popover=el.querySelector('.account-popover');if(popover){const account=document.createElement('a');account.href='/account/';account.textContent='My account';const signOut=document.createElement('a');signOut.href='/account/';signOut.dataset.signOut='';signOut.textContent='Sign out';popover.replaceChildren(account,signOut);}}
+  });
+  if(visitor&&value.authenticated&&['verify-email','pending'].includes(value.mode)&&document.querySelector('.scope-bar')){
+   const notice=document.createElement('aside');notice.className='member-welcome-notice';notice.setAttribute('aria-label','Account access');const message=document.createElement('span');message.textContent=value.mode==='verify-email'?"Welcome home. You’re signed in. Publishing and private content require email verification and approval.":"Welcome home. You’re signed in. Publishing and private content will open after your account is approved and member access is enabled.";
+   const account=document.createElement('a');account.href='/account/'+(new URLSearchParams(location.search).get('verification')==='retry'?'?email=retry':'');account.textContent=value.mode==='verify-email'?'Verify your email':'My account';notice.append(message,account);document.querySelector('.scope-bar').insertAdjacentElement('afterend',notice);
+  }
 
   document.querySelectorAll('.publish-button').forEach(el=>el.hidden=false);
  }).catch(()=>{});
@@ -31,7 +39,7 @@
   if(!privateTab&&!protectedLink)return;
   event.preventDefault();event.stopImmediatePropagation();
   const returnTo=privateTab?'/?scope=private':target.pathname+target.search;
-  location.assign('/sign-in/?return_to='+encodeURIComponent(returnTo));
+  location.assign((session.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(returnTo));
  },true);
  // Retain the rejection for callers, but avoid an unhandled rejection on a blocked session.
  ready.catch(()=>{});

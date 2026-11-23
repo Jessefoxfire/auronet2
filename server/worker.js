@@ -169,7 +169,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if((!publicAccess&&error.status!==401)||(url.pathname!=='/api/session'&&(!publicAccess||!publicResource(request,assets,routes))))throw error;
     user={name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
    }
-   if(user.isPublic&&url.pathname!=='/api/session'&&(!publicAccess||!publicResource(request,assets,routes)))throw new HttpError(403,'Approved account access is required.');
+   if(user.isPublic&&url.pathname!=='/api/session'&&(!(publicAccess||user.authenticated&&['verify-email','pending'].includes(user.mode))||!publicResource(request,assets,routes)))throw new HttpError(403,'Approved account access is required.');
    if(request.headers.get('sec-fetch-site')==='cross-site'&&!(request.method==='GET'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'))throw new HttpError(403,'Cross-site resource requests are not allowed.');
    const path=url.pathname;
    if(path.startsWith('/admin'))requireAdmin(user);
@@ -252,7 +252,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    const status=quota?409:error instanceof HttpError?error.status:503;
    if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
-   if(!publicAccess&&(status===401||status===403&&user?.isPublic&&user?.authenticated)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)}});
+   if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)}});
    else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId},status,status===429?{'retry-after':'60'}:{});
 
   }
