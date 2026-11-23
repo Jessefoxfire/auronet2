@@ -129,7 +129,7 @@
  function sync(){
   const {name}=currentRoute(),home=name==='home'||name==='front';
   $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
-  $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===name;a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
+  $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=u.origin===location.origin&&(home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===name);a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
   $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','sign-in','create-account','forgot-password','account-action','account'].includes(name)||page.dataset.routeKey!==location.pathname+location.search))renderSecondary();if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
  }
  function go(href,push=true){

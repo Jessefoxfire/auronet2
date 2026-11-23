@@ -64,3 +64,7 @@ Tests cover native sign-up, secure cookies, CSRF, field validation, password len
 ## Automatic sign-in after registration
 
 Creating an account establishes the encrypted Firebase session and redirects to the home page. A valid authenticated Firebase session in `verify-email` or `pending` mode may read only the existing shared-resource GET/HEAD allowlist. Anonymous visitors remain blocked when public review is disabled. Unverified and pending accounts receive no write CSRF token, publishing rights, group membership, private documents or administration access. Suspended/disabled accounts cannot use this shared-member path. The account menu displays verification/account management and sign-out until approval.
+
+### Same-origin account requests
+
+Account and account-data fetch calls explicitly use `referrerPolicy: same-origin` with `mode: same-origin` and rejected redirects. A document-wide `no-referrer` policy otherwise makes browsers serialize the POST Origin as `null` in this request mode. The server still rejects null and cross-site origins and verifies the signed CSRF cookie/header pair; external requests retain the document’s no-referrer policy.

@@ -4,7 +4,7 @@ import {setup} from '../tests/support.mjs';
 import worker from '../dist/server/index.js';
 import {encrypt} from '../server/worker.js';
 const {env,sqlite}=setup();
-if(process.env.AUTH_PREVIEW==='1'){env.FIREBASE_PROJECT_ID='auronet2-preview';env.FIREBASE_API_KEY='preview-only-key-not-a-real-credential';env.FIREBASE_FETCH=async()=>new Response(JSON.stringify({error:{message:'PREVIEW_ONLY'}}),{status:503});}
+if(process.env.AUTH_PREVIEW==='1'){env.FIREBASE_PROJECT_ID='auronet2-preview';env.FIREBASE_API_KEY='preview-only-key-not-a-real-credential';env.FIREBASE_FETCH=async(url,options)=>String(url).includes('accounts:sendOobCode')&&JSON.parse(options.body||'{}').requestType==='PASSWORD_RESET'?Response.json({}):new Response(JSON.stringify({error:{message:'PREVIEW_ONLY'}}),{status:503});}
 // Local-only fixture for reviewing a newly registered member without a real account.
 let previewMemberCookie='';
 if(process.env.MEMBER_PREVIEW==='1'){
@@ -21,6 +21,7 @@ const server=http.createServer(async(req,res)=>{
   const body=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>70000){res.writeHead(413).end();return;}body.push(chunk);}
   const request=new Request(new URL(req.url,origin),{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(body)}:{})});
   const pending=[];const response=await worker.fetch(request,env,{waitUntil:p=>pending.push(p)});
+  if(process.env.AUTH_DIAGNOSTICS==='1'&&req.method==='POST'&&request.url.includes('/api/auth/'))console.log(JSON.stringify({event:'local-auth-check',path:new URL(request.url).pathname,origin:headers.get('origin'),fetchSite:headers.get('sec-fetch-site'),status:response.status}));
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));await Promise.all(pending);
  }catch{res.writeHead(500).end('Preview request failed');}
 });

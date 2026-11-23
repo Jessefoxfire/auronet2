@@ -91,3 +91,7 @@ test('Pending verified members can browse home, but suspension and provider disa
   account.disabled=true;assert.equal((await h.request('/api/events')).status,401);
  }finally{h.close();}
 });
+
+test('Null and cross-site request origins are still rejected even with a valid CSRF token',async()=>{
+ const h=context();try{const c=await config(h);for(const headers of [{origin:'null'},{origin:'https://attacker.example'},{'sec-fetch-site':'cross-site'}])assert.equal((await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{name:'Test',email:'test@example.test',password:'abc123'},headers})).status,403);assert.equal(h.accounts.size,0);}finally{h.close();}
+});
