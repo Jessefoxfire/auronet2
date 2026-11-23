@@ -77,3 +77,6 @@ The current AI key remains in the owner-configured Vercel Production sensitive e
 
 
 Application email delivery uses the approved sender and alert recipient, jesse@miraculousmedia.org. The Worker renders plain-text templates and sends through a fixed, authenticated Vercel endpoint or a server-side Resend key. The Vercel bridge accepts only the fixed Auronet2 sender, one recipient, bounded plain text and valid outbox idempotency keys; received-application alerts can only target the configured owner address. Provider keys never reach browser code. Outbox payloads are AES-GCM encrypted. Atomic leases and stable provider idempotency keys prevent concurrent or replayed delivery. Approval mail rechecks current member access; a suspended account does not receive a stale welcome. Failures remain visible to reviewers, who can retry queued messages. No applicant or private committee-note data is placed in logs.
+
+
+The Vercel CDN serves only the two explicitly named, content-hashed Matrimandir banner WebP files as public immutable assets. These are decorative artwork without account or member data. Uploaded profile/event photos, newsletter content, account APIs and all other application resources continue through the authenticated gateway. The original large PNG remains in source but is excluded from the Worker deployment.
