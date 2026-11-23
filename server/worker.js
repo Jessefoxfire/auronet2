@@ -154,7 +154,7 @@ async function listBackups(env,user) {
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
 const notificationService=createNotifications({encrypt,decrypt});
-const {nativeAuthorize,nativeAuthApi}=createNativeAuth({notifications:notificationService,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({notifications:notificationService,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsSyncMcp=createNewsSync({newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
@@ -340,7 +340,7 @@ function textField(value,max,required=false){if(typeof value!=='string'||value.l
 function exactFields(data,keys){if(Object.keys(data).some(k=>!keys.includes(k)))throw new HttpError(400,'Unexpected fields.');}
 function safeLink(value,schemes=['https:']){if(!value)return '';let u;try{u=new URL(value);}catch{throw new HttpError(400,'A valid link is required.');}if(!schemes.includes(u.protocol)||u.username||u.password)throw new HttpError(400,'This link is not allowed.');return u.href;}
 function recordId(value){if(!/^[A-Za-z0-9_-]{1,64}$/.test(value))throw new HttpError(404,'Not found.');return value;}
-function publicMember(row){return {id:row.id,email:row.email,name:row.name,role:row.is_moderator?'Moderator':row.role,status:row.status,groups:JSON.parse(row.groups_json),version:row.version,owner:row.id==='owner',community:row.community||'',country:row.country||'',communityStatus:row.community_status||''};}
+function publicMember(row){return {id:row.id,email:row.email,name:row.name,role:row.is_moderator?'Moderator':row.role,status:row.status,groups:JSON.parse(row.groups_json),version:row.version,owner:row.id==='owner',loginReady:!!row.provider_user_id,community:row.community||'',country:row.country||'',communityStatus:row.community_status||''};}
 async function allMembers(env){const {results}=await env.DB.prepare('SELECT * FROM auronet_members ORDER BY created_at,id').all();return results.map(publicMember);}
 async function records(env,kind){const {results}=await env.DB.prepare('SELECT id,payload,version,updated_at FROM auronet_records WHERE kind=? ORDER BY updated_at DESC LIMIT 1000').bind(kind).all();return Promise.all(results.map(async r=>({...await decrypt(env,r.payload,`record:${kind}:${r.id}`),id:r.id,version:r.version,updatedAt:r.updated_at})));}
 async function ownedRecords(env,user,kind){
@@ -417,7 +417,7 @@ async function managementApi(request,env,user,privateData,path,requestId){
  requireAdmin(user);const method=request.method,groups=privateData.groups;
  if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
  if((path==='/api/admin/users'&&method==='POST')||(/^\/api\/admin\/users\/[^/]+$/.test(path)&&method==='PUT')){
-  const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin']);
+  const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin','password']);
   const name=textField(input.name,100,true),email=textField(input.email,254,true).toLowerCase();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['Admin','Moderator','User'].includes(input.role)||!['Pending','Approved','Suspended'].includes(input.status)||!Array.isArray(input.groups)||input.groups.length>20||input.groups.some(id=>!groups.some(g=>g.value===id)))throw new HttpError(400,'Check the member details and permissions.');
   const id=method==='POST'?crypto.randomUUID():recordId(path.split('/').pop());
@@ -426,14 +426,28 @@ async function managementApi(request,env,user,privateData,path,requestId){
   if(id==='owner'||email===env.OWNER_EMAIL.trim().toLowerCase())throw new HttpError(403,'The site owner account is protected.');
   if((['Admin','Moderator'].includes(input.role)||old?.role==='Admin'||old?.is_moderator)&&!user.isOwner)throw new HttpError(403,'Only the site owner can change administrator permissions.');
   if((input.role==='Admin'&&old?.role!=='Admin'||input.role==='Moderator'&&!old?.is_moderator)&&input.confirmAdmin!==true)throw new HttpError(403,'Confirm the Admin or Moderator permission grant.');
-  const now=Date.now();let result;
-  try{if(method==='POST')result=await env.DB.prepare('INSERT INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at,is_moderator) SELECT ?,NULL,?,?,?,?,?,1,?,?,? WHERE (SELECT COUNT(*) FROM auronet_members)<500').bind(id,email,name,input.role==='Moderator'?'User':input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,now,input.role==='Moderator'?1:0).run();
+  const now=Date.now();let result,loginCreated=false;
+  try{if(input.password!==undefined){
+   if(input.status!=='Approved')throw new HttpError(400,'Choose Approved access when creating a login.');
+   if(old&&(old.provider_user_id||await env.DB.prepare('SELECT key FROM auronet_settings WHERE key=?').bind('firebase-member:'+id).first()))throw new HttpError(409,'This member already has a sign-in account. Use password recovery for that account.');
+   if(old&&(!Number.isSafeInteger(input.version)||input.version!==old.version))throw new HttpError(409,'This member changed elsewhere. Reload before creating a login.');
+   const duplicate=await env.DB.prepare('SELECT id FROM auronet_members WHERE email=? AND id<>?').bind(email,id).first();if(duplicate)throw new HttpError(409,'A member with that email already exists.');
+   const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM auronet_members').first();if(!old&&count.n>=500)throw new HttpError(409,'The account limit was reached.');
+   await rateLimit(env,user,'admin-login-create',20,3600);
+   const login=await nativeProvisionLogin(env,{email,password:input.password,name}),provider='firebase:'+login.uid;
+   try{
+    const write=old?env.DB.prepare('UPDATE auronet_members SET provider_user_id=?,email=?,name=?,role=?,status=?,groups_json=?,version=version+1,updated_at=?,is_moderator=? WHERE id=? AND version=? AND provider_user_id IS NULL').bind(provider,email,name,input.role==='Moderator'?'User':input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,input.role==='Moderator'?1:0,id,input.version):env.DB.prepare('INSERT INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at,is_moderator) SELECT ?,?,?,?,?,?,?,1,?,?,? WHERE (SELECT COUNT(*) FROM auronet_members)<500').bind(id,provider,email,name,input.role==='Moderator'?'User':input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,now,input.role==='Moderator'?1:0);
+    const saved=await env.DB.batch([write,env.DB.prepare('INSERT INTO auronet_settings (key,value) SELECT ?,? WHERE EXISTS (SELECT 1 FROM auronet_members WHERE id=? AND provider_user_id=?)').bind('firebase-member:'+id,login.uid,id,provider),env.DB.prepare('INSERT INTO auronet_settings (key,value) SELECT ?,? WHERE EXISTS (SELECT 1 FROM auronet_members WHERE id=? AND provider_user_id=?)').bind('firebase-uid:'+login.uid,id,id,provider)]);
+    result=saved[0];if(!result.meta.changes)throw new HttpError(409,'The member changed elsewhere or the account limit was reached.');loginCreated=true;
+   }catch(error){try{await login.rollback();}catch{await audit(env,user,'member.login.rollback','failed',requestId);}throw error;}
+  }else if(method==='POST')result=await env.DB.prepare('INSERT INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at,is_moderator) SELECT ?,NULL,?,?,?,?,?,1,?,?,? WHERE (SELECT COUNT(*) FROM auronet_members)<500').bind(id,email,name,input.role==='Moderator'?'User':input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,now,input.role==='Moderator'?1:0).run();
   else{if(!Number.isSafeInteger(input.version)||input.version<1)throw new HttpError(400,'A member version is required.');if(email!==old.email&&old.provider_user_id)throw new HttpError(400,'A linked sign-in email cannot be changed here.');result=await env.DB.prepare('UPDATE auronet_members SET email=?,name=?,role=?,status=?,groups_json=?,version=version+1,updated_at=?,is_moderator=? WHERE id=? AND version=?').bind(email,name,input.role==='Moderator'?'User':input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,input.role==='Moderator'?1:0,id,input.version).run();}}
   catch(error){if(String(error.message).includes('UNIQUE constraint'))throw new HttpError(409,'A member with that email already exists.');throw error;}
   if(!result.meta.changes)throw new HttpError(409,'The member changed elsewhere or the account limit was reached.');
   await audit(env,user,method==='POST'?'member.create':'member.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
-  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=old?.status==='Pending'&&member.status==='Approved'?await notificationService.notify(env,'approved',member):null;
-  return json({member:publicMember(member),backupSaved,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
+  if(loginCreated)await audit(env,user,'member.login.create','success',requestId);
+  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=!loginCreated&&old?.status==='Pending'&&member.status==='Approved'?await notificationService.notify(env,'approved',member):null;
+  return json({member:publicMember(member),backupSaved,loginCreated,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
  }
  if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});
  if(path==='/api/admin/content'&&method==='GET')return json({posts:await records(env,'content')});

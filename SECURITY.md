@@ -86,3 +86,7 @@ Session checks may wake the encrypted email outbox in background. A database cla
 ## Installed app and offline access
 
 The PWA uses the same membership checks and secure cookies as the website. Its service worker caches only the public offline screen and four brand icons from an explicit allowlist. Navigations use the network; posts, account pages, photos, API responses, drafts, sign-in tokens, and passwords are never written to Cache Storage. The manifest, service worker, installation helpers, offline page, and icons are publicly readable so installation also works from the sign-in screen.
+
+## Administrator-created sign-in accounts
+
+Admins may create a new email/password sign-in while creating a member, or attach a new sign-in to an existing member that has no linked identity. The operation requires admin authorization, CSRF, Approved status, and the existing owner-only confirmation for elevated roles. Existing Firebase accounts and linked memberships are never overwritten. Firebase stores the password; only the provider UID and bidirectional member bindings are written atomically in D1. A failed membership write attempts to delete only the newly created Firebase account. No password is returned in API responses or included in audit logs, email notifications, or backups. The admin browser shows the entered password in a temporary copyable details panel; it is not persisted in browser storage. Admin-created accounts do not submit applications or send application/approval messages.

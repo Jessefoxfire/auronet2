@@ -17,13 +17,14 @@ function context(worker=app){
   if(action==='accounts:signInWithPassword'){const a=[...accounts.values()].find(a=>a.email===data.email);return a&&data.password===passwords.get(a.localId)?Response.json(credentials(a)):failure('INVALID_LOGIN_CREDENTIALS');}
   if(action==='accounts:lookup'){const a=accounts.get(data.idToken?.replace(/^id-/,''));return a?Response.json({users:[a]}):failure('INVALID_ID_TOKEN');}
   if(action==='accounts:update'){if(data.oobCode==='valid-verification-code'){[...accounts.values()].at(-1).emailVerified=true;return Response.json({});}const a=accounts.get(data.idToken?.replace(/^id-/,''));if(!a)return failure('INVALID_OOB_CODE');a.displayName=data.displayName;return Response.json({});}
+  if(action==='accounts:delete'){const id=data.idToken?.replace(/^id-/,'');accounts.delete(id);passwords.delete(id);return Response.json({});}
   if(action==='accounts:sendOobCode')return Response.json({email:data.email||'preview@example.test'});
   if(action==='accounts:resetPassword')return data.oobCode==='valid-reset-code'?Response.json({email:'preview@example.test'}):failure('INVALID_OOB_CODE');
   if(action==='token'){const a=accounts.get(data.refresh_token?.replace(/^refresh-/,''));return a?Response.json({...credentials(a),id_token:'id-'+a.localId,refresh_token:'refresh-'+a.localId,expires_in:'3600',user_id:a.localId,project_id:'preview-auronet'}):failure('INVALID_REFRESH_TOKEN');}
   throw Error('Unexpected test Firebase action '+action);
  };
  return {...store,jar,accounts,requests,async request(path,{method='GET',data,csrf,headers={},identity={}}={}){
-  const pending=[];const r=await worker.fetch(new Request(base+path,{method,headers:{cookie:[...jar].map(([k,v])=>k+'='+v).join('; '),...identity,...(method==='POST'?{origin:base,'content-type':'application/json','sec-fetch-site':'same-origin','x-csrf-token':csrf||''}:{}),...headers},...(data!==undefined?{body:JSON.stringify(data)}:{})}),store.env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);
+  const pending=[];const r=await worker.fetch(new Request(base+path,{method,headers:{cookie:[...jar].map(([k,v])=>k+'='+v).join('; '),...identity,...(['POST','PUT'].includes(method)?{origin:base,'content-type':'application/json','sec-fetch-site':'same-origin','x-csrf-token':csrf||''}:{}),...headers},...(data!==undefined?{body:JSON.stringify(data)}:{})}),store.env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);
   const cookie=r.headers.get('set-cookie');if(cookie){const [name,...value]=cookie.split(';')[0].split('=');jar.set(name,value.join('='));}
   return r;
  },close(){store.sqlite.close();}};
@@ -99,3 +100,48 @@ test('Null and cross-site request origins are still rejected even with a valid C
 
 test('An unconfirmed email cannot silently claim a pre-created Admin account',async()=>{const h=context(privateMemberApp);try{const identity={'oai-authenticated-user-id':'trusted-owner','oai-authenticated-user-email':'owner@example.test'};const owner=await (await h.request('/api/session',{identity})).json();const added=await h.request('/api/admin/users',{method:'POST',identity,csrf:owner.csrfToken,data:{name:'New admin',email:'reviewer@example.test',role:'Admin',status:'Approved',groups:[],confirmAdmin:true}});assert.equal(added.status,201);h.env.RESIDENT_ACCESS='enabled';await signup(h);const session=await (await h.request('/api/session')).json();assert.equal(session.role,'Visitor');assert.equal(session.mode,'pending');assert.equal((await h.request('/api/admin/users')).status,403);assert.equal(h.sqlite.prepare("SELECT status FROM auronet_members WHERE email='reviewer@example.test'").get().status,'Pending');}finally{h.close();}});
 test('Applications require community, country and a recognised community status before contacting Firebase',async()=>{const h=context();try{const c=await config(h);for(const bad of [{community:''},{country:''},{communityStatus:'Admin'}]){const r=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...application,name:'Applicant',email:'applicant@example.test',password,...bad}});assert.equal(r.status,400);}assert.equal(h.accounts.size,0);assert.ok(!h.requests.some(r=>r.action==='accounts:sendOobCode'));}finally{h.close();}});
+
+const creatingAdmin={'oai-authenticated-user-id':'creating-admin','oai-authenticated-user-email':'owner@example.test'};
+async function creatingAdminSession(h){h.env.RESIDENT_ACCESS='enabled';return (await h.request('/api/session',{identity:creatingAdmin})).json();}
+const managedUser={name:'Amy',email:'amy@example.test',role:'User',status:'Approved',groups:[],password:'A simple shared password'};
+test('Admin creates an approved login without switching their session; the person signs in directly and passwords stay out of storage',async()=>{
+ const h=context();try{
+  const admin=await creatingAdminSession(h),before=h.jar.get('__Host-auronet-account');
+  let response=await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:managedUser});assert.equal(response.status,201,await response.clone().text());
+  const saved=await response.json();assert.equal(saved.loginCreated,true);assert.equal(saved.member.loginReady,true);assert.equal(saved.member.status,'Approved');assert.equal(h.jar.get('__Host-auronet-account'),before);assert.ok(!JSON.stringify(saved).includes(managedUser.password));
+  for(const table of ['auronet_settings','auronet_members','auronet_audit'])assert.ok(!JSON.stringify(h.sqlite.prepare('SELECT * FROM '+table).all()).includes(managedUser.password));
+  assert.ok(!JSON.stringify([...h.objects.values()]).includes(managedUser.password));
+  const cfg=await config(h);response=await h.request('/api/auth/sign-in',{method:'POST',csrf:cfg.csrfToken,data:{email:managedUser.email,password:managedUser.password}});assert.equal(response.status,200);
+  const session=await (await h.request('/api/session')).json();assert.equal(session.role,'User');assert.equal(session.authenticated,true);assert.notEqual(session.mode,'pending');
+  const count=h.requests.filter(r=>r.action==='accounts:signUp').length;
+  assert.equal((await h.request('/api/admin/users',{method:'POST',csrf:session.csrfToken,data:{...managedUser,email:'forbidden@example.test'}})).status,403);assert.equal(h.requests.filter(r=>r.action==='accounts:signUp').length,count);
+ }finally{h.close();}
+});
+test('An existing manually added member gets a login on the same record, without an application or approval email',async()=>{
+ const h=context();try{
+  const admin=await creatingAdminSession(h),legacy={...managedUser,status:'Pending'};delete legacy.password;
+  const added=await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:legacy});assert.equal(added.status,201);const before=(await added.json()).member;assert.equal(before.loginReady,false);
+  const response=await h.request('/api/admin/users/'+before.id,{method:'PUT',identity:creatingAdmin,csrf:admin.csrfToken,data:{...managedUser,version:before.version}});assert.equal(response.status,200,await response.clone().text());const saved=await response.json();assert.equal(saved.member.id,before.id);assert.equal(saved.member.version,before.version+1);assert.equal(saved.member.loginReady,true);assert.equal(saved.emailNotification,undefined);
+  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM auronet_settings WHERE key LIKE 'mail:%'").get().n,0);
+  const duplicate=await h.request('/api/admin/users/'+before.id,{method:'PUT',identity:creatingAdmin,csrf:admin.csrfToken,data:{...managedUser,version:saved.member.version}});assert.equal(duplicate.status,409);assert.equal(h.accounts.size,1);
+  const cfg=await config(h);assert.equal((await h.request('/api/auth/sign-in',{method:'POST',csrf:cfg.csrfToken,data:{email:managedUser.email,password:managedUser.password}})).status,200);assert.equal((await (await h.request('/api/session')).json()).role,'User');
+ }finally{h.close();}
+});
+test('Creating passwords requires admin CSRF and valid grants, and never overwrites an existing Firebase account',async()=>{
+ const h=context();try{
+  const admin=await creatingAdminSession(h);
+  assert.equal((await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,data:managedUser})).status,403);
+  assert.equal((await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{...managedUser,role:'Admin'}})).status,403);
+  assert.equal((await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{...managedUser,password:'short'}})).status,400);
+  assert.equal((await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{...managedUser,status:'Pending'}})).status,400);
+  assert.equal(h.accounts.size,0);
+  h.accounts.set('existing-external',{localId:'existing-external',email:managedUser.email,emailVerified:false});
+  const response=await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:managedUser});assert.equal(response.status,409);assert.equal(h.accounts.size,1);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_members WHERE email=?').get(managedUser.email).n,0);
+ }finally{h.close();}
+});
+test('A failed membership write rolls back the newly created Firebase login',async()=>{
+ const h=context();try{
+  const admin=await creatingAdminSession(h),batch=h.env.DB.batch;h.env.DB.batch=async()=>{throw Error('Simulated database failure');};
+  const response=await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:managedUser});assert.equal(response.status,503);assert.equal(h.accounts.size,0);assert.ok(h.requests.some(r=>r.action==='accounts:delete'));assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_members WHERE email=?').get(managedUser.email).n,0);h.env.DB.batch=batch;
+ }finally{h.close();}
+});

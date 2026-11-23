@@ -71,6 +71,14 @@ async function nativeVerifyCsrf(request,env){
 }
 function nativeEmail(value){if(typeof value!=='string'||value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw new HttpError(400,'Enter a valid email address.');return value.trim().toLowerCase();}
 function nativePassword(value){if(typeof value!=='string'||value.length<6||value.length>128)throw new HttpError(400,'Use a password with 6 to 128 characters.');return value;}
+async function nativeProvisionLogin(env,{email,password,name}){
+ const data={email:nativeEmail(email),password:nativePassword(password),returnSecureToken:true};let account;
+ try{account=await nativeFirebase(env,'accounts:signUp',data);}catch(error){if(error.firebaseCode==='EMAIL_EXISTS')throw new HttpError(409,'This email already has a sign-in account. Use password recovery for that account.');throw error;}
+ if(typeof account.localId!=='string'||!account.localId||typeof account.idToken!=='string')throw new HttpError(503,'The sign-in account could not be created.');
+ const rollback=()=>nativeFirebase(env,'accounts:delete',{idToken:account.idToken});
+ try{await nativeFirebase(env,'accounts:update',{idToken:account.idToken,displayName:name});}catch(error){try{await rollback();}catch{}throw error;}
+ return {uid:account.localId,rollback};
+}
 async function nativeStartSession(env,credentials){
  const result=await nativeFirebase(env,'accounts:lookup',{idToken:credentials.idToken}),account=result.users?.[0];
  if(!account||account.disabled||account.localId!==credentials.localId)throw new HttpError(401,'Email or password is incorrect.');
@@ -119,5 +127,5 @@ async function nativeAuthApi(request,env,path,ctx){
  throw new HttpError(404,'Not found.');
 }
 
-return {nativeAuthorize,nativeAuthApi};
+return {nativeAuthorize,nativeAuthApi,nativeProvisionLogin};
 }
