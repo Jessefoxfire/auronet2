@@ -17,14 +17,18 @@ export function createCarousel({HttpError,json,rateLimit,audit,textField}) {
    if(!(marker>=224&&marker<=239||marker===254))kept.push(bytes.subarray(start,end));pos=end;
   }bad();
  }
- async function upload(request,env,user,requestId){
-  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved member account is required to submit photos.');
-  await rateLimit(env,user,'carousel-hour',10,3600);await rateLimit(env,user,'carousel-day',20,86400);await rateLimit(env,{id:'site-carousel'},'carousel-day',50,86400);
+ async function readForm(request){
   if(!/^multipart\/form-data;\s*boundary=/i.test(request.headers.get('content-type')||''))throw new HttpError(415,'A photo upload is required.');
   const reader=request.body?.getReader();if(!reader)throw new HttpError(400,'Choose a photo.');const chunks=[];let size=0;
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1700000){await reader.cancel();throw new HttpError(413,'The prepared photo is too large.');}chunks.push(value);}
   const bytes=new Uint8Array(size);let offset=0;for(const b of chunks){bytes.set(b,offset);offset+=b.length;}
   let form;try{form=await new Response(bytes,{headers:{'content-type':request.headers.get('content-type')}}).formData();}catch{throw new HttpError(400,'The photo form could not be read.');}
+  return form;
+ }
+ async function upload(request,env,user,requestId){
+  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved member account is required to submit photos.');
+  await rateLimit(env,user,'carousel-hour',10,3600);await rateLimit(env,user,'carousel-day',20,86400);await rateLimit(env,{id:'site-carousel'},'carousel-day',50,86400);
+  const form=await readForm(request);
   for(const key of form.keys())if(!['photo','caption','credit'].includes(key)||form.getAll(key).length!==1)throw new HttpError(400,'Unexpected photo fields.');
   const file=form.get('photo'),credit=form.get('credit'),caption=textField(form.get('caption')||'Community moments',120,true);
   if(!file||typeof file.arrayBuffer!=='function'||file.type!=='image/jpeg'||!['anonymous','named'].includes(credit))throw new HttpError(400,'Choose a photo and how you would like to be credited.');
@@ -37,6 +41,13 @@ export function createCarousel({HttpError,json,rateLimit,audit,textField}) {
   for(const row of old){await env.BUCKET.delete(row.object_key);await env.DB.prepare('DELETE FROM auronet_carousel_photos WHERE id=?').bind(row.id).run();}
   return json({photos:await photos(env)},201);
  }
+ async function eventUpload(request,env,user,requestId){
+  if(user.isPublic||user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');
+  await rateLimit(env,user,'event-image-hour',10,3600);await rateLimit(env,{id:'event-images'},'event-image-day',50,86400);
+  const form=await readForm(request);if([...form.keys()].some(k=>k!=='photo')||form.getAll('photo').length!==1)throw new HttpError(400,'Choose one event image.');
+  const file=form.get('photo');if(!file||typeof file.arrayBuffer!=='function'||file.type!=='image/jpeg')throw new HttpError(400,'Choose a JPEG event photo.');if(file.size>1572864)throw new HttpError(413,'The prepared image is too large.');const image=cleanJpeg(new Uint8Array(await file.arrayBuffer()));
+  const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',image))].map(b=>b.toString(16).padStart(2,'0')).join(''),key='event-media/'+hash+'.jpg';await env.BUCKET.put(key,image,{httpMetadata:{contentType:'image/jpeg'}});await audit(env,user,'event.image.upload','success',requestId);return json({image:'/'+key},201);
+ }
  async function media(env,id){const row=(await rows(env)).find(r=>r.id===id);if(!row)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(row.object_key);if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg','content-disposition':'inline; filename="community-photo.jpg"'}});}
- return {photos,upload,media,cleanJpeg};
+ return {photos,upload,media,eventUpload,cleanJpeg};
 }

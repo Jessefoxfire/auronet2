@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import {createWorker,encrypt} from '../server/worker.js';
 import {setup} from './support.mjs';
 const privateData={...JSON.parse(fs.readFileSync('server/private-data.json')),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json'))};
+// Isolated group fixtures exercise permission boundaries after the live groups were cleared.
+privateData.groups=[{value:'test-group',name:'Test group'}];
+
 const asset=(text,type='text/html')=>({type,body:Buffer.from(text).toString('base64')});
 const app=createWorker({publicAccess:true,privateData,assets:{'/index.html':asset('<h1>Public community</h1><script src="/app.js"></script>'),'/app.js':asset('/* client */','text/javascript'),'/assets/references.json':asset('{"confidential":"reference content"}','application/json')},routes:{'/':'/index.html','/events/':'/index.html','/admin/users/':'/index.html','/groups/':'/index.html','/references/':'/index.html'}});
 const owner={'oai-authenticated-user-id':'owner-subject','oai-authenticated-user-email':'owner@example.test'};

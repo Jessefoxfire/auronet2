@@ -3,8 +3,8 @@ export function createModeration({HttpError,json,readBody,exactFields,textField,
  async function api(request,env,user,path,requestId){
   allowed(user);
   if(path==='/api/moderation/applications'&&request.method==='GET'){
-   const {results}=await env.DB.prepare("SELECT m.id,m.name,m.email,m.status,m.version,m.created_at,m.email_verified,r.decision,r.note,r.reviewed_at FROM auronet_members m LEFT JOIN auronet_join_reviews r ON r.member_id=m.id WHERE m.role='User' AND m.is_moderator=0 ORDER BY CASE WHEN m.status='Pending' THEN 0 ELSE 1 END,m.created_at LIMIT 500").all();
-   return json({applications:await Promise.all(results.map(async r=>({id:r.id,name:r.name,email:r.email,status:r.status==='Pending'?'Pending':r.decision||r.status,version:r.version,submittedAt:r.created_at,reviewDueAt:r.created_at+48*3600000,emailVerified:!!r.email_verified,reviewedAt:r.reviewed_at||null,note:r.note?await decrypt(env,r.note,'join-review:'+r.id):''})))});
+   const {results}=await env.DB.prepare("SELECT m.id,m.name,m.email,m.status,m.version,m.created_at,m.email_verified,m.community,m.country,m.community_status,r.decision,r.note,r.reviewed_at FROM auronet_members m LEFT JOIN auronet_join_reviews r ON r.member_id=m.id WHERE m.role='User' AND m.is_moderator=0 ORDER BY CASE WHEN m.status='Pending' THEN 0 ELSE 1 END,m.created_at LIMIT 500").all();
+   return json({applications:await Promise.all(results.map(async r=>({id:r.id,name:r.name,email:r.email,status:r.status==='Pending'?'Pending':r.decision||r.status,version:r.version,submittedAt:r.created_at,reviewDueAt:r.created_at+48*3600000,community:r.community,country:r.country,communityStatus:r.community_status,reviewedAt:r.reviewed_at||null,note:r.note?await decrypt(env,r.note,'join-review:'+r.id):''})))});
   }
   if(/^\/api\/moderation\/applications\/[a-f0-9-]{36}$/.test(path)&&request.method==='PUT'){
    const input=await readBody(request,4096);exactFields(input,['decision','note','version']);if(!['Approved','Declined'].includes(input.decision)||!Number.isSafeInteger(input.version)||input.version<1)throw new HttpError(400,'Choose a review decision.');

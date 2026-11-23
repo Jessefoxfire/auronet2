@@ -40,23 +40,22 @@ async function nativeMember(env,account){
   member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=?').bind(email).first();
  }
  if(!member)throw new HttpError(403,'Your account needs administrator review.');
- if(account.emailVerified!==true)return {...member,isOwner};
- await env.DB.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').bind(member.id).run();
+ if(isOwner&&account.emailVerified!==true)throw new HttpError(403,'The site owner identity needs administrator verification.');
+ if(account.emailVerified===true)await env.DB.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').bind(member.id).run();
  if(isOwner&&member.id!=='owner')throw new HttpError(403,'Owner identity needs administrator review.');
+ const existingBinding=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-member:'+member.id).first();
+ if(!isOwner&&!existingBinding&&account.emailVerified!==true&&member.status==='Approved'){await env.DB.prepare("UPDATE auronet_members SET status='Pending',version=version+1 WHERE id=? AND status='Approved'").bind(member.id).run();member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first();}
  // Pin both directions without replacing a previous identity or its draft keys.
  await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-member:'+member.id,uid),env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-uid:'+uid,member.id)]);
  const bound=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-member:'+member.id).first();const reverse=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-uid:'+uid).first();
  if(bound?.value!==uid||reverse?.value!==member.id)throw new HttpError(403,'Your sign-in identity needs administrator review.');
- if(!member.provider_user_id){await env.DB.prepare('UPDATE auronet_members SET provider_user_id=? WHERE id=? AND provider_user_id IS NULL').bind('firebase:'+uid,member.id).run();member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first();}
+ if(!member.provider_user_id){await env.DB.prepare("UPDATE auronet_members SET provider_user_id=?,status='Pending',version=version+1 WHERE id=? AND provider_user_id IS NULL").bind('firebase:'+uid,member.id).run();member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first();}
  return {...member,isOwner};
 }
 async function nativeAuthorize(request,env){
  if(nativeCookie(request,nativeCookieName)==='signed-out')return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
  const native=await nativeReadSession(request,env);if(!native)return null;
  const {account}=native;
- await nativeMember(env,account);
- if(account.emailVerified!==true){const registered=await env.DB.prepare('SELECT status FROM auronet_members WHERE email=?').bind(account.email.toLowerCase()).first();if(registered?.status==='Suspended')return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'suspended',groupIds:[],nativeCookie:native.cookie};}
- if(account.emailVerified!==true)return {name:account.displayName||'Community member',role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:'verify-email',groupIds:[],nativeCookie:native.cookie};
  const member=await nativeMember(env,account);
  if(member.status!=='Approved'||!member.isOwner&&env.RESIDENT_ACCESS!=='enabled')return {name:member.name,role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:member.status==='Suspended'?'suspended':'pending',groupIds:[],nativeCookie:native.cookie};
  return {id:member.provider_user_id,memberId:member.id,actor:await digest(env,member.provider_user_id),name:member.name,role:member.isOwner?'Admin':member.is_moderator?'Moderator':member.role,isOwner:member.isOwner,groupIds:JSON.parse(member.groups_json),nativeCookie:native.cookie,authProvider:'firebase'};
@@ -90,18 +89,17 @@ async function nativeAuthApi(request,env,path){
  if(!nativeConfigured(env))throw new HttpError(503,'Account sign-in is temporarily unavailable.');
  const input=await readBody(request,8192);
  if(path==='/api/auth/sign-up'||path==='/api/auth/sign-in'){
-  exactFields(input,path.endsWith('sign-up')?['name','email','password']:['email','password']);
+  exactFields(input,path.endsWith('sign-up')?['name','email','password','community','country','communityStatus']:['email','password']);
   const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up');
   await rateLimit(env,rateUser,creating?'signup':'login',creating?4:12,creating?3600:900);
   await rateLimit(env,{id:'auth-email:'+email},'login',12,900);
-  const name=creating?textField(input.name,100,true):'';let credentials;
+  const name=creating?textField(input.name,100,true):'';let application=null;if(creating){application={community:textField(input.community,100,true),country:textField(input.country,100,true),communityStatus:textField(input.communityStatus,50,true)};if(!['Aurovilian','Non-Aurovilian','Citizen of the universe'].includes(application.communityStatus))throw new HttpError(400,'Choose your community status.');}let credentials;
   try{credentials=await nativeFirebase(env,creating?'accounts:signUp':'accounts:signInWithPassword',{email,password,returnSecureToken:true});}
   catch(error){if(error.status===503)throw error;throw new HttpError(creating?400:401,creating?'This account could not be created. Try signing in or resetting your password.':'Email or password is incorrect.');}
   if(creating)await nativeFirebase(env,'accounts:update',{idToken:credentials.idToken,displayName:name});
-  const started=await nativeStartSession(env,credentials);let verificationSent=started.account.emailVerified===true;
-  if(creating&&started.account.emailVerified!==true){try{await nativeFirebase(env,'accounts:sendOobCode',{requestType:'VERIFY_EMAIL',idToken:credentials.idToken});verificationSent=true;}catch{verificationSent=false;}}
-  await nativeMember(env,started.account);
-  return json({ok:true,needsVerification:started.account.emailVerified!==true,verificationSent},200,{'set-cookie':started.cookie});
+  const started=await nativeStartSession(env,credentials),member=await nativeMember(env,started.account);
+  if(creating)await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();
+  return json({ok:true,applicationSubmitted:creating},200,{'set-cookie':started.cookie});
  }
  if(path==='/api/auth/reset-password'){
   exactFields(input,['email']);const email=nativeEmail(input.email);await rateLimit(env,rateUser,'password-reset',5,3600);

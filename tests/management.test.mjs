@@ -1,6 +1,9 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {createWorker} from '../server/worker.js';import {setup} from './support.mjs';
 const privateData={...JSON.parse(fs.readFileSync('server/private-data.json')),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json'))};
+// Isolated group fixtures exercise permission boundaries after the live groups were cleared.
+privateData.groups=[{value:'test-group',name:'Test group'},{value:'other-group',name:'Other group'}];
+
 const app=createWorker({assets:{'/index.html':{type:'text/html',body:Buffer.from('<h1>App</h1>').toString('base64')}},routes:{'/':'/index.html','/admin/users/':'/index.html'},privateData});
 const origin='https://test.example';const owner={'oai-authenticated-user-id':'owner-subject','oai-authenticated-user-email':'owner@example.test'};
 const userHeaders={'oai-authenticated-user-id':'member-subject','oai-authenticated-user-email':'member@example.test'};

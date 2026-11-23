@@ -1,6 +1,9 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {createWorker,encrypt,decrypt,validateDraft} from '../server/worker.js';import {setup} from './support.mjs';
 const privateData=JSON.parse(fs.readFileSync('server/private-data.json'));
+// Isolated group fixtures exercise permission boundaries after the live groups were cleared.
+privateData.groups=[{value:'test-group',name:'Test group'}];
+
 const worker=createWorker({assets:{'/index.html':{type:'text/html; charset=utf-8',body:Buffer.from('<script src="/app.js" defer></script><h1>AuroNet2</h1>').toString('base64')},'/app.js':{type:'text/javascript',body:Buffer.from('/* public script */').toString('base64')}},routes:{'/':'/index.html'},privateData});
 const base='https://site.example.test';const identity={'oai-authenticated-user-id':'site-owner-id','oai-authenticated-user-email':'owner@example.test'};
 const sample={title:'A private idea',body:'Confidential text <img src=x onerror=alert(1)>',type:'Article',visibility:'Private',group:privateData.groups[0].value};

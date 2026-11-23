@@ -1,4 +1,5 @@
 import {createNativeAuth} from './native-auth.js';
+import {createEventAssistant} from './event-assistant.js';
 import {createModeration} from './moderation.js';
 import {createCarousel} from './carousel.js';
 import {quoteOfDay} from './daily-quotes.js';
@@ -141,6 +142,7 @@ async function listBackups(env,user) {
 }
 const {nativeAuthorize,nativeAuthApi}=createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsSyncMcp=createNewsSync({authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
+const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
 const moderationService=createModeration({HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
@@ -186,6 +188,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
     else if(path.startsWith('/api/moderation/'))response=await moderationService.api(request,env,user,path,requestId);
+    else if(path==='/api/admin/event-image'&&request.method==='POST')response=await carouselService.eventUpload(request,env,user,requestId);
+    else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:await eventUpdatedAt(env,privateData),events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p))});
@@ -247,7 +251,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    }else{
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4));
-    else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
+    else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
     else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
