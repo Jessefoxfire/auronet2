@@ -10,7 +10,7 @@ export function approvalEmailHtml(displayName){
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;border:1px solid #dce6df;border-radius:20px;background-color:#ffffff;overflow:hidden">
 <tr><td style="padding:26px 28px;background-color:#425dd3;border-radius:19px 19px 0 0">
-<img src="${site}/assets/email/auronet2-wordmark-white.png" width="180" height="60" alt="Auronet2" style="display:block;width:180px;max-width:100%;height:auto;border:0;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:27px"><p style="margin:4px 0 0;color:#d8e7ff;font-size:11px;line-height:17px;letter-spacing:1.6px;text-transform:uppercase">Auroville collective online</p>
+<img src="${site}/assets/email/auronet2-wordmark-white.png?v=aligned-20261123" width="165" height="60" alt="Auronet2" style="display:block;width:165px;max-width:100%;height:auto;border:0;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:27px"><p style="margin:4px 0 0;color:#d8e7ff;font-size:11px;line-height:17px;letter-spacing:1.6px;text-transform:uppercase">Auroville collective online</p>
 </td></tr>
 <tr><td style="padding:32px 28px 29px;background-color:#fbf7ef;border-bottom:1px solid #eee7d8">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:6px 11px;border:1px solid #c9dfcf;border-radius:20px;background-color:#e9f3e9;color:#42694a;font-size:11px;line-height:17px;font-weight:600;letter-spacing:1px;text-transform:uppercase">Registration approved</td></tr></table>
