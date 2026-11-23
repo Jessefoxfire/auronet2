@@ -1,0 +1,132 @@
+{
+  "groupPosts": [
+    {
+      "author": "Miraculous Productions",
+      "authorUrl": "/group/miraculous-productions",
+      "title": "Tani Illai is On Tonight!",
+      "url": "/article/87372",
+      "date": "20/11 07:57 pm",
+      "type": "General"
+    }
+  ],
+  "issues": [
+    {
+      "group": "AV Board of Services (ABS)",
+      "date": "17 Feb / 07:25 pm",
+      "title": "Job Opportunities Link",
+      "url": "/issue/224"
+    },
+    {
+      "group": "AV Board of Services (ABS)",
+      "date": "17 Feb / 07:24 pm",
+      "title": "Job Opportunities Link",
+      "url": "/issue/223"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "31 Oct / 04:08 pm",
+      "title": "announcment: Visitor Center Cafeteria",
+      "url": "/issue/219"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "31 Jul / 09:33 pm",
+      "title": "La Piscine new schedule",
+      "url": "/issue/215"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "28 Jun / 03:25 pm",
+      "title": "U.S. Citizens Wishing to Vote",
+      "url": "/issue/201"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "28 Apr / 10:14 pm",
+      "title": "Bonne fete Charu!!!!",
+      "url": "/issue/198"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "21 Apr / 07:47 pm",
+      "title": "Meditation for Service Tree",
+      "url": "/issue/195"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "18 Mar / 10:40 pm",
+      "title": "mindset",
+      "url": "/issue/187"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "23 Feb / 09:34 am",
+      "title": "Electronic Gadget",
+      "url": "/issue/184"
+    },
+    {
+      "group": "Auroville Collective",
+      "date": "02 Jan / 09:19 am",
+      "title": "POUR TOUS ASPIRATION OPEN AGAIN",
+      "url": "/issue/181"
+    }
+  ],
+  "groups": [
+    {
+      "name": "Akademik Genius Brothers",
+      "value": "88874",
+      "links": [
+        {
+          "label": "Article",
+          "url": "/compose/?type=Article&group=88874"
+        },
+        {
+          "label": "Blog",
+          "url": "/compose/?type=Blog&group=88874"
+        }
+      ]
+    },
+    {
+      "name": "Lilith Fashion School",
+      "value": "46556",
+      "links": [
+        {
+          "label": "Article",
+          "url": "/compose/?type=Article&group=46556"
+        },
+        {
+          "label": "Blog",
+          "url": "/compose/?type=Blog&group=46556"
+        }
+      ]
+    },
+    {
+      "name": "Miraculous Productions",
+      "value": "86904",
+      "links": [
+        {
+          "label": "Article",
+          "url": "/compose/?type=Article&group=86904"
+        },
+        {
+          "label": "Blog",
+          "url": "/compose/?type=Blog&group=86904"
+        }
+      ]
+    },
+    {
+      "name": "The Centre for Collaborative Planning",
+      "value": "85947",
+      "links": [
+        {
+          "label": "Article",
+          "url": "/compose/?type=Article&group=85947"
+        },
+        {
+          "label": "Blog",
+          "url": "/compose/?type=Blog&group=85947"
+        }
+      ]
+    }
+  ]
+}

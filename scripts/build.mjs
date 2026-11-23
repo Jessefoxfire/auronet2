@@ -1,0 +1,23 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const root=process.cwd(),web=path.join(root,'web');
+const assets={},routes={};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.woff2':'font/woff2'};
+const excluded=new Set(['publish-groups.json','auronet2-golden-flower-wordmark.png','auronet2-golden-flower-wordmark-white.png','gold-five-petal-emblem.png']);
+function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+ const file=path.join(dir,entry.name);if(entry.isSymbolicLink())throw Error('Symlinks are not permitted');
+ if(entry.isDirectory()){scan(file);continue;}
+ const relative='/'+path.relative(web,file).split(path.sep).join('/');
+ if(entry.name==='index.html'&&relative!=='/index.html'){const route=relative.slice(0,-10);routes[route]='/index.html';routes[route.replace(/\/$/,'')]='/index.html';continue;}
+ if(excluded.has(entry.name))continue;
+ const type=types[path.extname(file)];if(!type)throw Error('Unexpected public asset: '+relative);
+ assets[relative]={type,body:fs.readFileSync(file).toString('base64')};
+}}
+scan(web);routes['/']='/index.html';routes['/security']=routes['/security/']='/index.html';routes['/privacy-security']=routes['/privacy-security/']='/index.html';
+const config=JSON.parse(fs.readFileSync('.openai/hosting.json','utf8'));if(config.static||config.d1!=='DB'||config.r2!=='BUCKET')throw Error('Protected Worker configuration is required');
+const privateData=JSON.parse(fs.readFileSync('server/private-data.json','utf8'));
+fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});
+const source=fs.readFileSync('server/worker.js','utf8');
+fs.writeFileSync('dist/server/index.js',source+'\nexport default createWorker('+JSON.stringify({assets,routes,privateData})+');\n');
+fs.writeFileSync('dist/.openai/hosting.json',JSON.stringify(config,null,2)+'\n');
+console.log(`Built protected Worker: ${Object.keys(assets).length} assets, ${Object.keys(routes).length} routes`);

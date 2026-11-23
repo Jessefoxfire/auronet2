@@ -1,0 +1,146 @@
+/* Internal pages share the AuroNet2 header and never open the legacy HTML site. */
+(() => {
+ const page=$('#local-page');let library={roots:[],pages:{}},libraryReady=false;
+ const trimmed=path=>path.replace(/\/+$/,'')||'/';
+ const draftKey='auronet2-local-drafts-v1';
+ let accountDrafts=[],draftsReady=false,draftError='';
+ const drafts=()=>accountDrafts;
+ const oldDrafts=()=>{try{const saved=JSON.parse(localStorage.getItem(draftKey)||'[]');return Array.isArray(saved)?saved.filter(d=>d&&typeof d.title==='string'&&typeof d.body==='string').slice(0,100):[];}catch{return [];}};
+ async function loadDrafts(){try{accountDrafts=(await window.AuroSecurity.request('/api/drafts')).drafts;draftsReady=true;draftError='';}catch(error){draftError=error.message;}if(['drafts','compose'].includes(currentRoute().name))renderSecondary();}
+ function localHref(value){
+  let url;try{url=new URL(value,location.origin);}catch{return '/';}
+  if(url.hostname!==location.hostname&&url.hostname!=='auronet.auroville.biz')return value;
+  const p=trimmed(url.pathname);
+  if(p.startsWith('/sites/')||p.startsWith('/printpdf/')||/\.(pdf|docx?|xlsx?|zip|png|jpe?g)$/i.test(p))return value;
+  const fixed={'/front':'/','/front/member':'/?scope=private','/page/references':'/references/','/page/about-auroville':'/about/','/auronet-guidelines':'/guidelines/','/page/help':'/help/','/directory/userlist':'/directory/','/good-news-thank-you-notes':'/good-news/','/hot-topics':'/?tab=hot','/most-viewed':'/?tab=hot&sort=viewed','/issues':'/issues/','/blog':'/blogs/'};
+  if(fixed[p])return fixed[p];
+  if(p.startsWith('/page/'))return '/references/'+p.split('/').pop()+'/';
+  if(p.startsWith('/profile/'))return '/profile/';
+  if(p.startsWith('/group/'))return '/groups/'+p.split('/').pop()+'/';
+  if(p.startsWith('/issue/'))return '/issues/'+p.split('/').pop()+'/';
+  if(p==='/contact')return '/help/';
+  if(p.startsWith('/node/add/'))return '/compose/?type='+encodeURIComponent(p.split('/').pop()==='thank-you'?'Good news':p.split('/').pop())+(url.searchParams.get('gids[]')?'&group='+encodeURIComponent(url.searchParams.get('gids[]')):'');
+  if(p==='/og/publish')return '/compose/';
+  if(/^\/(article|node|blog)\//.test(p))return '/posts/'+p.split('/').pop()+'/';
+  if(p.startsWith('/latest-comments/'))return '/?tab=comments&scope='+p.split('/').pop();
+  if(p.startsWith('/search/node'))return '/?q='+encodeURIComponent(decodeURIComponent(p.slice('/search/node/'.length)));
+  if(p.startsWith('/category/')||p.startsWith('/listing/')){const type=p.split('/')[2]||'';return '/?filter='+encodeURIComponent(type[0]?.toUpperCase()+type.slice(1));}
+  return url.pathname+url.search+url.hash;
+ }
+ function localizeLinks(){
+  $$('a[href]').forEach(a=>{
+   if(a.hasAttribute('data-external'))return;
+   let u;try{u=new URL(a.href);}catch{return;}
+   if(u.hostname==='auronet.auroville.biz'||u.origin===location.origin){
+    const next=localHref(a.getAttribute('href'));
+    if(!/^https?:/.test(next)){a.setAttribute('href',next);a.removeAttribute('target');a.removeAttribute('rel');}
+   }
+  });
+ }
+ const titleMap={'privacy-security':'Privacy & Security',references:'References',about:'About Auroville',groups:'Groups',blogs:'Blogs',bazaar:'Bazaar',directory:'Directory',events:'Events',guidelines:'Auronet guidelines',help:'Help',profile:'My profile',security:'Security & backups',drafts:'My drafts',compose:'Create a post','good-news':'Good news & thank you',issues:'Group issues',posts:'Community post',resources:'Resources'};
+ function currentRoute(){const bits=location.pathname.split('/').filter(Boolean);return {name:bits[0]||'home',slug:bits[1]||''};}
+ function header(title,description,parent=''){
+  return `<nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span>${parent?'<a href="/references/">References</a><span>/</span>':''}<span>${escapeHTML(title)}</span></nav><div class="local-page-heading"><div><span class="eyebrow">AUROVILLE COLLECTIVE</span><h1 tabindex="-1">${escapeHTML(title)}</h1><p>${escapeHTML(description)}</p></div>${icon('file')}</div>`;
+ }
+ function emptyPage(title,text,iconName='file'){return `<div class="local-empty">${icon(iconName)}<h2>${escapeHTML(title)}</h2><p>${escapeHTML(text)}</p><a class="local-action" href="/">Back to the community board</a></div>`;}
+ function referenceCards(items){return items.map((item,i)=>`<a class="reference-card tone-${i%4}" href="${escapeHTML(item.href||'/references/'+item.slug+'/')}"><span class="reference-icon">${icon('file')}</span><span><strong>${escapeHTML(item.title)}</strong><small>Browse documents and information</small></span>${icon('chevron')}</a>`).join('');}
+ function renderReferences(slug){
+  if(!libraryReady)return header('References','Documents and knowledge for our community.')+'<p class="loading-state">Loading reference library…</p>';
+  if(slug){
+   const doc=library.pages[slug];
+   if(!doc)return header('Reference document','',true)+emptyPage('Document not available','This document has not been added to AuroNet2 yet.');
+   return header(doc.title,'Reference library',true)+`<div class="reference-layout"><article class="reference-document">${doc.html||'<p>No document text is available.</p>'}${doc.children.length?'<h2 class="related-title">In this section</h2><div class="related-links">'+referenceCards(doc.children)+'</div>':''}</article><aside class="reference-sidebar"><h2>Reference categories</h2>${library.roots.map(r=>`<a class="${slug===r.slug?'selected':''}" href="/references/${r.slug}/">${escapeHTML(r.title)}</a>`).join('')}</aside></div>`;
+  }
+  return header('References','Documents, resources, and knowledge for our shared community.')+`<div class="reference-search"><label for="reference-query">Find a reference</label><div class="feed-search">${icon('search')}<input type="search" id="reference-query" placeholder="Search categories and documents…" value="${escapeHTML(new URLSearchParams(location.search).get('q')||'')}"></div></div><div id="reference-results" class="reference-grid">${referenceCards(library.roots)}</div>`;
+ }
+ function draftCards(){return drafts().map(d=>`<a class="draft-card" href="/compose/?draft=${encodeURIComponent(d.id)}"><span class="post-badge">${escapeHTML(d.type)}</span><strong>${escapeHTML(d.title)}</strong><small>Private account draft · ${escapeHTML(d.visibility)}</small></a>`).join('');}
+ function composer(){
+  const params=new URLSearchParams(location.search),draft=drafts().find(d=>d.id===params.get('draft'));
+  if(!draftsReady)return header('Create a post','Your protected account drafts.')+'<p class="loading-state">'+escapeHTML(draftError||'Loading your account…')+'</p>';
+  if(params.has('draft')&&!draft)return header('Draft unavailable','')+emptyPage('Draft not found','This draft does not exist in your account.');
+  const type=draft?.type||params.get('type')||'Article';
+  const groups=publishingGroups.map(g=>`<option value="${escapeHTML(g.value)}">${escapeHTML(g.name)}</option>`).join('');
+  return header('Create a post','Make a little space for your thoughts, ideas, and community news.')+`<form id="local-composer" class="local-form" data-draft-id="${escapeHTML(draft?.id||'')}"><div class="draft-notice">Drafts are encrypted in your private account. Saving a draft does not publish or share it.</div><div class="form-row"><label>Post type<select name="type">${['Article','Blog','Good news'].map(t=>`<option ${t.toLowerCase()===type.toLowerCase()?'selected':''}>${t}</option>`).join('')}</select></label><label>Visibility<select name="visibility"><option ${draft?.visibility==='Public'?'selected':''}>Public</option><option ${draft?.visibility==='Private'?'selected':''}>Private</option></select></label></div><label>Group<select name="group"><option value="">As an individual</option>${groups}</select></label><label>Title<input name="title" value="${escapeHTML(draft?.title||'')}" maxlength="180" required></label><label>Your post<textarea name="body" rows="10" maxlength="20000" required>${escapeHTML(draft?.body||'')}</textarea></label><div class="form-actions"><button class="local-action" type="submit">Save draft</button><a href="/drafts/">View my drafts</a><span id="draft-status" role="status"></span></div></form>`;
+ }
+ function renderSecondary(){
+  const {name,slug}=currentRoute();if(name==='home'||name==='front')return;
+  let html='';
+  if(name==='references')html=renderReferences(slug);
+  else if(name==='compose')html=composer();
+  else if(name==='drafts')html=header('My drafts','Ideas you can return to, encrypted in your private account.')+`<div class="page-actions"><a class="local-action" href="/compose/">Create a draft</a> <a class="local-action" href="/security/">Security & backups</a></div>${oldDrafts().length?'<div class="draft-notice">This browser still has earlier local drafts. <button type="button" id="import-browser-drafts" class="restore-button">Import browser drafts to my private account</button><p id="import-status" role="status"></p><small>Import keeps the browser copies. Avoid confidential content on a shared computer.</small></div>':''}<div class="draft-grid">${draftsReady?(draftCards()||emptyPage('No drafts yet','Start a post and save it here to return to later.')):'<p>'+escapeHTML(draftError||'Loading your account…')+'</p>'}</div>`;
+  else if(['about','guidelines'].includes(name)){
+   const doc=library.pages[name];html=header(titleMap[name],name==='about'?'A shared place. A collective possibility.':'A space for thoughtful participation.')+`<article class="reference-document info-document">${doc?.html||(libraryReady?'<p>This information has not been added yet.</p>':'<p>Loading…</p>')}</article>`;
+  }else if(name==='help')html=header('Help','Find your way around AuroNet2.')+`<div class="help-grid"><article class="reference-document"><h2>Browse the community</h2><p>Use Public and Private to switch between the community board and your groups. Search and post-type filters narrow the list. Cleared sections show an empty state.</p><h2>Find a reference</h2><p>The reference library brings categories and documents into this design. Search by title or open a category to browse its documents.</p><h2>Save an idea</h2><p>Choose Publish, then a post type, to create a draft. Drafts are encrypted in your private account and can be reopened from My drafts. Saving does not publish them. Visit Security & backups to check backups or restore copies.</p></article><div class="help-links"><a class="reference-card" href="/references/">${icon('file')}<strong>Browse References</strong></a><a class="reference-card" href="/drafts/">${icon('chat')}<strong>My drafts</strong></a><a class="reference-card" href="/guidelines/">${icon('users')}<strong>Community guidelines</strong></a></div></div>`;
+  else if(name==='privacy-security')html=header('Privacy & Security','How this private preview protects your information.')+`<div class="security-grid"><article class="reference-document"><span class="security-badge">Private access · Protected drafts</span><h2>Who can access this site</h2><p>This preview is restricted to its owner through the hosting sign-in system and an additional server permission check. Resident invitations are disabled. Public and Private describe the intended audience of a future post; saving a draft does not publish it.</p><h2>Information stored</h2><p>The site uses your sign-in identity to check access. It stores the drafts you choose to save, including their title, text, type and intended visibility. Reference documents and community listings are copied snapshots unless explicitly identified as live.</p><h2>How drafts are protected</h2><p>Hosted traffic uses HTTPS. Draft content is encrypted before it is saved to the database. Encryption keys are held separately in the server’s secret configuration. Encryption is server-managed: the server decrypts a draft only after authorizing the request. New drafts are not written to browser local storage.</p><p>Earlier browser-only drafts may still exist on a device used with an older version. Importing them is optional and keeps the local copies. Avoid leaving confidential drafts on a shared device.</p></article><article class="reference-document"><h2>Backups and recovery</h2><p>Saving a draft creates an encrypted daily account snapshot. Earlier versions of an edited draft are also kept. Backup maintenance retains daily snapshots for 30 days and up to 20 earlier versions per draft; cleanup runs when a new backup or draft version is saved.</p><p>Restore creates additional draft copies without overwriting current drafts. Downloaded backups remain encrypted and depend on the server encryption key for recovery. An independent recovery-key copy still needs to be placed in an approved secrets vault before resident launch.</p><a class="local-action" href="/security/">Manage security and backups</a></article><article class="reference-document"><h2>Protection against unwanted access</h2><p>Account and ownership checks run on the server. The site rejects cross-site write requests, checks post fields, limits request sizes and rates, and restricts scripts and embedded content with browser security policies. File uploads are disabled.</p><p>Security activity records actions, outcomes, times, request identifiers and a pseudonymous account identifier. Draft text and sign-in secrets are excluded from these logs. Activity records older than 90 days are removed during session maintenance.</p><h2>External services</h2><p>AuroNet2 adds no advertising or analytics scripts. Fonts, the live weather embed, some reference images and links to radio, newsletters and other Auroville services involve external providers. Those providers may receive connection information such as your IP address and apply their own privacy policies. AuroNet2 does not include your account identity or draft content in those requests.</p><h2>Before resident launch</h2><p>This remains an owner-only preview. MFA or passkeys and account recovery must be verified with the sign-in provider. Provider-level attack protection and alerting, independent backup recovery, resident group permissions and an independent penetration test remain launch requirements. No external security certification or completed independent audit is claimed.</p><p><small>Updated 23 November 2026.</small></p></article></div>`;
+  else if(name==='security')html=header('Security & backups','Your site remains restricted to the owner.')+`<div class="security-grid"><article class="reference-document"><span class="security-badge">Private preview · owner access only</span><h2>Protected account</h2><p>Sign-in and owner permissions are checked on the server. Drafts use encrypted account storage. Uploads and resident invitations are disabled.</p><p>Use a passkey or MFA on your sign-in account. This site cannot change your identity provider’s settings. <a href="/privacy-security/">Privacy &amp; Security</a></p><p class="security-note">Resident launch is locked. Provider security settings and an independent penetration test still need verification.</p></article><article class="reference-document"><h2>Encrypted backups</h2><p>A backup is saved after each draft change, with one daily snapshot plus earlier versions of edited drafts. Restore adds copies and keeps your current drafts.</p><button id="create-backup" class="local-action" type="button">Back up my drafts now</button><p id="backup-status" role="status"></p><div id="backup-list" class="backup-list">Loading backups…</div><p class="security-note">Downloaded backups remain encrypted. Recovery depends on the separately stored server encryption key; retain it in an approved secrets vault before resident launch.</p></article><article class="reference-document"><h2>Recent security activity</h2><div id="security-activity">Loading activity…</div></article></div>`;
+  else if(name==='profile')html=header('My profile','Your space in the community.')+`<article class="profile-card"><span class="avatar">J</span><div><h2>Jesse</h2><p>Auroville community member</p><a class="local-action" href="/drafts/">My drafts</a></div></article>`;
+  else if(['groups','directory','blogs','good-news'].includes(name)){
+   const text={groups:['No working groups to display.','The copied working-group list has been cleared.'],directory:['No directory entries yet.','Member details have not been added to AuroNet2.'],blogs:['No blog posts yet.','The copied blog posts have been cleared.'],'good-news':['No posts yet.','There are no good news or thank-you posts to display.']}[name];
+   html=header(titleMap[name],{groups:'Connect around what matters to you.',directory:'The people and places of our community.',blogs:'Thoughts, stories, and personal perspectives.','good-news':'Small moments that make our community brighter.'}[name])+emptyPage(...text,name==='groups'?'users':'chat');
+  }else if(['events','bazaar'].includes(name)){
+   const title=titleMap[name],service='https://aiis.auroville.org.in/'+name;
+   html=header(title,name==='events'?'Gather, participate, and discover what’s happening.':'A place to exchange and share within the community.')+`<article class="service-panel">${icon(name==='events'?'calendar':'globe')}<h2>${title} service</h2><p>${name==='events'?'The live events calendar is provided by Auroville’s event service.':'Live listings are provided by Auroville’s bazaar service.'}</p><a class="local-action" href="${service}" target="_blank" rel="noopener" data-external>Open the ${name} service</a><small>Opens the separate Auroville service in a new tab.</small></article>`;
+  }else if(name==='issues'){
+   const selected=issues.find(i=>i.url.split('/').filter(Boolean).pop()===slug);
+   html=header(selected?.title||'Group issues','Updates and discussions in your groups.')+(selected?`<article class="reference-document"><p>${escapeHTML(selected.group)} · ${escapeHTML(selected.date)}</p><p>The full text of this issue has not been added to AuroNet2.</p></article>`:`<div class="reference-document">${issues.map(i=>`<div class="issue-row"><span>${escapeHTML(i.group)} · ${escapeHTML(i.date)}</span><a href="${escapeHTML(localHref(i.url))}">${escapeHTML(i.title)}</a></div>`).join('')}</div>`);
+  }else if(name==='posts'){
+   const selected=groupPosts.find(p=>p.url.split('/').pop()===slug);
+   html=header(selected?.title||'Community post','')+`<article class="reference-document"><p>${escapeHTML(selected?selected.author+' · '+selected.date:'')}</p><p>The full text of this post has not been added to AuroNet2.</p></article>`;
+  }else html=header('Resources','Community information.')+emptyPage('This resource is not available yet','Return to the reference library to browse the available documents.');
+  page.innerHTML=html;document.title=(titleMap[name]||'Reference document')+' | AuroNet2';localizeLinks();
+  if(name==='references'&&!slug)bindReferenceSearch();
+  if(name==='security')bindSecurity();
+  if(name==='drafts')$('#import-browser-drafts')?.addEventListener('click',async event=>{const importButton=event.currentTarget;importButton.disabled=true;const status=$('#import-status');let count=0;try{for(const item of oldDrafts()){if(accountDrafts.some(d=>d.title===item.title&&d.body===item.body))continue;const imported=await window.AuroSecurity.request('/api/drafts',{method:'POST',data:{title:item.title,body:item.body,type:['Article','Blog','Good news'].includes(item.type)?item.type:'Article',visibility:item.visibility==='Private'?'Private':'Public',group:publishingGroups.some(g=>g.value===item.group)?item.group:''}});accountDrafts.push(imported.draft);count++;}status.textContent=count+' drafts imported. Browser copies remain.';await loadDrafts();}catch(error){status.textContent=count+' imported. '+error.message;importButton.disabled=false;}});
+  if(name==='compose'&&$('#local-composer')){
+   const group=drafts().find(d=>d.id===new URLSearchParams(location.search).get('draft'))?.group||new URLSearchParams(location.search).get('group');if(group&&publishingGroups.some(g=>g.value===group))$('#local-composer [name="group"]').value=group;
+   $('#local-composer').addEventListener('submit',async event=>{
+    event.preventDefault();const form=event.currentTarget,fields=new FormData(form),id=form.dataset.draftId,existing=drafts().find(d=>d.id===id),button=$('button[type="submit"]',form),status=$('#draft-status');
+    const payload={title:String(fields.get('title')).trim(),body:String(fields.get('body')).trim(),type:fields.get('type'),visibility:fields.get('visibility'),group:fields.get('group')};
+    if(existing)payload.version=existing.version;button.disabled=true;status.textContent='Saving securely…';
+    try{const result=await window.AuroSecurity.request('/api/drafts'+(id?'/'+encodeURIComponent(id):''),{method:id?'PUT':'POST',data:payload});accountDrafts=[result.draft,...accountDrafts.filter(d=>d.id!==result.draft.id)];form.dataset.draftId=result.draft.id;status.textContent=result.backupSaved?'Draft saved securely. Backup saved.':'Draft saved securely. Backup needs attention; retry from Security & backups.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+   });
+  }
+ }
+ async function bindSecurity(){
+  const list=$('#backup-list'),activity=$('#security-activity'),status=$('#backup-status'),create=$('#create-backup');
+  async function refresh(){
+   try{const result=await window.AuroSecurity.request('/api/security');if(!list.isConnected)return;list.innerHTML=result.backups.length?result.backups.map(b=>`<div><a href="/api/backups/${escapeHTML(b.date)}" download>Download encrypted backup · ${escapeHTML(b.date)}</a> <button class="restore-button" data-restore="${escapeHTML(b.date)}">Restore copies</button></div>`).join(''):'<p>No backups yet. Save a draft or create a backup.</p>';activity.innerHTML=result.recentActivity.length?result.recentActivity.map(a=>`<p>${escapeHTML(a.action)} · ${escapeHTML(a.result)} · ${escapeHTML(new Date(a.created_at).toLocaleString())}</p>`).join(''):'<p>No activity yet.</p>';}catch(error){list.textContent=error.message;activity.textContent='Activity unavailable.';}
+  }
+  create.onclick=async()=>{create.disabled=true;try{await window.AuroSecurity.request('/api/backups',{method:'POST',data:{}});status.textContent='Encrypted backup saved.';await refresh();}catch(error){status.textContent=error.message;}finally{create.disabled=false;}};
+  list.onclick=async event=>{const button=event.target.closest('[data-restore]');if(!button)return;button.disabled=true;try{const result=await window.AuroSecurity.request('/api/backups/'+button.dataset.restore+'/restore',{method:'POST',data:{confirm:true}});status.textContent=result.restored+' draft copies restored. Current drafts were kept.';await loadDrafts();await refresh();}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+  await refresh();
+ }
+ function bindReferenceSearch(){
+  const input=$('#reference-query'),results=$('#reference-results');
+  const search=()=>{const q=normal(input.value.trim());const found=q?Object.entries(library.pages).filter(([slug,p])=>!['about','help','guidelines'].includes(slug)&&normal(p.title+' '+p.html.replace(/<[^>]*>/g,' ')).includes(q)).map(([slug,p])=>({slug,title:p.title})):library.roots;results.innerHTML=found.length?referenceCards(found):'<p class="local-no-results">No reference documents match your search.</p>';};
+  input.addEventListener('input',search);search();
+ }
+ function sync(){
+  const {name}=currentRoute(),home=name==='home'||name==='front';
+  $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
+  $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===name;a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
+  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home)renderSecondary();localizeLinks();
+ }
+ function go(href,push=true){
+  const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;
+  $$('dialog[open]').forEach(d=>d.close());if(push)history.pushState(null,'',u.pathname+u.search+u.hash);
+  $('#main-nav').classList.remove('expanded');$('.nav-toggle').setAttribute('aria-expanded','false');$('.nav-toggle').setAttribute('aria-label','Show navigation');
+  const {name}=currentRoute();if(name==='home'||name==='front'){readURL();render();}sync();window.scrollTo({top:0,behavior:'instant'});if(!page.hidden)$('h1',page)?.focus({preventScroll:true});
+ }
+ document.addEventListener('click',event=>{
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  const a=event.target.closest('a[href]');if(!a||a.hasAttribute('data-external')||a.hasAttribute('download'))return;
+  const href=localHref(a.getAttribute('href')),u=new URL(href,location.origin);
+  if(u.origin!==location.origin||u.pathname==='/welcome.html'||/\.(pdf|png|jpe?g|zip|docx?)$/i.test(u.pathname))return;
+  if(a.hasAttribute('data-filter')||u.pathname.startsWith('/signin-with-chatgpt')||u.pathname.startsWith('/signout-with-chatgpt'))return;
+  if(u.hash&&u.pathname===location.pathname&&u.search===location.search)return;
+  event.preventDefault();go(href);
+ });
+ document.addEventListener('click',event=>{if(event.target.closest('[data-filter]')&&currentRoute().name!=='home'){history.replaceState(null,'','/');sync();}},true);
+ window.addEventListener('popstate',()=>sync());
+ new MutationObserver(()=>localizeLinks()).observe(document.body,{childList:true,subtree:true});
+ window.AuroNetNavigation={localHref,refresh:sync,go};
+ sync();
+ window.AuroSecurity.ready.then(loadDrafts).catch(error=>{draftError=error.message;if(['compose','drafts'].includes(currentRoute().name))renderSecondary();});
+ fetch('/assets/references.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Reference library unavailable');return r.json();}).then(result=>{library=result;libraryReady=true;sync();}).catch(()=>{libraryReady=true;if(currentRoute().name==='references'){page.innerHTML=header('References','')+emptyPage('Reference library could not load','Please refresh this page and try again.');}});
+})();

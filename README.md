@@ -1,31 +1,18 @@
-# AuroNet2 recreation
+# AuroNet2 private recreation
 
-A private, buildless recreation of the signed-in Auronet front page, inspected on 22–23 November 2026. `.openai/hosting.json` binds this repository to the existing owner-private Sites project. Preserve that audience.
+A responsive recreation of the signed-in Auronet front page, inspected 22–23 November 2026, now served through an owner-authorized Worker. Preserve its existing Sites project ID and owner-only audience.
 
-## Current behavior
+The colorful board retains the aerial banner, courtyard frame, current Auronet2 wordmark in header/footer, compact curved Public/Private tabs, subtle shadows and hover effects. The copied public post lists, good-news list and working groups remain cleared. References, About, Guidelines and other internal pages share the new design; 110 reference records are searchable. Unmigrated material is explicitly marked unavailable. The private feed remains a snapshot rather than a live Auronet connection.
 
-- Colorful responsive community board, user-supplied white wordmark, aerial banner, courtyard frame, soft shadows and pointer highlights.
-- Curved shaded Public and Private controls, keyboard-accessible feed tabs, URL-persisted filters/search and radio carousel.
-- Copied public announcements/discussions, good-news entries and working-group entries remain cleared as requested.
-- Internal navigation stays in AuroNet2. About, Guidelines and a 110-record reference snapshot use the shared design. The library supports category/document search. Unmigrated documents show an explicit unavailable state. Static route entry points support direct navigation and refresh.
-- Private-feed titles and issue summaries remain snapshot data. Full post/issue text and a member directory have not been migrated. Group pages remain empty.
-- Publish choices open a local draft editor. Drafts save only in this browser's localStorage and are not posted or shared with the original Auronet. The welcome page enters this gated recreation rather than redirecting authentication to the legacy site.
-- Events/Bazaar open local landing pages with explicit links to their separate services. PDFs, radio and weather retain their external sources.
+Radio cards and News & Notes PDF destinations are saved snapshots and do not update automatically. Weather is an external live embed. Event/Bazaar services and external PDFs/radio remain separate destinations.
 
-## Security boundary
+Drafts save to the authenticated owner’s encrypted account, with encrypted backups and a restore-as-copies workflow. Publishing to residents, uploads and invitations remain disabled. Privacy & Security explains actual protections and their limits; its footer badge is not an external trust seal. See SECURITY.md for architecture, tests and outstanding launch requirements.
 
-The hosting permission currently restricts the whole site to the owner. Public/Private is a display control, not application authorization: the snapshot data is in downloadable static assets. Do not expand sharing with confidential group/member data bundled in the client. This is not a production membership backend and has not had a penetration test.
+## Commands
 
-Before a resident launch, implement server-side authentication and per-record/group authorization, protected file storage, secure session handling, administrator MFA/passkeys, input validation/sanitization, CSRF protection for cookie-authenticated writes, upload controls, rate limits, monitoring and tested backups. Do not store secrets or sensitive draft content in browser localStorage. Assess third-party embeds and enforce a tested Content Security Policy and other response headers through the hosting runtime. No claim is made that these controls are already implemented.
+- `npm run build` — build a dependency-free Cloudflare Worker at `dist/server/index.js`.
+- `npm test` — run security/authorization/crypto/backup checks with local SQLite and an R2 adapter.
+- `python3 scripts/validate-references.py` — validate imported document HTML.
+- `npm run dev` — isolated loopback preview at http://127.0.0.1:4173, using test identity and in-memory storage. Build first.
 
-Imported reference HTML is sanitized to a narrow set of text/table/link/image elements with no scripts, event handlers, forms or inline styles. Source credentials and authenticated cookies are not copied. No original posts or comments were submitted during inspection or testing.
-
-## Preview and validation
-
-`python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`
-
-No dependency installation or build is required. Syntax checks: `node --check dist/app.js` and `node --check dist/navigation.js`.
-
-## Sources
-
-Original reference: https://auronet.auroville.biz/front . User-supplied branding/aerial photograph; original courtyard/urn/newsletter artwork; Auroville Radio TV and weather sources. Fonts use Google Fonts with system fallbacks. Reduced-motion preferences disable pointer animation.
+`web/` contains browser source, `server/` contains protected server logic and snapshot data, and `drizzle/` contains schema migrations. Actual runtime secrets live in Sites, not source. Never serve `web/` directly as the production site. Hosting sign-in, MFA, infrastructure protections and independent testing must be verified before opening the site to residents.
