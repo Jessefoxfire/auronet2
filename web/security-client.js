@@ -1,20 +1,28 @@
 /* Tokens and decrypted drafts stay in memory. No new drafts are persisted in browser storage. */
 (() => {
- let session,sessionAt=0;
- async function refresh(){
-  const response=await fetch('/api/session',{credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error'});
-  if(!response.ok)throw Error('Your private session could not be verified. Please sign in again.');
-  session=await response.json();sessionAt=Date.now();return session;
+ let session,sessionAt=0,refreshTask;
+ function refresh(){
+  if(refreshTask)return refreshTask;
+  refreshTask=(async()=>{const response=await fetch('/api/session',{credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error'});
+   if(!response.ok)throw Object.assign(Error(response.status===401?'Please sign in again.':'Your account could not reconnect. Please try again.'),{status:response.status});
+   session=await response.json();sessionAt=Date.now();return session;
+  })().finally(()=>{refreshTask=null;});return refreshTask;
  }
  const ready=refresh();
  async function request(path,{method='GET',data,form}={}){
   if(!path.startsWith('/api/')||path.includes('://'))throw Error('Invalid account request.');
-  await ready;
-  if(session.role==='Visitor'&&method!=='GET')throw Error('Sign in with an approved account to make changes.');
-  if(method!=='GET'&&Date.now()-sessionAt>14*60000)await refresh();
-  const response=await fetch(path,{method,credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error',headers:method==='GET'?{}:{...(form?{}:{'Content-Type':'application/json'}),'X-CSRF-Token':session.csrfToken},...(form?{body:form}:data!==undefined?{body:JSON.stringify(data)}:{})});
-  const value=await response.json();if(!response.ok)throw Error(value.error||'The request could not be completed.');return value;
+  if(!session||Date.now()-sessionAt>14*60000)await refresh();
+  const approved=()=>{if(session.role==='Visitor'&&method!=='GET')throw Error('Sign in with an approved account to make changes.');};approved();
+  const send=()=>fetch(path,{method,credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error',headers:method==='GET'?{}:{...(form?{}:{'Content-Type':'application/json'}),'X-CSRF-Token':session.csrfToken},...(form?{body:form}:data!==undefined?{body:JSON.stringify(data)}:{})});
+  let response=await send(),value=await response.json();
+  // Authentication and CSRF failures happen before any mutation, so one replay is safe.
+  if(response.status===401||response.status===403&&value.error==='Please refresh your session and try again.'){
+   await refresh();approved();response=await send();value=await response.json();
+  }
+  if(!response.ok)throw Object.assign(Error(value.error||'The request could not be completed.'),{status:response.status});return value;
  }
+ const reconnect=()=>{if(!document.hidden&&Date.now()-sessionAt>60000)refresh().catch(()=>{});};
+ window.addEventListener('focus',reconnect);window.addEventListener('pageshow',reconnect);document.addEventListener('visibilitychange',reconnect);
  window.AuroSecurity={ready,request,get session(){return session;}};
  ready.then(value=>{
   const visitor=value.role==='Visitor';

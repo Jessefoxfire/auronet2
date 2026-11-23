@@ -17,21 +17,33 @@ async function nativeFirebase(env,action,data,refresh=false){
  let result;
  try{result=await (env.FIREBASE_FETCH||fetch)(endpoint+'?key='+encodeURIComponent(env.FIREBASE_API_KEY),{method:'POST',headers:{'content-type':refresh?'application/x-www-form-urlencoded':'application/json'},body:refresh?new URLSearchParams(data).toString():JSON.stringify(data),signal:AbortSignal.timeout(12000)});}catch{throw new HttpError(503,'Account sign-in is temporarily unavailable.');}
  let value;try{value=await result.json();}catch{throw new HttpError(503,'Account sign-in is temporarily unavailable.');}
- if(!result.ok){const code=String(value.error?.message||'').split(' : ')[0];const error=new HttpError(result.status>=500?503:400,'The account request could not be completed.');error.firebaseCode=code;throw error;}
+ if(!result.ok){const code=String(value.error?.message||'').split(' : ')[0];const error=new HttpError(result.status>=500||result.status===429||['TOO_MANY_ATTEMPTS_TRY_LATER','QUOTA_EXCEEDED'].includes(code)?503:400,'The account request could not be completed.');error.firebaseCode=code;throw error;}
  return value;
+}
+function nativeRefreshProjectMatches(env,next,uid){
+ if(next.project_id===env.FIREBASE_PROJECT_ID)return true;
+ // Firebase's refresh API also returns the numeric project identifier. Its
+ // HTTPS response is trusted, then accounts:lookup verifies the issued token.
+ // Bind that token's audience, issuer and subject to this exact account/project.
+ if(typeof next.project_id!=='string'||!/^\d{1,30}$/.test(next.project_id)||typeof next.id_token!=='string'||next.id_token.length>8192)return false;
+ try{const parts=next.id_token.split('.');if(parts.length!==3)return false;const header=JSON.parse(new TextDecoder().decode(unb64(nativeFrom64(parts[0])))),claims=JSON.parse(new TextDecoder().decode(unb64(nativeFrom64(parts[1]))));return header.alg==='RS256'&&claims.aud===env.FIREBASE_PROJECT_ID&&claims.iss==='https://securetoken.google.com/'+env.FIREBASE_PROJECT_ID&&claims.sub===uid&&Number.isFinite(claims.exp)&&claims.exp*1000>Date.now()&&Number.isFinite(claims.iat)&&claims.iat*1000<=Date.now()+60000;}catch{return false;}
 }
 async function nativeReadSession(request,env){
  const cookie=nativeCookie(request,nativeCookieName);if(!cookie||cookie==='signed-out'||!nativeConfigured(env))return null;
- let saved;try{saved=await nativeOpen(env,cookie);}catch{throw new HttpError(401,'Please sign in again.');}
- if(!saved.uid||!saved.email||!Number.isFinite(saved.createdAt)||saved.createdAt>Date.now()||Date.now()-saved.createdAt>nativeSessionMs)throw new HttpError(401,'Please sign in again.');
- let refreshed=false;
+ let saved;try{saved=await nativeOpen(env,cookie);}catch{console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'cookie_invalid'}));throw new HttpError(401,'Please sign in again.');}
+ if(!saved.uid||!saved.email||!Number.isFinite(saved.createdAt)||saved.createdAt>Date.now()||Date.now()-saved.createdAt>nativeSessionMs){console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'session_expired'}));throw new HttpError(401,'Please sign in again.');}
+ let refreshed=false,stage='refresh';
+ const renew=async()=>{const next=await nativeFirebase(env,'',{grant_type:'refresh_token',refresh_token:saved.refreshToken},true);if(next.user_id!==saved.uid||!nativeRefreshProjectMatches(env,next,saved.uid))throw new HttpError(401,'Please sign in again.');if(typeof next.id_token!=='string'||!next.id_token||typeof next.refresh_token!=='string'||!next.refresh_token||!Number.isFinite(Number(next.expires_in))||Number(next.expires_in)<=0)throw new HttpError(503,'Account renewal is temporarily unavailable.');saved.idToken=next.id_token;saved.refreshToken=next.refresh_token;saved.tokenExpiresAt=Date.now()+Math.min(Number(next.expires_in),3600)*1000;refreshed=true;};
  try{
-  if(saved.tokenExpiresAt<=Date.now()+60000){const next=await nativeFirebase(env,'',{grant_type:'refresh_token',refresh_token:saved.refreshToken},true);if(next.user_id!==saved.uid||next.project_id!==env.FIREBASE_PROJECT_ID)throw new HttpError(401,'Please sign in again.');saved.idToken=next.id_token;saved.refreshToken=next.refresh_token;saved.tokenExpiresAt=Date.now()+Math.min(Number(next.expires_in)||0,3600)*1000;refreshed=true;}
-  const result=await nativeFirebase(env,'accounts:lookup',{idToken:saved.idToken});const account=result.users?.[0];
+  if(!Number.isFinite(saved.tokenExpiresAt)||saved.tokenExpiresAt<=Date.now()+60000)await renew();
+  stage='lookup';let result;try{result=await nativeFirebase(env,'accounts:lookup',{idToken:saved.idToken});}catch(error){if(!refreshed&&['TOKEN_EXPIRED','INVALID_ID_TOKEN'].includes(error.firebaseCode)){await renew();result=await nativeFirebase(env,'accounts:lookup',{idToken:saved.idToken});}else throw error;}
+  stage='account';const account=result.users?.[0];
   if(!account||account.disabled||account.localId!==saved.uid||account.email?.toLowerCase()!==saved.email||Number(account.validSince||0)*1000>saved.createdAt)throw new HttpError(401,'Please sign in again.');
-  return {saved,account,cookie:refreshed?nativeSetCookie(nativeCookieName,await nativeSeal(env,saved),Math.max(0,Math.floor((saved.createdAt+nativeSessionMs-Date.now())/1000))):null};
- }catch(error){if(error.status===503)throw error;throw new HttpError(401,'Please sign in again.');}
+  let cookie=null;if(refreshed){const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account renewal is temporarily unavailable.');cookie=nativeSetCookie(nativeCookieName,value,Math.max(0,Math.floor((saved.createdAt+nativeSessionMs-Date.now())/1000)));}
+  return {saved,account,cookie};
+ }catch(error){if(error.status===503)throw error;console.warn(JSON.stringify({event:'auronet.auth.rejected',stage,reason:/^[A-Z0-9_]{1,60}$/.test(error.firebaseCode||'')?error.firebaseCode:'validation',ageSeconds:Math.max(0,Math.floor((Date.now()-saved.createdAt)/1000))}));throw new HttpError(401,'Please sign in again.');}
 }
+
 async function nativeMember(env,account){
  const email=account.email.toLowerCase(),uid=account.localId,now=Date.now(),isOwner=email===env.OWNER_EMAIL.trim().toLowerCase();
  let member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=?').bind(email).first();
