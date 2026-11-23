@@ -12,7 +12,7 @@ test('Public review serves pages, client assets and read-only events without ide
  const h=harness();try{
   for(const path of ['/','/app.js','/events/','/events/AEV00497/'])assert.equal((await h.request(path)).status,200,path);
   const session=await (await h.request('/api/session')).json();assert.equal(session.role,'Visitor');assert.equal(session.authenticated,false);assert.equal(session.csrfToken,undefined);assert.equal(session.isOwner,false);
-  assert.equal((await (await h.request('/api/events')).json()).events.length,49);
+  assert.equal((await (await h.request('/api/events')).json()).events.length,privateData.eventsSeed.events.length);
   assert.ok((await h.request('/')).headers.get('content-security-policy').includes("object-src 'none'"));
  }finally{h.close();}
 });

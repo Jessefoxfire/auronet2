@@ -157,7 +157,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   try{
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
-   else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png'].includes(url.pathname))){
+   else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));}

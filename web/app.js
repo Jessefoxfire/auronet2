@@ -55,7 +55,7 @@ function render() {
  $('.clear-search').hidden=!state.query;
  $('#type-filter').value=state.filter;
  $('#feed-eyebrow').textContent=state.scope==='private'?'YOUR GROUPS, YOUR COMMUNITY':'THE COMMUNITY BOARD';
- document.title=(state.scope==='private'?'Home — Private':state.tab==='hot'?'Hot Topics':state.tab==='comments'?'Latest Comments':'Home')+' | Auronet';
+ document.title=(state.scope==='private'?'Home — Private':state.tab==='hot'?'Hot Topics':state.tab==='comments'?'Latest Comments':'Home')+' | Auronet2';
  if(state.tab==='hot'){
   panel.innerHTML=`<div class="topic-sorts" role="group" aria-label="Topic ranking"><button data-sort="commented" class="${state.sort==='commented'?'selected':''}" aria-pressed="${state.sort==='commented'}">Most commented</button><button data-sort="viewed" class="${state.sort==='viewed'?'selected':''}" aria-pressed="${state.sort==='viewed'}">Most viewed</button></div>${empty('No hot topics this month','There are no '+(state.sort==='viewed'?'most-viewed':'most-commented')+' topics to show for the last month.','chat')}`;
  } else if(state.tab==='comments'){
