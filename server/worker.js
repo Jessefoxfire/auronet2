@@ -1,3 +1,4 @@
+import {createNotifications} from './notifications.js';
 import {createNewsletterSearch} from './newsletter-search.js';
 import {createProfile} from './profile.js';
 import {createNativeAuth} from './native-auth.js';
@@ -152,11 +153,12 @@ async function listBackups(env,user) {
  const response=await env.BUCKET.list({prefix:`backups/${user.actor}/`,limit:366});
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
-const {nativeAuthorize,nativeAuthApi}=createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const notificationService=createNotifications({encrypt,decrypt});
+const {nativeAuthorize,nativeAuthApi}=createNativeAuth({notifications:notificationService,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsSyncMcp=createNewsSync({newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
-const moderationService=createModeration({HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
+const moderationService=createModeration({notifications:notificationService,HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
@@ -179,7 +181,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   try{
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
-   else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
+   else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx);
    else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
@@ -207,7 +209,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/my-posts'&&request.method==='GET'){
      const posts=(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published').map(publicPost),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }
-    else if(path.startsWith('/api/moderation/'))response=await moderationService.api(request,env,user,path,requestId);
+    else if(path.startsWith('/api/moderation/'))response=await moderationService.api(request,env,user,path,requestId,ctx);
     else if(path==='/api/admin/event-image'&&request.method==='POST'){requireAdmin(user);response=await carouselService.eventUpload(request,env,user,requestId);}
     else if(path==='/api/event-image'&&request.method==='POST')response=await carouselService.eventUpload(request,env,user,requestId);
     else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
@@ -421,7 +423,8 @@ async function managementApi(request,env,user,privateData,path,requestId){
   catch(error){if(String(error.message).includes('UNIQUE constraint'))throw new HttpError(409,'A member with that email already exists.');throw error;}
   if(!result.meta.changes)throw new HttpError(409,'The member changed elsewhere or the account limit was reached.');
   await audit(env,user,method==='POST'?'member.create':'member.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
-  return json({member:publicMember(await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first()),backupSaved},method==='POST'?201:200);
+  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=old?.status==='Pending'&&member.status==='Approved'?await notificationService.notify(env,'approved',member):null;
+  return json({member:publicMember(member),backupSaved,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
  }
  if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});
  if(path==='/api/admin/content'&&method==='GET')return json({posts:await records(env,'content')});

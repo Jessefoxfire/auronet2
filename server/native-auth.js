@@ -1,4 +1,4 @@
-export function createNativeAuth({HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder}) {
+export function createNativeAuth({notifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder}) {
 // Firebase owns password storage and email actions. Only encrypted provider
 // tokens enter an HttpOnly cookie; passwords and provider tokens never enter D1.
 const nativeCookieName='__Host-auronet-account';
@@ -78,7 +78,7 @@ async function nativeStartSession(env,credentials){
  const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account sign-in is temporarily unavailable.');
  return {account,cookie:nativeSetCookie(nativeCookieName,value,nativeSessionMs/1000)};
 }
-async function nativeAuthApi(request,env,path){
+async function nativeAuthApi(request,env,path,ctx){
  if(!env.DB||!env.BUCKET||!env.OWNER_EMAIL)throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
  const rateUser={id:'auth-ip:'+await digest(env,(request.headers.get('cf-connecting-ip')||'unattributed').slice(0,64))};
  await rateLimit(env,rateUser,'auth-api',60);
@@ -98,7 +98,7 @@ async function nativeAuthApi(request,env,path){
   catch(error){if(error.status===503)throw error;throw new HttpError(creating?400:401,creating?'This account could not be created. Try signing in or resetting your password.':'Email or password is incorrect.');}
   if(creating)await nativeFirebase(env,'accounts:update',{idToken:credentials.idToken,displayName:name});
   const started=await nativeStartSession(env,credentials),member=await nativeMember(env,started.account);
-  if(creating)await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();
+  if(creating){await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();if(member.status==='Pending')await notifications.notify(env,'received',{...member,community:application.community,country:application.country,community_status:application.communityStatus},ctx);}
   return json({ok:true,applicationSubmitted:creating},200,{'set-cookie':started.cookie});
  }
  if(path==='/api/auth/reset-password'){

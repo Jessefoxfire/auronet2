@@ -18,7 +18,7 @@
   if(name==='account'){
    const status=root.querySelector('#account-state'),s=await window.AuroSecurity.ready;if(!root.isConnected)return;
    if(!s.authenticated)status.innerHTML='<p>You’re browsing as a visitor.</p><a class="local-action" href="/sign-in/">Sign in</a>';
-   else if(s.mode==='pending')status.innerHTML='<h2>You’re on the list.</h2><p>Your application has been submitted and is awaiting committee review. We’ll get back to you within 48 hours to let you know whether you’ve been approved. Community pages open after approval.</p>';
+   else if(s.mode==='pending')status.innerHTML='<h2>You’re on the list.</h2><p>Thanks for registering an account on Auronet2! You&#39;ll be notified as soon as your registration has been approved. Shouldn&#39;t be long!</p>';
    else if(s.mode==='suspended')status.innerHTML='<h2>Account access is paused.</h2><p>Your request was not approved or your account access has been paused. Please contact the review committee for more information.</p>';
    else if(['Admin','Moderator','User'].includes(s.role)){location.replace('/');return;}
    else status.innerHTML='<p>Your account requires review before community access is available.</p>';
