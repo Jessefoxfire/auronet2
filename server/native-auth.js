@@ -3,7 +3,7 @@ export function createNativeAuth({notifications,HttpError,encrypt,decrypt,b64,un
 // tokens enter an HttpOnly cookie; passwords and provider tokens never enter D1.
 const nativeCookieName='__Host-auronet-account';
 const nativeCsrfName='__Host-auronet-auth-csrf';
-const nativeSessionMs=8*60*60*1000;
+const nativeCookieMs=8*60*60*1000,nativeIdleMs=60*60*1000;
 function nativeConfigured(env){return typeof env.FIREBASE_API_KEY==='string'&&env.FIREBASE_API_KEY.length>20&&/^[a-z][a-z0-9-]{4,62}$/.test(env.FIREBASE_PROJECT_ID||'');}
 function nativeCookie(request,name){return (request.headers.get('cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='))?.slice(name.length+1)||'';}
 function nativeSetCookie(name,value,maxAge){return `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;}
@@ -28,10 +28,16 @@ function nativeRefreshProjectMatches(env,next,uid){
  if(typeof next.project_id!=='string'||!/^\d{1,30}$/.test(next.project_id)||typeof next.id_token!=='string'||next.id_token.length>8192)return false;
  try{const parts=next.id_token.split('.');if(parts.length!==3)return false;const header=JSON.parse(new TextDecoder().decode(unb64(nativeFrom64(parts[0])))),claims=JSON.parse(new TextDecoder().decode(unb64(nativeFrom64(parts[1]))));return header.alg==='RS256'&&claims.aud===env.FIREBASE_PROJECT_ID&&claims.iss==='https://securetoken.google.com/'+env.FIREBASE_PROJECT_ID&&claims.sub===uid&&Number.isFinite(claims.exp)&&claims.exp*1000>Date.now()&&Number.isFinite(claims.iat)&&claims.iat*1000<=Date.now()+60000;}catch{return false;}
 }
+function nativeIdleError(){const error=new HttpError(401,'For your security, you were signed out after 1 hour of inactivity.');error.code='SESSION_IDLE_TIMEOUT';return error;}
+async function nativeCreateIdle(env,saved){saved.idleSid=crypto.randomUUID();const state={actor:await digest(env,'idle:'+saved.uid),lastActiveAt:Date.now()};await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?)').bind('idle-session:'+saved.idleSid,JSON.stringify(state)).run();return state;}
+async function nativeIdle(env,saved){if(!/^[a-f0-9-]{36}$/.test(saved.idleSid||''))throw nativeIdleError();const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('idle-session:'+saved.idleSid).first();if(!row)throw nativeIdleError();const state=JSON.parse(row.value);if(state.actor!==await digest(env,'idle:'+saved.uid)||!Number.isFinite(state.lastActiveAt)||state.lastActiveAt>Date.now()||Date.now()-state.lastActiveAt>=nativeIdleMs)throw nativeIdleError();return state;}
+async function nativeIdleInfo(env,saved,state){return {serverNow:Date.now(),idleTimeoutMs:nativeIdleMs,idleExpiresAt:state.lastActiveAt+nativeIdleMs,idleScope:await digest(env,'idle-scope:'+saved.idleSid)};}
+async function nativeRevoke(request,env){try{const cookie=nativeCookie(request,nativeCookieName);if(!cookie||cookie==='signed-out')return;const saved=await nativeOpen(env,cookie);if(saved.idleSid)await env.DB.prepare("DELETE FROM auronet_settings WHERE key=? AND json_extract(value,'$.actor')=?").bind('idle-session:'+saved.idleSid,await digest(env,'idle:'+saved.uid)).run();}catch{}}
 async function nativeReadSession(request,env){
  const cookie=nativeCookie(request,nativeCookieName);if(!cookie||cookie==='signed-out'||!nativeConfigured(env))return null;
  let saved;try{saved=await nativeOpen(env,cookie);}catch{console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'cookie_invalid'}));throw new HttpError(401,'Please sign in again.');}
- if(!saved.uid||!saved.email||!Number.isFinite(saved.createdAt)||saved.createdAt>Date.now()||Date.now()-saved.createdAt>nativeSessionMs){console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'session_expired'}));throw new HttpError(401,'Please sign in again.');}
+ if(!saved.uid||!saved.email||!Number.isFinite(saved.createdAt)||saved.createdAt>Date.now()||!saved.idleSid&&Date.now()-saved.createdAt>nativeCookieMs){console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'session_expired'}));throw new HttpError(401,'Please sign in again.');}
+ let idleState=saved.idleSid?await nativeIdle(env,saved):null;
  let refreshed=false,stage='refresh';
  const renew=async()=>{const next=await nativeFirebase(env,'',{grant_type:'refresh_token',refresh_token:saved.refreshToken},true);if(next.user_id!==saved.uid||!nativeRefreshProjectMatches(env,next,saved.uid))throw new HttpError(401,'Please sign in again.');if(typeof next.id_token!=='string'||!next.id_token||typeof next.refresh_token!=='string'||!next.refresh_token||!Number.isFinite(Number(next.expires_in))||Number(next.expires_in)<=0)throw new HttpError(503,'Account renewal is temporarily unavailable.');saved.idToken=next.id_token;saved.refreshToken=next.refresh_token;saved.tokenExpiresAt=Date.now()+Math.min(Number(next.expires_in),3600)*1000;refreshed=true;};
  try{
@@ -39,8 +45,9 @@ async function nativeReadSession(request,env){
   stage='lookup';let result;try{result=await nativeFirebase(env,'accounts:lookup',{idToken:saved.idToken});}catch(error){if(!refreshed&&['TOKEN_EXPIRED','INVALID_ID_TOKEN'].includes(error.firebaseCode)){await renew();result=await nativeFirebase(env,'accounts:lookup',{idToken:saved.idToken});}else throw error;}
   stage='account';const account=result.users?.[0];
   if(!account||account.disabled||account.localId!==saved.uid||account.email?.toLowerCase()!==saved.email||Number(account.validSince||0)*1000>saved.createdAt)throw new HttpError(401,'Please sign in again.');
-  let cookie=null;if(refreshed){const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account renewal is temporarily unavailable.');cookie=nativeSetCookie(nativeCookieName,value,Math.max(0,Math.floor((saved.createdAt+nativeSessionMs-Date.now())/1000)));}
-  return {saved,account,cookie};
+  const migrated=!idleState;if(migrated)idleState=await nativeCreateIdle(env,saved);
+  let cookie=null;if(refreshed||migrated){const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account renewal is temporarily unavailable.');cookie=nativeSetCookie(nativeCookieName,value,nativeCookieMs/1000);}
+  return {saved,account,cookie,...await nativeIdleInfo(env,saved,idleState)};
  }catch(error){if(error.status===503)throw error;console.warn(JSON.stringify({event:'auronet.auth.rejected',stage,reason:/^[A-Z0-9_]{1,60}$/.test(error.firebaseCode||'')?error.firebaseCode:'validation',ageSeconds:Math.max(0,Math.floor((Date.now()-saved.createdAt)/1000))}));throw new HttpError(401,'Please sign in again.');}
 }
 
@@ -67,10 +74,10 @@ async function nativeMember(env,account){
 async function nativeAuthorize(request,env){
  if(nativeCookie(request,nativeCookieName)==='signed-out')return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
  const native=await nativeReadSession(request,env);if(!native)return null;
- const {account}=native;
+ const {account}=native,idle={idleTimeoutMs:native.idleTimeoutMs,idleExpiresAt:native.idleExpiresAt,idleScope:native.idleScope};
  const member=await nativeMember(env,account);
- if(member.status!=='Approved'||!member.isOwner&&env.RESIDENT_ACCESS!=='enabled')return {name:member.name,role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:member.status==='Suspended'?'suspended':'pending',groupIds:[],nativeCookie:native.cookie};
- return {id:member.provider_user_id,memberId:member.id,actor:await digest(env,member.provider_user_id),name:member.name,role:member.isOwner?'Admin':member.is_moderator?'Moderator':member.role,isOwner:member.isOwner,groupIds:JSON.parse(member.groups_json),nativeCookie:native.cookie,authProvider:'firebase'};
+ if(member.status!=='Approved'||!member.isOwner&&env.RESIDENT_ACCESS!=='enabled')return {name:member.name,role:'Visitor',isOwner:false,isPublic:true,authenticated:true,mode:member.status==='Suspended'?'suspended':'pending',groupIds:[],nativeCookie:native.cookie,authProvider:'firebase',...idle};
+ return {id:member.provider_user_id,memberId:member.id,actor:await digest(env,member.provider_user_id),name:member.name,role:member.isOwner?'Admin':member.is_moderator?'Moderator':member.role,isOwner:member.isOwner,groupIds:JSON.parse(member.groups_json),nativeCookie:native.cookie,authProvider:'firebase',...idle};
 }
 async function nativeCsrf(env){const expires=Date.now()+20*60000,nonce=nativeUrl64(b64(crypto.getRandomValues(new Uint8Array(24))));return `${expires}.${nonce}.${nativeUrl64(await sign(env,`native-auth:${expires}:${nonce}`))}`;}
 async function nativeVerifyCsrf(request,env){
@@ -95,8 +102,9 @@ async function nativeStartSession(env,credentials){
  const result=await nativeFirebase(env,'accounts:lookup',{idToken:credentials.idToken}),account=result.users?.[0];
  if(!account||account.disabled||account.localId!==credentials.localId)throw new HttpError(401,'Email or password is incorrect.');
  const saved={uid:account.localId,email:account.email.toLowerCase(),idToken:credentials.idToken,refreshToken:credentials.refreshToken,tokenExpiresAt:Date.now()+Math.min(Number(credentials.expiresIn)||0,3600)*1000,createdAt:Date.now()};
+ await nativeCreateIdle(env,saved);
  const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account sign-in is temporarily unavailable.');
- return {account,cookie:nativeSetCookie(nativeCookieName,value,nativeSessionMs/1000)};
+ return {account,cookie:nativeSetCookie(nativeCookieName,value,nativeCookieMs/1000)};
 }
 async function nativeAuthApi(request,env,path,ctx){
  if(!env.DB||!env.BUCKET||!env.OWNER_EMAIL)throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
@@ -105,9 +113,18 @@ async function nativeAuthApi(request,env,path,ctx){
  if(path==='/api/auth/config'&&request.method==='GET'){const token=await nativeCsrf(env);return json({configured:nativeConfigured(env),csrfToken:token,minimumPasswordLength:6},200,{'set-cookie':nativeSetCookie(nativeCsrfName,token,1200)});}
  if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
  await nativeVerifyCsrf(request,env);
- if(path==='/api/auth/logout')return json({ok:true},200,{'set-cookie':nativeSetCookie(nativeCookieName,'signed-out',nativeSessionMs/1000)});
+ if(path==='/api/auth/logout'){await nativeRevoke(request,env);return json({ok:true},200,{'set-cookie':nativeSetCookie(nativeCookieName,'signed-out',nativeCookieMs/1000)});}
  if(!nativeConfigured(env))throw new HttpError(503,'Account sign-in is temporarily unavailable.');
  const input=await readBody(request,8192);
+ if(path==='/api/auth/activity'){
+  exactFields(input,['active']);if(input.active!==true)throw new HttpError(400,'Activity confirmation is required.');
+  const began=Date.now(),native=await nativeReadSession(request,env);if(!native)throw new HttpError(401,'Please sign in again.');
+  await nativeMember(env,native.account);await rateLimit(env,{id:'idle:'+native.saved.uid},'activity',12,60);
+  const now=Date.now(),updated=await env.DB.prepare("UPDATE auronet_settings SET value=json_set(value,'$.lastActiveAt',max(?,json_extract(value,'$.lastActiveAt'))) WHERE key=? AND json_extract(value,'$.actor')=? AND json_extract(value,'$.lastActiveAt')>? RETURNING value").bind(began,'idle-session:'+native.saved.idleSid,await digest(env,'idle:'+native.saved.uid),began-nativeIdleMs).first();
+  if(!updated)throw nativeIdleError();const value=await nativeSeal(env,native.saved);if(value.length>3800)throw new HttpError(503,'Account renewal is temporarily unavailable.');
+  return json({ok:true,...await nativeIdleInfo(env,native.saved,JSON.parse(updated.value))},200,{'set-cookie':nativeSetCookie(nativeCookieName,value,nativeCookieMs/1000)});
+ }
+
  if(path==='/api/auth/sign-up'||path==='/api/auth/sign-in'){
   exactFields(input,path.endsWith('sign-up')?['name','email','password','community','country','communityStatus']:['email','password']);
   const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up');

@@ -187,7 +187,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx);
-   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
+   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));}
@@ -197,7 +197,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    try{user=await authorize(request,env);}catch(error){
     if(![401,403].includes(error.status))throw error;
     if((!publicAccess&&error.status!==401)||(url.pathname!=='/api/session'&&(!publicAccess||!publicResource(request,assets,routes))))throw error;
-    user={name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
+    user={name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[],idleTimedOut:error.code==='SESSION_IDLE_TIMEOUT'};
    }
    if(user.isPublic&&url.pathname!=='/api/session'&&(!(publicAccess)||!publicResource(request,assets,routes)))throw new HttpError(403,'Approved account access is required.');
    if(request.headers.get('sec-fetch-site')==='cross-site'&&!(request.method==='GET'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'))throw new HttpError(403,'Cross-site resource requests are not allowed.');
@@ -209,7 +209,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     await rateLimit(env,rateUser,'api',120);
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
-    if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
+    if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})});
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/my-posts'&&request.method==='GET'){
@@ -320,8 +320,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    const status=quota?409:error instanceof HttpError?error.status:503;
    if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
-   if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)}});
-   else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId},status,status===429?{'retry-after':'60'}:{});
+   if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)+(error.code==='SESSION_IDLE_TIMEOUT'?'&reason=idle':'')}});
+   else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId,...(error.code==='SESSION_IDLE_TIMEOUT'?{code:error.code}:{})},status,status===429?{'retry-after':'60'}:{});
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
@@ -335,7 +335,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   if(request.method==='GET'&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(notificationService.pump(env).catch(()=>console.error(JSON.stringify({event:'auronet.mail.maintenance.failure',requestId}))));
   if(user&&!user.isPublic&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
-   env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000)
+   env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
+   env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'idle-session:%' AND json_extract(value,'$.lastActiveAt')<?").bind(Date.now()-86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
   return response;
  }};

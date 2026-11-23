@@ -5,7 +5,7 @@
   if(refreshTask)return refreshTask;
   refreshTask=(async()=>{const response=await fetch('/api/session',{credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error'});
    if(!response.ok)throw Object.assign(Error(response.status===401?'Please sign in again.':'Your account could not reconnect. Please try again.'),{status:response.status});
-   session=await response.json();sessionAt=Date.now();return session;
+   session=await response.json();sessionAt=Date.now();if(typeof CustomEvent==='function'&&window.dispatchEvent)window.dispatchEvent(new CustomEvent('auronet:session',{detail:session}));return session;
   })().finally(()=>{refreshTask=null;});return refreshTask;
  }
  const ready=refresh();
@@ -23,7 +23,7 @@
  }
  const reconnect=()=>{if(!document.hidden&&Date.now()-sessionAt>60000)refresh().catch(()=>{});};
  window.addEventListener('focus',reconnect);window.addEventListener('pageshow',reconnect);document.addEventListener('visibilitychange',reconnect);
- window.AuroSecurity={ready,request,get session(){return session;}};
+ window.AuroSecurity={ready,request,refresh,get session(){return session;}};
  ready.then(value=>{
   const visitor=value.role==='Visitor';
   document.querySelectorAll('.account-menu').forEach(el=>{
