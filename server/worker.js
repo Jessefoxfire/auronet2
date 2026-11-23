@@ -192,7 +192,18 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:await eventUpdatedAt(env,privateData),events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
-    else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p))});
+    else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(publicPost)});
+    else if(path==='/api/content'&&request.method==='POST'){
+     await rateLimit(env,user,'publish',10,3600);
+     const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId']);
+     const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(key=>[key,input[key]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
+     let id=crypto.randomUUID();
+     if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
+     const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:'Normal',author:user.name,ownerId:user.id},0);
+     await audit(env,user,'content.publish','success',requestId);
+     try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
+     response=json({post:publicPost(saved)},201);
+    }
     else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
     else if(path==='/api/carousel'&&request.method==='GET')response=json({photos:await carouselService.photos(env)});
     else if(path==='/api/carousel'&&request.method==='POST')response=await carouselService.upload(request,env,user,requestId);
@@ -298,7 +309,8 @@ async function eventUpdatedAt(env,privateData){const row=await env.DB.prepare('S
 function seedEventAddedAt(event,privateData){const seed=privateData.eventsSeed||{},stamp=event.id.startsWith('NN-')?seed.newsNotesIssue?.checkedAt:seed.updatedAt+'T00:00:00Z';return Date.parse(stamp)||0;}
 async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)).map(e=>({...e,addedAt:seedEventAddedAt(e,privateData)})),...saved.map(e=>({...e,addedAt:e.addedAt||e.updatedAt}))];}
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
-function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.groupIds.includes(record.group));}
+function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
+function publicPost(record){const {ownerId,...post}=record;return post;}
 function validateEvent(input){
  exactFields(input,['title','category','startsAt','endsAt','repeated','recurrence','schedule','location','email','phone','description','image','links','sourceUrl','status','version']);
  if(!EVENT_CATEGORIES.includes(input.category)||!['Draft','Published','Archived'].includes(input.status)||typeof input.repeated!=='boolean')throw new HttpError(400,'Check the category and publishing status.');
@@ -364,7 +376,7 @@ async function managementApi(request,env,user,privateData,path,requestId){
  else throw new HttpError(404,'Not found.');
  const version=method==='POST'?0:input.version;
  if(kind==='event'&&version===0&&method==='PUT'){const seed=privateData.eventsSeed?.events.find(e=>e.id===id);if(!seed)throw new HttpError(404,'Event not found.');data.addedAt=seedEventAddedAt(seed,privateData);}
- if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;}
+ if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;if(old?.ownerId)data.ownerId=old.ownerId;}
  const saved=await saveRecord(env,user,kind,id,data,version);
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
  let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}

@@ -64,11 +64,11 @@
  function draftCards(){return drafts().map(d=>`<a class="draft-card" href="/compose/?draft=${encodeURIComponent(d.id)}"><span class="post-badge">${escapeHTML(d.type)}</span><strong>${escapeHTML(d.title)}</strong><small>Private account draft · ${escapeHTML(d.visibility)}</small></a>`).join('');}
  function composer(){
   const params=new URLSearchParams(location.search),draft=drafts().find(d=>d.id===params.get('draft'));
-  if(!draftsReady)return header('Create a post','Your protected account drafts.')+'<p class="loading-state">'+escapeHTML(draftError||'Loading your account…')+'</p>';
+  if(!draftsReady)return header('Create a post','Share with your community.')+'<p class="loading-state">'+escapeHTML(draftError||'Loading your account…')+'</p>';
   if(params.has('draft')&&!draft)return header('Draft unavailable','')+emptyPage('Draft not found','This draft does not exist in your account.');
   const type=draft?.type||params.get('type')||'Article';
   const groups=publishingGroups.map(g=>`<option value="${escapeHTML(g.value)}">${escapeHTML(g.name)}</option>`).join('');
-  return header('Create a post','Make a little space for your thoughts, ideas, and community news.')+`<form id="local-composer" class="local-form" data-draft-id="${escapeHTML(draft?.id||'')}"><div class="draft-notice">Drafts are encrypted in your private account. Saving a draft does not publish or share it.</div><div class="form-row"><label>Post type<select name="type">${['Article','Blog','Good news'].map(t=>`<option ${t.toLowerCase()===type.toLowerCase()?'selected':''}>${t}</option>`).join('')}</select></label><label>Visibility<select name="visibility"><option ${draft?.visibility==='Public'?'selected':''}>Public</option><option ${draft?.visibility==='Private'?'selected':''}>Private</option></select></label></div><label>Group<select name="group"><option value="">As an individual</option>${groups}</select></label><label>Title<input name="title" value="${escapeHTML(draft?.title||'')}" maxlength="180" required></label><label>Your post<textarea name="body" rows="10" maxlength="20000" required>${escapeHTML(draft?.body||'')}</textarea></label><div class="form-actions"><button class="local-action" type="submit">Save draft</button><a href="/drafts/">View my drafts</a><span id="draft-status" role="status"></span></div></form>`;
+  return header('Create a post','Make a little space for your thoughts, ideas, and community news.')+`<form id="local-composer" class="local-form" data-draft-id="${escapeHTML(draft?.id||'')}"><div class="form-row"><label>Post type<select name="type">${['Article','Blog','Good news'].map(t=>`<option ${t.toLowerCase()===type.toLowerCase()?'selected':''}>${t}</option>`).join('')}</select></label><label>Visibility<select name="visibility"><option ${draft?.visibility==='Public'?'selected':''}>Public</option><option ${draft?.visibility==='Private'?'selected':''}>Private</option></select></label></div><label>Group<select name="group"><option value="">As an individual</option>${groups}</select></label><label>Title<input name="title" value="${escapeHTML(draft?.title||'')}" maxlength="180" required></label><label>Your post<textarea name="body" rows="10" maxlength="20000" required>${escapeHTML(draft?.body||'')}</textarea></label><div class="form-actions"><button class="local-action" type="submit">Publish</button><span id="publish-status" role="status"></span></div></form>`;
  }
  function renderSecondary(){
   const {name,slug}=currentRoute();if(name==='home'||name==='front')return;
@@ -115,10 +115,10 @@
   if(name==='compose'&&$('#local-composer')){
    const group=drafts().find(d=>d.id===new URLSearchParams(location.search).get('draft'))?.group||new URLSearchParams(location.search).get('group');if(group&&publishingGroups.some(g=>g.value===group))$('#local-composer [name="group"]').value=group;
    $('#local-composer').addEventListener('submit',async event=>{
-    event.preventDefault();const form=event.currentTarget,fields=new FormData(form),id=form.dataset.draftId,existing=drafts().find(d=>d.id===id),button=$('button[type="submit"]',form),status=$('#draft-status');
-    const payload={title:String(fields.get('title')).trim(),body:String(fields.get('body')).trim(),type:fields.get('type'),visibility:fields.get('visibility'),group:fields.get('group')};
-    if(existing)payload.version=existing.version;button.disabled=true;status.textContent='Saving securely…';
-    try{const result=await window.AuroSecurity.request('/api/drafts'+(id?'/'+encodeURIComponent(id):''),{method:id?'PUT':'POST',data:payload});accountDrafts=[result.draft,...accountDrafts.filter(d=>d.id!==result.draft.id)];form.dataset.draftId=result.draft.id;status.textContent=result.backupSaved?'Draft saved securely. Backup saved.':'Draft saved securely. Backup needs attention; retry from Security & backups.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+    event.preventDefault();const form=event.currentTarget,button=$('button[type="submit"]',form),status=$('#publish-status');if(button.disabled)return;const fields=new FormData(form);
+    const payload={title:String(fields.get('title')).trim(),body:String(fields.get('body')).trim(),type:fields.get('type'),visibility:fields.get('visibility'),group:fields.get('group'),...(form.dataset.draftId?{draftId:form.dataset.draftId}:{})};
+    button.disabled=true;button.textContent='Publishing…';status.textContent='';
+    try{await window.AuroSecurity.request('/api/content',{method:'POST',data:payload});go('/');window.refreshManagedContent?.().catch(()=>{});}catch(error){status.textContent=error.message;button.disabled=false;button.textContent='Publish';}
    });
   }
  }
