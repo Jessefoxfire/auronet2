@@ -132,7 +132,7 @@ function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?1:matchMedia('(max-width:1100px)').matches?2:3;
  radioStart=Math.min(radioStart,Math.max(0,episodes.length-count));
  const shown=episodes.slice(radioStart,radioStart+count);
- $('#radio-episodes').innerHTML=shown.map(episode=>`<a class="radio-card" href="${escapeHTML(episode.url)}" ${external}><img src="${escapeHTML(episode.image)}" alt="" loading="lazy"><div><span class="eyebrow">AUROVILLE RADIO TV</span><h3>${escapeHTML(episode.title)}</h3><span class="radio-listen">Listen to episode</span></div></a>`).join('');
+ $('#radio-episodes').innerHTML=shown.map(episode=>`<a class="radio-card" href="${escapeHTML(episode.url)}" ${external}><img src="${escapeHTML(episode.image)}" alt="" loading="lazy"><div><div class="radio-meta"><span class="eyebrow">AUROVILLE RADIO TV</span>${episode.publishedDate?`<time class="radio-date" datetime="${escapeHTML(episode.publishedDate)}">${escapeHTML(new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(episode.publishedDate+'T00:00:00Z')))}</time>`:''}</div><h3>${escapeHTML(episode.title)}</h3><span class="radio-listen">Listen to episode</span></div></a>`).join('');
  $('#radio-position').textContent=episodes.length?`${radioStart+1}–${Math.min(radioStart+count,episodes.length)} of ${episodes.length} episodes`:'';
  $('#radio-previous').disabled=radioStart===0;
  $('#radio-next').disabled=radioStart+count>=episodes.length;
