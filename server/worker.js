@@ -176,7 +176,7 @@ function publicResource(request,assets,routes){
  if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
- const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
+ const target=routes[path]||(/^\/(events|posts|groups)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
  return !!assets[target];
 }
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
@@ -233,7 +233,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      await rateLimit(env,user,'publish',10,3600);
      const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important','image','video','link']);
      if(input.important!==undefined&&typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important){requireAdmin(user);if(input.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');}
-     const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group','image','video','link'].map(key=>[key,input[key]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
+     const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group','image','video','link'].map(key=>[key,input[key]])),(await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
      let id=crypto.randomUUID();
      if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
      const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0);
@@ -246,11 +246,12 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/carousel'&&request.method==='POST')response=await carouselService.upload(request,env,user,requestId);
     else if(path==='/api/carousel/mine'&&request.method==='GET')response=json({photos:await carouselService.mine(env,user)});
     else if(/^\/api\/carousel\/[a-f0-9-]{36}\/remove$/.test(path)&&request.method==='POST')response=await carouselService.remove(env,user,path.split('/')[3],requestId);
-    else if(path==='/api/groups'&&request.method==='GET')response=json(privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
+    else if(path==='/api/community-groups'||path.startsWith('/api/community-groups/'))response=await communityGroupsApi(request,env,user,path,requestId);
+    else if(path==='/api/groups'&&request.method==='GET')response=json((await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
     else if(path==='/api/private-feed'&&request.method==='GET')response=json(user.isOwner?{posts:privateData.groupPosts,issues:privateData.issues}:{posts:[],issues:[]});
     else if(path==='/api/drafts'&&request.method==='GET')response=json({drafts:await listDrafts(env,user)});
     else if(path==='/api/drafts'&&request.method==='POST'){
-     const data=validateDraft(await readBody(request),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value))),id=crypto.randomUUID(),now=Date.now();
+     const data=validateDraft(await readBody(request),(await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value))),id=crypto.randomUUID(),now=Date.now();
      const encrypted=await encrypt(env,data,`draft:${user.id}:${id}`);
      const result=await env.DB.prepare('INSERT INTO auronet_drafts (id,owner_id,ciphertext,version,created_at,updated_at) SELECT ?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_drafts WHERE owner_id=?)<100')
       .bind(id,user.id,encrypted,now,now,user.id).run();
@@ -260,7 +261,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      response=json({draft:{...data,id,version:1,createdAt:now,updatedAt:now},backupSaved},201);
     }else if(/^\/api\/drafts\/[^/]+$/.test(path)&&request.method==='PUT'){
      const id=path.split('/').pop();if(!idPattern.test(id))throw new HttpError(404,'Draft not found.');
-     const input=await readBody(request),data=validateDraft(input,privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
+     const input=await readBody(request),data=validateDraft(input,(await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
      if(!Number.isSafeInteger(input.version))throw new HttpError(400,'The draft version is required.');
      const old=await env.DB.prepare('SELECT ciphertext,version,created_at FROM auronet_drafts WHERE id=? AND owner_id=?').bind(id,user.id).first();
      if(!old)throw new HttpError(404,'Draft not found.');
@@ -290,7 +291,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      if(saved.format!=='auronet2-backup-v1'||!Array.isArray(saved.drafts)||saved.drafts.length>100)throw new HttpError(400,'Invalid backup.');
      const current=await listDrafts(env,user);if(current.length+saved.drafts.length>100)throw new HttpError(409,'Restoring would exceed the account draft limit.');
      const operations=[];const now=Date.now();
-     for(const old of saved.drafts){const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(k=>[k,old[k]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value))),id=crypto.randomUUID();
+     for(const old of saved.drafts){const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(k=>[k,old[k]])),(await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value))),id=crypto.randomUUID();
       operations.push(env.DB.prepare('INSERT INTO auronet_drafts (id,owner_id,ciphertext,version,created_at,updated_at) VALUES (?,?,?,1,?,?)').bind(id,user.id,await encrypt(env,data,`draft:${user.id}:${id}`),now,now));}
      if(operations.length)await env.DB.batch(operations);
      await audit(env,user,'backup.restore','success',requestId);response=json({restored:operations.length});
@@ -305,7 +306,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path.startsWith('/post-media/'))response=await postPhotoMedia(env,user,path);
     else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path);
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
-    else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
+    else{const target=routes[path]||(/^\/(events|posts|groups)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
@@ -355,6 +356,26 @@ async function ownedRecords(env,user,kind){
  const {results}=await env.DB.prepare('SELECT id,payload,version,updated_at,updated_by FROM auronet_records WHERE kind=? ORDER BY updated_at DESC LIMIT 1000').bind(kind).all();
  const decoded=await Promise.all(results.map(async r=>({...await decrypt(env,r.payload,`record:${kind}:${r.id}`),id:r.id,version:r.version,updatedAt:r.updated_at,initialAuthor:r.version===1&&r.updated_by===user.id})));
  return decoded.filter(r=>r.ownerId===user.id||kind==='content'&&!r.ownerId&&r.initialAuthor).map(({initialAuthor,...record})=>record);
+}
+async function groupRecords(env){const {results}=await env.DB.prepare('SELECT * FROM auronet_groups ORDER BY created_at DESC LIMIT 100').all();return Promise.all(results.map(async row=>({...row,...await decrypt(env,row.payload,'group:'+row.id)})));}
+async function availableGroups(env,privateData){return [...(privateData.groups||[]),...(await groupRecords(env)).map(g=>({value:g.id,name:g.name,links:[{label:'Article',url:'/compose/?type=Article&group='+g.id+'&visibility=Private'},{label:'Blog',url:'/compose/?type=Blog&group='+g.id+'&visibility=Private'}]}))];}
+function publicGroup(group,user){return {id:group.id,name:group.name,description:group.description,author:group.author,version:group.version,createdAt:group.created_at,canManage:user.role==='Admin'||group.owner_actor===user.actor,joined:user.groupIds.includes(group.id)};}
+async function communityGroupsApi(request,env,user,path,requestId){
+ if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+ if(path==='/api/community-groups'&&request.method==='GET')return json({groups:(await groupRecords(env)).map(g=>publicGroup(g,user))});
+ const creating=path==='/api/community-groups'&&request.method==='POST',match=path.match(/^\/api\/community-groups\/([a-f0-9-]{36})$/);
+ if(!creating&&(!match||request.method!=='PUT'))throw new HttpError(404,'Group action not found.');
+ const id=creating?crypto.randomUUID():recordId(match[1]),old=creating?null:await env.DB.prepare('SELECT * FROM auronet_groups WHERE id=?').bind(id).first();
+ if(!creating&&(!old||old.owner_actor!==user.actor&&user.role!=='Admin'))throw new HttpError(404,'Group not found.');
+ const input=await readBody(request,8000);exactFields(input,['name','description','version']);const name=textField(input.name,100,true),description=textField(input.description||'',3000),now=Date.now();
+ if(!creating&&(!Number.isSafeInteger(input.version)||input.version!==old.version))throw new HttpError(409,'This group changed. Reload before saving.');
+ const data={name,description,author:creating?user.name:(await decrypt(env,old.payload,'group:'+id)).author},nameKey=await digest(env,'group-name:'+name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')),payload=await encrypt(env,data,'group:'+id);let result;
+ try{if(creating){await rateLimit(env,user,'group-create-day',5,86400);result=await env.DB.prepare('INSERT INTO auronet_groups (id,owner_member_id,owner_actor,name_key,payload,version,created_at,updated_at) SELECT ?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_groups)<100').bind(id,user.memberId,user.actor,nameKey,payload,now,now).run();}
+ else result=await env.DB.prepare('UPDATE auronet_groups SET name_key=?,payload=?,version=version+1,updated_at=? WHERE id=? AND version=?').bind(nameKey,payload,now,id,input.version).run();}
+ catch(error){if(String(error.message).includes('UNIQUE constraint'))throw new HttpError(409,'A group with this name already exists.');if(String(error.message).includes('group_membership_limit'))throw new HttpError(409,'Your account has reached its group limit. Ask an admin to review your groups.');throw error;}
+ if(!result.meta.changes)throw new HttpError(409,'This group changed or the group limit was reached.');if(creating)user.groupIds.push(id);
+ await audit(env,user,creating?'group.create':'group.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;}
+ const row=await env.DB.prepare('SELECT * FROM auronet_groups WHERE id=?').bind(id).first();return json({group:publicGroup({...row,...data},user),backupSaved},creating?201:200);
 }
 async function eventUpdatedAt(env,privateData){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('news-notes-sync').first();const checked=row?JSON.parse(row.value).checkedAt:privateData.eventsSeed?.newsNotesIssue?.checkedAt;if(checked&&Number.isFinite(Date.parse(checked)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(checked));return privateData.eventsSeed?.updatedAt||new Date().toISOString().slice(0,10);}
 function seedEventAddedAt(event,privateData){const seed=privateData.eventsSeed||{},stamp=event.id.startsWith('NN-')?seed.newsNotesIssue?.checkedAt:seed.updatedAt+'T00:00:00Z';return Date.parse(stamp)||0;}
@@ -465,12 +486,13 @@ async function saveRecord(env,user,kind,id,data,version){
 async function managementBackup(env,user){
  const members=await allMembers(env),{results:records}=await env.DB.prepare('SELECT * FROM auronet_records ORDER BY id').all();
  const {results:carousel}=await env.DB.prepare('SELECT * FROM auronet_carousel_photos ORDER BY seq DESC LIMIT 1000').all(),{results:reviews}=await env.DB.prepare('SELECT * FROM auronet_join_reviews').all();
+ const {results:groups}=await env.DB.prepare('SELECT * FROM auronet_groups ORDER BY created_at LIMIT 100').all();
  const date=new Date().toISOString().slice(0,10),context=`management:${user.id}:${date}`;
- const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,reviews},context)});
+ const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,reviews,groups},context)});
  await env.BUCKET.put(`management-backups/${user.actor}/${date}.json.enc`,body,{httpMetadata:{contentType:'application/octet-stream'}});const previous=await env.BUCKET.list({prefix:`management-backups/${user.actor}/`,limit:1000}),cutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);for(const entry of previous.objects)if(entry.key.split('/').pop().slice(0,10)<cutoff)await env.BUCKET.delete(entry.key);return body;
 }
 async function managementApi(request,env,user,privateData,path,requestId){
- requireAdmin(user);const method=request.method,groups=privateData.groups;
+ requireAdmin(user);const method=request.method,groups=await availableGroups(env,privateData);
  if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
  if((path==='/api/admin/users'&&method==='POST')||(/^\/api\/admin\/users\/[^/]+$/.test(path)&&method==='PUT')){
   const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin','password','sendWelcome']);
