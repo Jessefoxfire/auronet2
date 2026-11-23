@@ -30,3 +30,19 @@
 @media(prefers-reduced-motion:reduce){.quote-smoke{display:none}.quote-leaving blockquote{animation:none!important;filter:none!important;transform:none!important}}
 @media(min-width:971px){.banner-inner>.community-photo-slot{grid-column:3}}
 .banner-inner .quote-replay::before{content:"";position:absolute;inset:-8px 0}
+.community-visual-stage{display:contents}
+@media(max-width:760px){
+ .banner-inner>.banner-intro,.banner-inner>.community-photo-slot{grid-column:1/-1}
+ .banner-inner>.community-photo-slot{width:100%;max-width:360px;justify-self:center}
+ .community-visual-stage{display:grid;grid-template-areas:"visual";align-items:center;position:relative;min-height:236px}
+ .banner-inner .community-visual-stage .banner-quote{position:relative;grid-area:visual;left:auto;top:auto;width:100%;max-width:none;transform:scale(.7);align-self:center;justify-self:center}
+ .community-visual-stage .hero-photo.community-carousel{grid-area:visual;width:100%;max-width:none;justify-self:stretch;margin:0;height:236px;transform:none;transition:opacity .6s ease}
+ .community-visual-stage[data-view="quote"] .community-carousel{opacity:0;visibility:hidden;pointer-events:none}
+ .community-visual-stage[data-view="photo-leaving"] .community-carousel{opacity:0;pointer-events:none}
+ .community-visual-stage[data-view="photo"] .community-carousel{opacity:1;visibility:visible}
+ .community-photo-slot:has(.community-visual-stage:not([data-view="photo"]))>.community-photo-submit{opacity:0;visibility:hidden;pointer-events:none}
+ .community-visual-stage .quote-leaving blockquote{animation:quote-mobile-fade .6s ease both}
+ .community-visual-stage .quote-smoke{display:none}
+}
+@keyframes quote-mobile-fade{from{opacity:1}to{opacity:0}}
+@media(max-width:760px) and (prefers-reduced-motion:reduce){.community-visual-stage .community-carousel{transition:none!important}.community-visual-stage .quote-leaving blockquote{animation:none!important}}
