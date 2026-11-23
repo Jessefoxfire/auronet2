@@ -14,7 +14,7 @@
   const response=await fetch(path,{method,credentials:'same-origin',mode:'same-origin',cache:'no-store',redirect:'error',headers:method==='GET'?{}:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken},...(data!==undefined?{body:JSON.stringify(data)}:{})});
   const value=await response.json();if(!response.ok)throw Error(value.error||'The request could not be completed.');return value;
  }
- window.AuroSecurity={ready,request};
+ window.AuroSecurity={ready,request,get session(){return session;}};
  // Retain the rejection for callers, but avoid an unhandled rejection on a blocked session.
  ready.catch(()=>{});
 })();

@@ -32,7 +32,7 @@ function setState(change) { Object.assign(state,change); state.expanded.clear();
 function matches(post) {return (state.filter === 'all' || state.filter === post.type) && (!state.query || normal([post.title,post.author,post.type].join(' ')).includes(normal(state.query)));}
 function row(post) {
  const initials = post.author.split(/\s+/).filter(Boolean).slice(0,2).map(s=>s[0]).join('');
- return `<article class="post-row"><a class="post-author" href="${escapeHTML(post.authorUrl)}" ${external}><span class="group-initial" aria-hidden="true">${escapeHTML(initials)}</span><span>${escapeHTML(post.author)}</span></a><div class="post-info"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><span class="post-date">${escapeHTML(post.date)}</span></div><span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type)}</span></article>`;
+ return `<article class="post-row"><${post.authorUrl?'a':'div'} class="post-author" ${post.authorUrl?`href="${escapeHTML(post.authorUrl)}" ${external}`:''}><span class="group-initial" aria-hidden="true">${escapeHTML(initials)}</span><span>${escapeHTML(post.author)}</span></${post.authorUrl?'a':'div'}><div class="post-info"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><span class="post-date">${escapeHTML(post.date)}</span></div><span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type)}</span></article>`;
 }
 function section(title,posts,id,showEmpty=false) {
  if (!posts.length) return showEmpty ? `<section class="post-section ${id==='discussions'?'discussions':''}" aria-label="${escapeHTML(title)}"><div class="post-section-heading"><h2>${escapeHTML(title)}</h2><span class="section-count" aria-label="0 posts">0</span></div><div class="empty-state">${icon('file')}<h2>No posts yet</h2><p>${id==='discussions'?'No discussions, questions, blogs, or general posts to display.':'No announcements, reports, or newsletters to display.'}</p></div></section>` : '';
@@ -44,6 +44,7 @@ function empty(title,description,iconName='chat',link='',label='Open original Au
  return `<div class="empty-state">${icon(iconName)}<h2>${escapeHTML(title)}</h2><p>${escapeHTML(description)}</p>${link?`<a href="${escapeHTML(link)}" ${external}>${escapeHTML(label)}</a>`:`<button data-reset>Clear filters</button>`}</div>`;
 }
 let groupPosts = [];
+let snapshotGroupPosts = [];
 let issues = [];
 function render() {
  if(!data) return;
@@ -126,7 +127,7 @@ $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matc
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();
-window.AuroSecurity.ready.then(()=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),window.AuroSecurity.request('/api/private-feed')])).then(([posts,groups,radio,privateFeed])=>{data=posts;publishingGroups=groups;episodes=radio;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
+window.AuroSecurity.ready.then(()=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),window.AuroSecurity.request('/api/private-feed')])).then(([posts,groups,radio,privateFeed])=>{data=posts;publishingGroups=groups;episodes=radio;snapshotGroupPosts=privateFeed.posts;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();return Promise.all([window.refreshManagedContent(),window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy)]);}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
 
 function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?1:matchMedia('(max-width:1100px)').matches?2:3;
@@ -161,3 +162,6 @@ document.addEventListener('pointermove', event => {
   glowTarget.style.setProperty('--glow-y', (glowPoint.y - bounds.top) + 'px');
  });
 }, {passive:true});
+
+window.applySiteCopy=copy=>{const title=$('.banner-intro h1');if(title){title.replaceChildren(document.createTextNode(copy.headline+' '));const accent=document.createElement('span');accent.textContent=copy.accent;title.append(accent);}$('.banner-intro>p').textContent=copy.tagline;$('.banner-inner blockquote p').textContent=copy.quote;$('.banner-inner cite').textContent=copy.quoteAuthor;};
+window.refreshManagedContent=async()=>{if(!data)return;const result=await window.AuroSecurity.request('/api/content');const posts=result.posts.map(p=>({...p,author:p.author||'Community team',authorUrl:'',url:'/posts/'+p.id+'/',date:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}).format(new Date(p.updatedAt))}));data.allContent=posts;const publicPosts=posts.filter(p=>p.visibility==='Public');data.announcements=publicPosts.filter(p=>['Announcement','Report','Newsletter'].includes(p.type));data.discussions=publicPosts.filter(p=>['Discussion','Question','Blog','General'].includes(p.type));data.goodNews=publicPosts.filter(p=>p.type==='Good news').map(p=>({href:p.url,text:p.title}));groupPosts=[...snapshotGroupPosts,...posts.filter(p=>p.visibility==='Private')];renderSidebar();render();};

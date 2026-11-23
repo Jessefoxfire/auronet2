@@ -1,5 +1,5 @@
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
-   Owner-only authorization remains enforced here even if hosting access is widened. */
+   A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -34,7 +34,7 @@ function headers(nonce) {
   'Content-Security-Policy':[
    "default-src 'none'", `script-src ${nonce?"'nonce-"+nonce+"' 'strict-dynamic'":"'self'"}`, "script-src-attr 'none'",
    "style-src 'self' https://fonts.googleapis.com", "style-src-attr 'none'", "font-src 'self' https://fonts.gstatic.com",
-   "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com",
+   "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://aiis.auroville.org.in",
    "connect-src 'self'", "frame-src https://radiofeed.auroville.org.in", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
@@ -46,16 +46,27 @@ function headers(nonce) {
  };
 }
 async function authorize(request, env) {
- if(!env.DB || !env.BUCKET || !env.OWNER_EMAIL) throw new HttpError(503,'Security services are unavailable.');
- keyBytes(env);
- const userId=request.headers.get('oai-authenticated-user-id'), email=request.headers.get('oai-authenticated-user-email');
- if(!userId||!email)throw new HttpError(401,'Sign in to access this private site.');
- if(userId.length>256 || email.trim().toLowerCase()!==env.OWNER_EMAIL.trim().toLowerCase())throw new HttpError(403,'This site is restricted to its owner.');
- // Pin the site-scoped identity at the first owner visit. An email reassignment alone cannot take it over.
- await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('owner_user_id',userId).run();
- const owner=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('owner_user_id').first();
- if(owner?.value!==userId)throw new HttpError(403,'This site is restricted to its owner.');
- return {id:userId,actor:await digest(env,userId)};
+ if(!env.DB || !env.BUCKET || !env.OWNER_EMAIL) throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
+ const userId=request.headers.get('oai-authenticated-user-id'),rawEmail=request.headers.get('oai-authenticated-user-email');
+ if(!userId||!rawEmail)throw new HttpError(401,'Sign in to access this private site.');
+ if(userId.length>256||rawEmail.length>254)throw new HttpError(403,'Access is not available.');
+ const email=rawEmail.trim().toLowerCase(),isOwner=email===env.OWNER_EMAIL.trim().toLowerCase();let member;
+ if(isOwner){
+  await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('owner_user_id',userId).run();
+  const owner=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('owner_user_id').first();
+  if(owner?.value!==userId)throw new HttpError(403,'This site is restricted to its owner.');
+  const now=Date.now();await env.DB.prepare('INSERT OR IGNORE INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?)').bind('owner',userId,email,'Jesse','Admin','Approved','[]',now,now).run();
+  member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind('owner').first();
+  if(!member||member.provider_user_id!==userId)throw new HttpError(403,'Owner identity could not be verified.');
+ }else{
+  // This launch lock remains closed unless explicitly enabled server-side after private testing.
+  if(env.RESIDENT_ACCESS!=='enabled')throw new HttpError(403,'This site is restricted to its owner.');
+  member=await env.DB.prepare('SELECT * FROM auronet_members WHERE email=? AND status=?').bind(email,'Approved').first();
+  if(!member)throw new HttpError(403,'Your account has not been approved for this site.');
+  if(!member.provider_user_id){await env.DB.prepare('UPDATE auronet_members SET provider_user_id=? WHERE id=? AND provider_user_id IS NULL AND status=?').bind(userId,member.id,'Approved').run();member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first();}
+  if(member.provider_user_id!==userId)throw new HttpError(403,'Your sign-in identity needs administrator review.');
+ }
+ return {id:userId,memberId:member.id,actor:await digest(env,userId),role:isOwner?'Admin':member.role,name:member.name,isOwner,groupIds:JSON.parse(member.groups_json)};
 }
 async function audit(env,user,action,result,requestId) {
  await env.DB.prepare('INSERT OR IGNORE INTO auronet_audit (id,actor,action,result,request_id,created_at) VALUES (?,?,?,?,?,?)')
@@ -127,20 +138,25 @@ export function createWorker({assets,routes,privateData}) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
   let response;
   try{
-   // No public bypass/health/upload endpoint. All app resources require the owner identity.
+   // No public bypass/health/upload endpoint. Identity, preview lock and member approval precede all resources.
    user=await authorize(request,env);
    if(request.headers.get('sec-fetch-site')==='cross-site'&&!(request.method==='GET'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'))throw new HttpError(403,'Cross-site resource requests are not allowed.');
    const path=url.pathname;
+   if(path.startsWith('/admin'))requireAdmin(user);
    if(path.startsWith('/api/')){
     await rateLimit(env,user,'api',120);
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
-    if(path==='/api/session'&&request.method==='GET')response=json({displayName:'Jesse',mode:'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
-    else if(path==='/api/groups'&&request.method==='GET')response=json(privateData.groups);
-    else if(path==='/api/private-feed'&&request.method==='GET')response=json({posts:privateData.groupPosts,issues:privateData.issues});
+    if(path==='/api/session'&&request.method==='GET')response=json({displayName:user.name,role:user.role,isOwner:user.isOwner,mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
+    else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
+    else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:privateData.eventsSeed?.updatedAt||'2026-11-23',events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published')});
+    else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p))});
+    else if(path==='/api/site-copy'&&request.method==='GET')response=json(await siteCopy(env));
+    else if(path==='/api/groups'&&request.method==='GET')response=json(privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
+    else if(path==='/api/private-feed'&&request.method==='GET')response=json(user.isOwner?{posts:privateData.groupPosts,issues:privateData.issues}:{posts:[],issues:[]});
     else if(path==='/api/drafts'&&request.method==='GET')response=json({drafts:await listDrafts(env,user)});
     else if(path==='/api/drafts'&&request.method==='POST'){
-     const data=validateDraft(await readBody(request),privateData.groups),id=crypto.randomUUID(),now=Date.now();
+     const data=validateDraft(await readBody(request),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value))),id=crypto.randomUUID(),now=Date.now();
      const encrypted=await encrypt(env,data,`draft:${user.id}:${id}`);
      const result=await env.DB.prepare('INSERT INTO auronet_drafts (id,owner_id,ciphertext,version,created_at,updated_at) SELECT ?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_drafts WHERE owner_id=?)<100')
       .bind(id,user.id,encrypted,now,now,user.id).run();
@@ -150,7 +166,7 @@ export function createWorker({assets,routes,privateData}) {
      response=json({draft:{...data,id,version:1,createdAt:now,updatedAt:now},backupSaved},201);
     }else if(/^\/api\/drafts\/[^/]+$/.test(path)&&request.method==='PUT'){
      const id=path.split('/').pop();if(!idPattern.test(id))throw new HttpError(404,'Draft not found.');
-     const input=await readBody(request),data=validateDraft(input,privateData.groups);
+     const input=await readBody(request),data=validateDraft(input,privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
      if(!Number.isSafeInteger(input.version))throw new HttpError(400,'The draft version is required.');
      const old=await env.DB.prepare('SELECT ciphertext,version,created_at FROM auronet_drafts WHERE id=? AND owner_id=?').bind(id,user.id).first();
      if(!old)throw new HttpError(404,'Draft not found.');
@@ -180,7 +196,7 @@ export function createWorker({assets,routes,privateData}) {
      if(saved.format!=='auronet2-backup-v1'||!Array.isArray(saved.drafts)||saved.drafts.length>100)throw new HttpError(400,'Invalid backup.');
      const current=await listDrafts(env,user);if(current.length+saved.drafts.length>100)throw new HttpError(409,'Restoring would exceed the account draft limit.');
      const operations=[];const now=Date.now();
-     for(const old of saved.drafts){const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(k=>[k,old[k]])),privateData.groups),id=crypto.randomUUID();
+     for(const old of saved.drafts){const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(k=>[k,old[k]])),privateData.groups.filter(g=>user.role==='Admin'||user.groupIds.includes(g.value))),id=crypto.randomUUID();
       operations.push(env.DB.prepare('INSERT INTO auronet_drafts (id,owner_id,ciphertext,version,created_at,updated_at) VALUES (?,?,?,1,?,?)').bind(id,user.id,await encrypt(env,data,`draft:${user.id}:${id}`),now,now));}
      if(operations.length)await env.DB.batch(operations);
      await audit(env,user,'backup.restore','success',requestId);response=json({restored:operations.length});
@@ -190,7 +206,7 @@ export function createWorker({assets,routes,privateData}) {
     }else throw new HttpError(404,'Not found.');
    }else{
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
-    const target=routes[path]||path,asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
+    const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
@@ -215,4 +231,85 @@ export function createWorker({assets,routes,privateData}) {
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
   return response;
  }};
+}
+
+const EVENT_CATEGORIES=['Events','Classes','Courses','Workshops','Cultural','Yoga Classes','Cinema'];
+const CONTENT_TYPES=['Announcement','Report','Newsletter','Discussion','Question','Blog','General','Good news'];
+const COPY_DEFAULTS={headline:'Our community,',accent:'connected.',tagline:'A place to share, discover, and return to the conversation.',quote:'It is easy to distinguish the evil worked by sin & vice, but the trained eye sees also the evil done by self-righteous or self-regarding virtue.',quoteAuthor:'Sri Aurobindo'};
+function requireAdmin(user){if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');}
+function textField(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)||required&&!value.trim())throw new HttpError(400,'Please check the required text fields.');return value.trim();}
+function exactFields(data,keys){if(Object.keys(data).some(k=>!keys.includes(k)))throw new HttpError(400,'Unexpected fields.');}
+function safeLink(value,schemes=['https:']){if(!value)return '';let u;try{u=new URL(value);}catch{throw new HttpError(400,'A valid link is required.');}if(!schemes.includes(u.protocol)||u.username||u.password)throw new HttpError(400,'This link is not allowed.');return u.href;}
+function recordId(value){if(!/^[A-Za-z0-9_-]{1,64}$/.test(value))throw new HttpError(404,'Not found.');return value;}
+function publicMember(row){return {id:row.id,email:row.email,name:row.name,role:row.role,status:row.status,groups:JSON.parse(row.groups_json),version:row.version,owner:row.id==='owner'};}
+async function allMembers(env){const {results}=await env.DB.prepare('SELECT * FROM auronet_members ORDER BY created_at,id').all();return results.map(publicMember);}
+async function records(env,kind){const {results}=await env.DB.prepare('SELECT id,payload,version,updated_at FROM auronet_records WHERE kind=? ORDER BY updated_at DESC LIMIT 1000').bind(kind).all();return Promise.all(results.map(async r=>({...await decrypt(env,r.payload,`record:${kind}:${r.id}`),id:r.id,version:r.version,updatedAt:r.updated_at})));}
+async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)),...saved];}
+async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
+function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.groupIds.includes(record.group));}
+function validateEvent(input){
+ exactFields(input,['title','category','startsAt','repeated','recurrence','schedule','location','email','phone','description','image','links','sourceUrl','status','version']);
+ if(!EVENT_CATEGORIES.includes(input.category)||!['Draft','Published','Archived'].includes(input.status)||typeof input.repeated!=='boolean')throw new HttpError(400,'Check the category and publishing status.');
+ if(typeof input.startsAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\+05:30|Z)$/.test(input.startsAt)||!Number.isFinite(Date.parse(input.startsAt)))throw new HttpError(400,'A valid event date and time is required.');
+ const datePart=input.startsAt.slice(0,10),clock=input.startsAt.slice(11,16);if(new Date(datePart+'T00:00:00Z').toISOString().slice(0,10)!==datePart||Number(clock.slice(0,2))>23||Number(clock.slice(3,5))>59)throw new HttpError(400,'The event date and time are invalid.');
+ if(!['None','Daily','Weekly','Monthly','Yearly','See schedule'].includes(input.recurrence))throw new HttpError(400,'Check the repeat schedule.');
+ let image=textField(input.image||'',1000);if(image&&!image.startsWith('/assets/')){image=safeLink(image);if(new URL(image).origin!=='https://aiis.auroville.org.in')throw new HttpError(400,'Use a site image or an image from the Auroville events service.');}if(image.startsWith('/assets/')&&!/^\/assets\/[A-Za-z0-9._-]+$/.test(image))throw new HttpError(400,'Invalid image path.');
+ const links=input.links||[];if(!Array.isArray(links)||links.length>8)throw new HttpError(400,'Too many event links.');
+ return {title:textField(input.title,180,true),category:input.category,startsAt:input.startsAt,repeated:input.repeated,recurrence:input.repeated?input.recurrence:'None',schedule:textField(input.schedule||'',240),location:textField(input.location||'',240),email:textField(input.email||'',254),phone:textField(input.phone||'',60),description:textField(input.description||'',10000),image,links:links.map(l=>({label:textField(l.label,100,true),href:safeLink(l.href)})),sourceUrl:input.sourceUrl?safeLink(input.sourceUrl):'',status:input.status};
+}
+function validateContent(input,groups){
+ exactFields(input,['title','body','type','visibility','group','status','version']);const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group'].map(k=>[k,k==='type'?'Article':input[k]])),groups);
+ if(!CONTENT_TYPES.includes(input.type)||!['Draft','Published','Archived'].includes(input.status))throw new HttpError(400,'Check the post type and publishing status.');
+ if(data.visibility==='Private'&&!data.group)throw new HttpError(400,'Choose a group for private content.');return {...data,type:input.type,status:input.status};
+}
+async function saveRecord(env,user,kind,id,data,version){
+ recordId(id);if(!Number.isSafeInteger(version)||version<0)throw new HttpError(400,'A valid version is required.');
+ const encrypted=await encrypt(env,data,`record:${kind}:${id}`),now=Date.now();let result;
+ if(version===0){result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_records (id,kind,payload,version,updated_at,updated_by) SELECT ?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_records)<1000').bind(id,kind,encrypted,now,user.id).run();}
+ else{const previous=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first();if(!previous)throw new HttpError(404,'Not found.');if(previous.version!==version)throw new HttpError(409,'This item changed elsewhere. Reload it before saving.');await env.BUCKET.put(`management-history/${kind}/${id}/${version}.enc`,previous.payload);result=await env.DB.prepare('UPDATE auronet_records SET payload=?,version=version+1,updated_at=?,updated_by=? WHERE id=? AND kind=? AND version=?').bind(encrypted,now,user.id,id,kind,version).run();}
+ if(!result.meta.changes)throw new HttpError(409,'This item changed elsewhere or the record limit was reached. Reload before saving.');if(version>20){try{await env.BUCKET.delete(`management-history/${kind}/${id}/${version-20}.enc`);}catch{await audit(env,user,'management.retention','failed',crypto.randomUUID());}}return {...data,id,version:version+1,updatedAt:now};
+}
+async function managementBackup(env,user){
+ const members=await allMembers(env),{results:records}=await env.DB.prepare('SELECT * FROM auronet_records ORDER BY id').all();
+ const date=new Date().toISOString().slice(0,10),context=`management:${user.id}:${date}`;
+ const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records},context)});
+ await env.BUCKET.put(`management-backups/${user.actor}/${date}.json.enc`,body,{httpMetadata:{contentType:'application/octet-stream'}});const previous=await env.BUCKET.list({prefix:`management-backups/${user.actor}/`,limit:1000}),cutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);for(const entry of previous.objects)if(entry.key.split('/').pop().slice(0,10)<cutoff)await env.BUCKET.delete(entry.key);return body;
+}
+async function managementApi(request,env,user,privateData,path,requestId){
+ requireAdmin(user);const method=request.method,groups=privateData.groups;
+ if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
+ if((path==='/api/admin/users'&&method==='POST')||(/^\/api\/admin\/users\/[^/]+$/.test(path)&&method==='PUT')){
+  const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin']);
+  const name=textField(input.name,100,true),email=textField(input.email,254,true).toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['Admin','User'].includes(input.role)||!['Pending','Approved','Suspended'].includes(input.status)||!Array.isArray(input.groups)||input.groups.length>20||input.groups.some(id=>!groups.some(g=>g.value===id)))throw new HttpError(400,'Check the member details and permissions.');
+  const id=method==='POST'?crypto.randomUUID():recordId(path.split('/').pop());
+  const old=method==='PUT'?await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first():null;
+  if(method==='PUT'&&!old)throw new HttpError(404,'Member not found.');
+  if(id==='owner'||email===env.OWNER_EMAIL.trim().toLowerCase())throw new HttpError(403,'The site owner account is protected.');
+  if((input.role==='Admin'||old?.role==='Admin')&&!user.isOwner)throw new HttpError(403,'Only the site owner can change administrator permissions.');
+  if(input.role==='Admin'&&old?.role!=='Admin'&&input.confirmAdmin!==true)throw new HttpError(403,'Confirm the administrator permission grant.');
+  const now=Date.now();let result;
+  try{if(method==='POST')result=await env.DB.prepare('INSERT INTO auronet_members (id,provider_user_id,email,name,role,status,groups_json,version,created_at,updated_at) SELECT ?,NULL,?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_members)<500').bind(id,email,name,input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,now).run();
+  else{if(!Number.isSafeInteger(input.version)||input.version<1)throw new HttpError(400,'A member version is required.');if(email!==old.email&&old.provider_user_id)throw new HttpError(400,'A linked sign-in email cannot be changed here.');result=await env.DB.prepare('UPDATE auronet_members SET email=?,name=?,role=?,status=?,groups_json=?,version=version+1,updated_at=? WHERE id=? AND version=?').bind(email,name,input.role,input.status,JSON.stringify([...new Set(input.groups)]),now,id,input.version).run();}}
+  catch(error){if(String(error.message).includes('UNIQUE constraint'))throw new HttpError(409,'A member with that email already exists.');throw error;}
+  if(!result.meta.changes)throw new HttpError(409,'The member changed elsewhere or the account limit was reached.');
+  await audit(env,user,method==='POST'?'member.create':'member.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
+  return json({member:publicMember(await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first()),backupSaved},method==='POST'?201:200);
+ }
+ if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});
+ if(path==='/api/admin/content'&&method==='GET')return json({posts:await records(env,'content')});
+ if(path==='/api/admin/site-copy'&&method==='GET')return json(await siteCopy(env));
+ if(path==='/api/admin/export'&&method==='GET'){const body=await managementBackup(env,user);await audit(env,user,'management.export','success',requestId);return new Response(body,{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="auronet2-management.json.enc"'}});}
+ let kind,id,input,data;
+ if((path==='/api/admin/events'&&method==='POST')||(/^\/api\/admin\/events\/[^/]+$/.test(path)&&method==='PUT')){kind='event';id=method==='POST'?crypto.randomUUID():path.split('/').pop();input=await readBody(request);data=validateEvent(input);}
+ else if((path==='/api/admin/content'&&method==='POST')||(/^\/api\/admin\/content\/[^/]+$/.test(path)&&method==='PUT')){kind='content';id=method==='POST'?crypto.randomUUID():path.split('/').pop();input=await readBody(request);data=validateContent(input,groups);}
+ else if(path==='/api/admin/site-copy'&&method==='PUT'){kind='copy';id='site-copy';input=await readBody(request,8000);exactFields(input,[...Object.keys(COPY_DEFAULTS),'version']);data=Object.fromEntries(Object.keys(COPY_DEFAULTS).map(key=>[key,textField(input[key],key==='quote'?1200:300,true)]));}
+ else throw new HttpError(404,'Not found.');
+ const version=method==='POST'?0:input.version;
+ if(kind==='event'&&version===0&&method==='PUT'&&!privateData.eventsSeed?.events.some(e=>e.id===id))throw new HttpError(404,'Event not found.');
+ if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;}
+ const saved=await saveRecord(env,user,kind,id,data,version);
+ await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
+ let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
+ return json({record:saved,backupSaved},method==='POST'?201:200);
 }

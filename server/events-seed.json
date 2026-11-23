@@ -1,0 +1,1126 @@
+{
+  "updatedAt": "2026-11-23",
+  "events": [
+    {
+      "id": "AEV00497",
+      "title": "Advanced SONORIUM Training - SVARAM",
+      "category": "Courses",
+      "startsAt": "2026-11-23T09:30:00+05:30",
+      "repeated": false,
+      "recurrence": "None",
+      "schedule": "",
+      "location": "SVARAM Atelier, 2/F UTSAV Bldg., Auroville",
+      "email": "svaramprograms@auroville.org.in",
+      "phone": "8754802163",
+      "description": "A six-day sound training at SVARAM, 23–28 November, 9:30 am–5 pm. Contact the organiser for the programme and registration.",
+      "image": "https://aiis.auroville.org.in/files/Sonorium%20Wellness%20Training.webp",
+      "links": [
+        {
+          "href": "https://svaram.org/events-booking-calendar/?ameliaEventId=24&ameliaEventPopup=24",
+          "label": "click HERE"
+        },
+        {
+          "href": "https://svaram.org/events-booking-calendar/",
+          "label": "Website"
+        },
+        {
+          "href": "https://maps.app.goo.gl/6XTqLBiz4m6xF9NE6",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00497",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00647",
+      "title": "Analogue Photography Darkroom Workshop",
+      "category": "Workshops",
+      "startsAt": "2026-11-26T10:15:00+05:30",
+      "repeated": false,
+      "recurrence": "None",
+      "schedule": "",
+      "location": "Centre d’Art Gallery, Citadines, Auroville",
+      "email": "centredart@auroville.org.in",
+      "phone": "9159355809",
+      "description": "A three-day film photography and darkroom workshop at Centre d’Art. The poster lists 26–28 November. Contact the organiser to confirm the daily timetable and available places.",
+      "image": "https://aiis.auroville.org.in/files/2026.11.26-APDW_ADV-Nov26.jpg",
+      "links": [
+        {
+          "href": "https://centredart.in/darkroom-workshop-38/",
+          "label": "Website"
+        },
+        {
+          "href": "https://maps.app.goo.gl/wnbpYVkV1Lm5nRAN8",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00647",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00617",
+      "title": "Introduction to Ayurveda and Its Lifestyle - with Dr. Geeta @ Vérité",
+      "category": "Workshops",
+      "startsAt": "2026-11-28T14:00:00+05:30",
+      "repeated": false,
+      "recurrence": "None",
+      "schedule": "",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "An introductory Ayurveda lifestyle session with Dr. Geeta at Vérité, 28 November, 2–4 pm. Contact Vérité for registration and contributions.",
+      "image": "https://aiis.auroville.org.in/files/INTRO-%20%20TO%20AYURVEDIC06fea7.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/JAKG9mKo3V6FCW8L8",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00617",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00629",
+      "title": "Introduction to Mindfulness",
+      "category": "Workshops",
+      "startsAt": "2026-11-28T14:30:00+05:30",
+      "repeated": false,
+      "recurrence": "None",
+      "schedule": "",
+      "location": "Auromode, Auroville",
+      "email": "innersight@auroville.org.in",
+      "phone": "7094753054",
+      "description": "An introductory mindfulness workshop at Auromode on 28 November, 2:30–4:30 pm. Advance booking is requested.",
+      "image": "https://aiis.auroville.org.in/files/Intro%20to%20mindfulness%20Nov%202026.jpg",
+      "links": [
+        {
+          "href": "https://www.innersightav.org/about",
+          "label": "https://www.innersightav.org/about"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00629",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00602",
+      "title": "Mindfulness Kindfulness - Half Day Retreat",
+      "category": "Events",
+      "startsAt": "2026-12-06T09:30:00+05:30",
+      "repeated": false,
+      "recurrence": "None",
+      "schedule": "",
+      "location": "Auromode",
+      "email": "helen@auroville.org.in",
+      "phone": "7094753054",
+      "description": "A half-day mindfulness and kindness retreat at Auromode, 6 December, 9:30 am–12:30 pm. Contact the organiser for booking.",
+      "image": "https://aiis.auroville.org.in/files/Mindfulness%20Kindfulness%20Dec%202026.jpg",
+      "links": [
+        {
+          "href": "https://share.google/BjfieFK7MeJPH6rcq",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00602",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00035",
+      "title": "Vibrational Sound Bath",
+      "category": "Events",
+      "startsAt": "2024-08-15T15:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 15/08/2024 15:00 - Daily",
+      "location": "Mirabelle Education Centre, Auromodele",
+      "email": "asheshjoshi@gmail.com",
+      "phone": "9489147202",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/VSB%20Poster%20Auronet.jpg",
+      "links": [
+        {
+          "href": "https://instagram.com/vera.auroville?igshid=YmMyMTA2M2Y=",
+          "label": "Testimonials on Instagram"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00035",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00037",
+      "title": "TAROT READING FOR EMPOWERING SELF KNOWLEDGE ON LIFE SITUATIONS",
+      "category": "Classes",
+      "startsAt": "2024-08-17T14:38:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 17/08/2024 14:38 - Daily",
+      "location": "arka",
+      "email": "antarcalli@yahoo.fr",
+      "phone": "04132623767",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WhatsApp%20Image%202024-08-16%20at%2015.49.18_9aacae6f.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00037",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00038",
+      "title": "FROM SUFFERING TO FREEDOM: DECONDITIONING SELF INQUIRY",
+      "category": "Classes",
+      "startsAt": "2024-08-17T15:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 17/08/2024 15:00 - Daily",
+      "location": "ARKA",
+      "email": "antarcalli@yahoo.fr",
+      "phone": "04132623767",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/deconditioning.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00038",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00039",
+      "title": "\" DISCOVERING OUR INNER SUBPERSONALITIES AND BALANCING THEM\" FOR A MORE HARMONIOUS LIFE",
+      "category": "Classes",
+      "startsAt": "2024-08-17T15:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 17/08/2024 15:00 - Daily",
+      "location": "ARKA",
+      "email": "antarcalli@yahoo.fr",
+      "phone": "04132623767",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/32528403884_9dfc36e810.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00039",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00040",
+      "title": "PSYCHO SPIRITUAL WORK WITH ANTARJYOTI FOR EMPOWERING SELF KNOWLEDGE",
+      "category": "Courses",
+      "startsAt": "2024-08-17T15:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 17/08/2024 15:00 - Daily",
+      "location": "ARKA",
+      "email": "antarcalli@yahoo.fr",
+      "phone": "04132623767",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WIN_20150623_142809.JPG",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00040",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00074",
+      "title": "Write with the Tarot",
+      "category": "Classes",
+      "startsAt": "2024-10-02T08:55:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 02/10/2024 08:55 - Daily",
+      "location": "European House",
+      "email": "ijustwannawrie.email@gmail.com",
+      "phone": "+91 8740694187",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Write%20with%20the%20tarot%20auronet%20announements.png",
+      "links": [
+        {
+          "href": "https://www.youtube.com/@",
+          "label": "https://www.youtube.com/@"
+        },
+        {
+          "href": "https://www.youtube.com/@IJustWannaWrite-ht9ql/videos",
+          "label": "IJustWannaWrite-ht9ql/videos"
+        },
+        {
+          "href": "https://ijustwannawrite.com/",
+          "label": "https://ijustwannawrite.com"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00074",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00129",
+      "title": "JIVA HorseToHuman Natural Horsemanship",
+      "category": "Classes",
+      "startsAt": "2024-11-29T08:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 29/11/2024 08:00 - Daily",
+      "location": "Sharnga Guesthouse Auroville",
+      "email": "mirraborg@hotmail.com",
+      "phone": "9626565134",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Horse%20to%20Human.jpg",
+      "links": [
+        {
+          "href": "https://www.instagram.com/horsetohuman",
+          "label": "@HorsetoHuman"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00129",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00130",
+      "title": "Horse Assisted Therapy",
+      "category": "Workshops",
+      "startsAt": "2024-11-29T16:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 29/11/2024 16:00 - Daily",
+      "location": "Sharnga Guesthouse",
+      "email": "mirraborg@hotmail.com",
+      "phone": "9626565134",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/mirrabelle%20monsun%203%202016.jpg",
+      "links": [
+        {
+          "href": "https://sharngaguesthouse.in/",
+          "label": "HERE"
+        },
+        {
+          "href": "https://youtu.be/cFvd1p7F6lE?feature=shared",
+          "label": "A video of our work"
+        },
+        {
+          "href": "https://www.instagram.com/horsetohuman",
+          "label": "@HorsetoHuman"
+        },
+        {
+          "href": "https://auroville-jiva.com/horse-assisted-therapy-2/",
+          "label": "Website"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00130",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00187",
+      "title": "I CHING ORACLE: “CLARITY AND GUIDANCE IN LIFE’S MOVING CHALLENGES “.",
+      "category": "Classes",
+      "startsAt": "2025-01-14T18:12:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 14/01/2025 18:12 - Daily",
+      "location": "Arka wellness centre",
+      "email": "antarcalli@yahoo.fr",
+      "phone": "04132623767",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/2TwiFtbW.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00187",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00247",
+      "title": "Upcycling Workshop",
+      "category": "Workshops",
+      "startsAt": "2025-03-03T11:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 03/03/2025 11:00 - Weekly ( Mon Tue Wed Thu Fri Sat )",
+      "location": "Wellpaper Auroville",
+      "email": "wellpaper@gmail.com",
+      "phone": "9385744722",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Sby1gw4.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00247",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00290",
+      "title": "Physical Education",
+      "category": "Classes",
+      "startsAt": "2025-05-01T06:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/05/2025 06:30 - Daily",
+      "location": "DehaShakti Gym",
+      "email": "nitinauro@auroville.org.in",
+      "phone": "9655476606",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/1000072505.jpg",
+      "links": [
+        {
+          "href": "https://aiis.auroville.org.in/DehaShakti%20gym",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00290",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00330",
+      "title": "Integral Regression Therapy",
+      "category": "Events",
+      "startsAt": "2025-07-24T09:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 24/07/2025 09:00 - Weekly ( Mon Fri )",
+      "location": "Integral Health, Prayatna",
+      "email": "contact@auroville-jiva.com",
+      "phone": "9626006961",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/butterfly118964.jpg",
+      "links": [
+        {
+          "href": "https://auroville-jiva.com/integral-regression-therapy",
+          "label": "https://auroville-jiva.com/integral-regression-therapy/"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00330",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00344",
+      "title": "Natural Horsemanship and Horse Assisted Therapy",
+      "category": "Classes",
+      "startsAt": "2025-08-14T07:15:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 14/08/2025 07:15 - Daily",
+      "location": "Sharnga guesthouse Auroville",
+      "email": "contact@auroville-jiva.com",
+      "phone": "9626565134",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Natural%20Horsemanship%20Intro%202.jpg",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/f2UN62NsrweBWFNX9",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00344",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00345",
+      "title": "Horse Assisted Therapy & Natural Horsemanship",
+      "category": "Classes",
+      "startsAt": "2025-08-14T15:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 14/08/2025 15:30 - Daily",
+      "location": "Sharnga Guesthouse Auroville",
+      "email": "contact@auroville-jiva.com",
+      "phone": "9626565134",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/mirrabelle%20monsun%20long%20hair%20mane%202.jpg",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/f2UN62NsrweBWFNX9",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00345",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00371",
+      "title": "Free Evening Programs - French Conversation Practice",
+      "category": "Cultural",
+      "startsAt": "2025-09-29T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 29/09/2025 17:00 - Weekly ( Mon )",
+      "location": "Auroville Language Lab International Zone",
+      "email": "info@aurovillelanguagelab.org",
+      "phone": "+91 98430 30355",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Evening%20Programs%20from%20Jan%202026%20(1080%20x%201350%20px).jpg",
+      "links": [
+        {
+          "href": "https://www.aurovillelanguagelab.org/evening-programs-schedule/",
+          "label": "Website"
+        },
+        {
+          "href": "https://share.google/keEsToei0ma0Gy5nz",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00371",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00108",
+      "title": "Surya Kriya Yoga & Tibetan Rites",
+      "category": "Yoga Classes",
+      "startsAt": "2025-10-01T10:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 01/10/2025 10:30 - Weekly ( Mon )",
+      "location": "New Creation Studio",
+      "email": "gp@auroville.org.in",
+      "phone": "7639719187",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Munay%20Mon%20Class%20NC.jpg",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/VRLHX9VuBevVywKU8",
+          "label": "https://maps.app.goo.gl/VRLHX9VuBevVywKU8"
+        },
+        {
+          "href": "https://maps.app.goo.gl/VRLHX9VuBevVywKU8",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00108",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00504",
+      "title": "SVARAM Sound Healing Sessions",
+      "category": "Events",
+      "startsAt": "2026-01-01T09:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/01/2026 09:00 - Daily",
+      "location": "Multiple venues depending on number of persons booked",
+      "email": "svaramprograms@auroville.org.in",
+      "phone": "+91 8754802163",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Sound%20Healing%20Sessions%20-%20Centered.webp",
+      "links": [
+        {
+          "href": "https://svaram.org/sound-healing-sessions",
+          "label": "svaram.org/sound-healing-sessions/"
+        },
+        {
+          "href": "https://svaram.org/sound-healing-sessions/",
+          "label": "Website"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00504",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00506",
+      "title": "SVARAM Sound Garden Tours",
+      "category": "Events",
+      "startsAt": "2026-01-01T09:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/01/2026 09:30 - Daily",
+      "location": "SVARAM Sound Garden, Auroville",
+      "email": "svaramprograms@auroville.org.in",
+      "phone": "+91 8754802163",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Sound%20Garden%20Tour%20Poster%20-%202026-10-08.webp",
+      "links": [
+        {
+          "href": "https://svaram.org/sound-garden-tours",
+          "label": "svaram.org/sound-garden-tours/"
+        },
+        {
+          "href": "https://svaram.org/sound-garden-tours/",
+          "label": "Website"
+        },
+        {
+          "href": "https://maps.app.goo.gl/e89UKFPiZsNHf2Y89",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00506",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00510",
+      "title": "Hatha Yoga Flow",
+      "category": "Yoga Classes",
+      "startsAt": "2026-01-01T11:47:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 01/01/2026 11:47 - Weekly ( Mon Thu Sat )",
+      "location": "Joy Hall, Serendipity Community, Auroville",
+      "email": "rameshbalasubramaniam@auroville.org.in",
+      "phone": "9845168490",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Yoga.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/faScMD5g9fHGpZt86",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00510",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00515",
+      "title": "Integral Life Skills Coaching & Counseling",
+      "category": "Events",
+      "startsAt": "2026-02-01T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/02/2026 17:00 - Daily",
+      "location": "Unity Pavilion, Auroville",
+      "email": "preetim@auroville.org.in",
+      "phone": "9699930672",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/final%20life%20coaching.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00515",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00007",
+      "title": "Coconut Shell Craft Workshop",
+      "category": "Workshops",
+      "startsAt": "2026-05-01T10:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/05/2026 10:00 - Daily",
+      "location": "Egai, Auroville",
+      "email": "egai@auroville.org.in",
+      "phone": "9791896488",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WhatsApp%20Image%202026-05-21%20at%2010.48.10%20AM%20(1).jpeg",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/uoqkSvSj4vARZwjcA",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00007",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00013",
+      "title": "Incense Making Workshop",
+      "category": "Workshops",
+      "startsAt": "2026-05-01T10:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/05/2026 10:00 - Daily",
+      "location": "Egai, Auroville",
+      "email": "egai@auroville.org.in",
+      "phone": "9791896488",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WhatsApp%20Image%202026-05-21%20at%2010.48.10%20AM%20(3).jpeg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00013",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00287",
+      "title": "Instrument Making Workshop",
+      "category": "Workshops",
+      "startsAt": "2026-05-01T10:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/05/2026 10:00 - Daily",
+      "location": "Egai, Auroville",
+      "email": "egai@auroville.org.in",
+      "phone": "9791896488",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WhatsApp%20Image%202026-05-21%20at%2010.48.10%20AM%20(2).jpeg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00287",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00311",
+      "title": "ORIGAMI WORKSHOP",
+      "category": "Workshops",
+      "startsAt": "2026-05-01T10:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 01/05/2026 10:00 - Daily",
+      "location": "Egai, Bharatnivas",
+      "email": "egai@auroville.org.in",
+      "phone": "9791896488",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WhatsApp%20Image%202026-05-21%20at%2010.48.10%20AM%20(4).jpeg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00311",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00578",
+      "title": "Wood Craft Workshop",
+      "category": "Workshops",
+      "startsAt": "2026-05-21T10:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 21/05/2026 10:00 - Daily",
+      "location": "Egai, Auroville",
+      "email": "egai@auroville.org.in",
+      "phone": "9791896488",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/WhatsApp%20Image%202026-05-21%20at%2010.48.10%20AM.jpeg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00578",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00323",
+      "title": "Hypnosis/ Regression Therapy and Craniosacral Therapy",
+      "category": "Events",
+      "startsAt": "2026-08-30T16:04:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 30/08/2026 16:04 - Daily",
+      "location": "Quiet Healing Center",
+      "email": "premshola@gmail.com",
+      "phone": "8220289812",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/05b1b9317f52cde265fa94fe9a1ed6b935f67c.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00323",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00620",
+      "title": "Breathe, Relax & Restore - with Naveena @ ​Vérité",
+      "category": "Yoga Classes",
+      "startsAt": "2026-10-01T07:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 01/10/2026 07:30 - Weekly ( Mon )",
+      "location": "​Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/BREATE,%20RELAX%20&%20RESTORE.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00620",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00009",
+      "title": "Hatha Vinyasa Yoga - with Andres @ ​Vérité",
+      "category": "Yoga Classes",
+      "startsAt": "2026-10-01T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 01/10/2026 17:00 - Weekly ( Mon Wed Fri )",
+      "location": "​Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/HATHA%20VINYASA%20YOGAbbc671.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00009",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00321",
+      "title": "Integral Trauma Therapy - online Module",
+      "category": "Courses",
+      "startsAt": "2026-10-11T19:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 11/10/2026 19:30 - Daily",
+      "location": "Online",
+      "email": "contact@auroville-jiva.com",
+      "phone": "9626006961",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/integra%20Trauma%20Therapy%20image.jpg",
+      "links": [
+        {
+          "href": "https://auroville-jiva.com/integral-trauma-therapy-facilitator-training/",
+          "label": "Website"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00321",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00408",
+      "title": "Hatha Yoga - with Monika @ ​Vérité",
+      "category": "Yoga Classes",
+      "startsAt": "2026-11-02T09:15:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 09:15 - Weekly ( Mon Wed )",
+      "location": "​Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/HATHA%20YOGAa8e246.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00408",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00053",
+      "title": "Yoga Asana & Breathwork - with Juliana @ Vérité",
+      "category": "Classes",
+      "startsAt": "2026-11-02T10:45:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 10:45 - Weekly ( Mon )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/YOGA%20ASANA%20&%20BREATHWORK.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/2Mqv6D7fmeBEbJ7x6",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00053",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00637",
+      "title": "Stretching into Stillness - with Savita @ Vérité",
+      "category": "Workshops",
+      "startsAt": "2026-11-02T15:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 15:30 - Weekly ( Mon )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/STRETCHING%20INTO%20STILLNESS.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00637",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00012",
+      "title": "Deep Sound Bath - with Monika @ Vérité",
+      "category": "Classes",
+      "startsAt": "2026-11-02T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 17:00 - Weekly ( Mon Sat )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/DEEP%20SOUND%20BATH54f170.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00012",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00646",
+      "title": "Art Activities",
+      "category": "Classes",
+      "startsAt": "2026-11-09T14:06:00+05:30",
+      "repeated": true,
+      "recurrence": "Daily",
+      "schedule": "From 09/11/2026 14:06 - Daily",
+      "location": "CREEVA Art Studio",
+      "email": "creeva@auroville.org.in",
+      "phone": "+91 9486145072",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/inst.jpg",
+      "links": [
+        {
+          "href": "https://www.instagram.com/creeva_auroville?vrfl=MTNxN2x5Yno1amtlbQ==",
+          "label": "Website"
+        },
+        {
+          "href": "https://maps.app.goo.gl/5uJZgXy4Vy8C8WWG8",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00646",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00036",
+      "title": "Introduction to the Integral Yoga of Sri Aurobindo and the Mother",
+      "category": "Cinema",
+      "startsAt": "2024-08-19T09:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 19/08/2024 09:00 - Weekly ( Tue )",
+      "location": "Mirabelle Education Centre, Auromodele",
+      "email": "asheshjoshi@gmail.com",
+      "phone": "9489147202",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/IY%20Poster%20A5.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00036",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00367",
+      "title": "MEDITATION · YIN YOGA · SOUND JOURNEY",
+      "category": "Yoga Classes",
+      "startsAt": "2025-10-02T10:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/10/2025 10:30 - Weekly ( Tue )",
+      "location": "Hall of Light in Creativity",
+      "email": "tara@auroville.org.in",
+      "phone": "9514929607",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Sitara%20Tue%20Class%20HoL.jpg",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/pQovS94Y4YbYZRt37",
+          "label": "https://maps.app.goo.gl/pQovS94Y4YbYZRt37"
+        },
+        {
+          "href": "https://maps.app.goo.gl/pQovS94Y4YbYZRt37",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00367",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00448",
+      "title": "Free Evening Programs - Spanish Conversation Practice",
+      "category": "Cultural",
+      "startsAt": "2025-12-09T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 09/12/2025 17:00 - Weekly ( Tue )",
+      "location": "Auroville Language Lab International Zone",
+      "email": "info@aurovillelanguagelab.org",
+      "phone": "+91 98430 30355",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/Evening%20Programs%20from%20Dec%202025%20(1080%20x%201350%20px).jpg",
+      "links": [
+        {
+          "href": "https://www.aurovillelanguagelab.org/evening-programs-schedule/",
+          "label": "Website"
+        },
+        {
+          "href": "https://share.google/keEsToei0ma0Gy5nz",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00448",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00475",
+      "title": "Upcycling Studio Open House",
+      "category": "Events",
+      "startsAt": "2026-11-24T12:00:00+05:30",
+      "repeated": true,
+      "recurrence": "See schedule",
+      "schedule": "24/11/2026 12:00 am",
+      "location": "Recentre,Auroville, Ok Upcycling Studio",
+      "email": "",
+      "phone": "",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/1000053014.jpg",
+      "links": [],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00475",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00609",
+      "title": "Mindful Vinyasa Flow - with Naveena @ ​Vérité",
+      "category": "Yoga Classes",
+      "startsAt": "2026-10-01T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 01/10/2026 17:00 - Weekly ( Tue )",
+      "location": "​Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/MINDFUL%20VINYASA%20FLOW3552a1.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00609",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00633",
+      "title": "Hip Releasing Yoga - with Naveena @ Vérité",
+      "category": "Yoga Classes",
+      "startsAt": "2026-11-02T03:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 03:30 - Weekly ( Tue )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/HIP%20RELEASING%20YOGA.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00633",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00643",
+      "title": "Yoga Standstill - with Savita @ Vérité",
+      "category": "Workshops",
+      "startsAt": "2026-11-02T07:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 07:30 - Weekly ( Tue )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/YOGA%20STANDSTILL.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00643",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00623",
+      "title": "Ecstatic Dance & Free Movements - with Radhul @ ​Vérité",
+      "category": "Classes",
+      "startsAt": "2026-10-01T17:00:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 01/10/2026 17:00 - Weekly ( Wed Fri )",
+      "location": "​Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/ECSTATIC%20DANCE%20&%20FREE%20MOVEMENT.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00623",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00639",
+      "title": "Yoga for the Arms - with Naveena @ Vérité",
+      "category": "Yoga Classes",
+      "startsAt": "2026-11-02T07:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 07:30 - Weekly ( Wed )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/YOGA%20FOR%20THE%20ARMS.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00639",
+      "status": "Published",
+      "version": 0
+    },
+    {
+      "id": "AEV00638",
+      "title": "Breathe on Music- with Savita @ Vérité",
+      "category": "Workshops",
+      "startsAt": "2026-11-02T15:30:00+05:30",
+      "repeated": true,
+      "recurrence": "Weekly",
+      "schedule": "From 02/11/2026 15:30 - Weekly ( Wed )",
+      "location": "Vérité",
+      "email": "programming@verite.in",
+      "phone": "9363624083",
+      "description": "See the event poster for the programme and contact the organiser to confirm the current schedule and availability.",
+      "image": "https://aiis.auroville.org.in/files/BREATHE%20ON%20MUSIC.png",
+      "links": [
+        {
+          "href": "https://maps.app.goo.gl/xNyZEn9tScMrgqLG7",
+          "label": "Google Maps"
+        }
+      ],
+      "sourceUrl": "https://aiis.auroville.org.in/eventdetail?name=AEV00638",
+      "status": "Published",
+      "version": 0
+    }
+  ]
+}
