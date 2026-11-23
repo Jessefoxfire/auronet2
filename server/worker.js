@@ -5,6 +5,7 @@ import {createNativeAuth} from './native-auth.js';
 import {createEventAssistant} from './event-assistant.js';
 import {createModeration} from './moderation.js';
 import {createCarousel} from './carousel.js';
+import {createMarketplace} from './marketplace.js';
 import {quoteOfDay} from './daily-quotes.js';
 import {createNewsSync} from './news-sync.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
@@ -161,6 +162,7 @@ const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactF
 const moderationService=createModeration({notifications:notificationService,HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
+const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
@@ -171,7 +173,7 @@ function publicResource(request,assets,routes){
  if(path.startsWith('/api/'))return publicApiPaths.has(path);
  if(/^\/events\/(?:new|[A-Za-z0-9_-]+\/edit)\/?$/.test(path))return false;
  // The copied reference library and all account/group documents remain restricted.
- if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
+ if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
  const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
@@ -209,6 +211,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin)});
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
+    else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/my-posts'&&request.method==='GET'){
      const posts=(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published').map(publicPost),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }
@@ -223,6 +226,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&request.method==='GET')response=await newsletterPdf(request,env,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(publicPost)});
+    else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId);
     else if(path==='/api/content'&&request.method==='POST'){
      await rateLimit(env,user,'publish',10,3600);
      const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important']);
@@ -296,6 +300,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(path.startsWith('/profile-media/'))response=await profileService.media(env,path);
     else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);
+    else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path);
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
     else{const target=routes[path]||(/^\/(events|posts)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
@@ -380,6 +385,23 @@ async function newsletterPdf(request,env,privateData){
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function publicPost(record){const {ownerId,...post}=record;return post;}
+async function postReactionsApi(request,env,user,id,requestId){
+ recordId(id);
+ if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+ const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();
+ if(!row||!canReadContent(user,await decrypt(env,row.payload,'record:content:'+id)))throw new HttpError(404,'Post not found.');
+ const choices=['👍','👍🏻','👍🏼','👍🏽','👍🏾','👍🏿','❤️','🙏','🙏🏻','🙏🏼','🙏🏽','🙏🏾','🙏🏿','😊','🎉','🤔'];
+ if(request.method==='POST'){
+  const input=await readBody(request,1024);exactFields(input,['emoji']);
+  if(input.emoji!==null&&!choices.includes(input.emoji))throw new HttpError(400,'Choose an available reaction.');
+  if(input.emoji===null)await env.DB.prepare('DELETE FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).run();
+  else await env.DB.prepare('INSERT INTO auronet_post_reactions (post_id,actor,emoji,updated_at) VALUES (?,?,?,?) ON CONFLICT(post_id,actor) DO UPDATE SET emoji=excluded.emoji,updated_at=excluded.updated_at').bind(id,user.actor,input.emoji,Date.now()).run();
+  await audit(env,user,'post.react','success',requestId);
+ }else if(request.method!=='GET')throw new HttpError(405,'Use GET or POST.');
+ const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count FROM auronet_post_reactions WHERE post_id=? GROUP BY emoji').bind(id).all();
+ const own=await env.DB.prepare('SELECT emoji FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).first();
+ return json({counts:Object.fromEntries(results.map(r=>[r.emoji,r.count])),mine:own?.emoji||null});
+}
 function validateEvent(input){
  exactFields(input,['title','category','startsAt','endsAt','repeated','recurrence','schedule','location','email','phone','description','image','links','sourceUrl','status','version']);
  if(!EVENT_CATEGORIES.includes(input.category)||!['Draft','Published','Archived'].includes(input.status)||typeof input.repeated!=='boolean')throw new HttpError(400,'Check the category and publishing status.');

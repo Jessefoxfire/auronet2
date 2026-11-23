@@ -17,10 +17,11 @@
  async function loadDrafts(){try{accountDrafts=(await window.AuroSecurity.request('/api/drafts')).drafts;draftsReady=true;draftError='';}catch(error){draftError=error.message;}if(['drafts','compose'].includes(currentRoute().name))renderSecondary();}
  function localHref(value){
   let url;try{url=new URL(value,location.origin);}catch{return '/';}
+  if(url.hostname==='aiis.auroville.org.in'&&trimmed(url.pathname)==='/bazaar')return '/buy-sell-donate/';
   if(url.hostname!==location.hostname&&url.hostname!=='auronet.auroville.biz')return value;
   const p=trimmed(url.pathname);
   if(p.startsWith('/sites/')||p.startsWith('/printpdf/')||/\.(pdf|docx?|xlsx?|zip|png|jpe?g)$/i.test(p))return value;
-  const fixed={'/front':'/','/front/member':'/?scope=private','/page/references':'/references/','/page/about-auroville':'/about/','/auronet-guidelines':'/guidelines/','/page/help':'/help/','/directory/userlist':'/directory/','/good-news-thank-you-notes':'/good-news/','/hot-topics':'/?tab=hot','/most-viewed':'/?tab=hot&sort=viewed','/issues':'/issues/','/blog':'/blogs/'};
+  const fixed={'/bazaar':'/buy-sell-donate/','/front':'/','/front/member':'/?scope=private','/page/references':'/references/','/page/about-auroville':'/about/','/auronet-guidelines':'/guidelines/','/page/help':'/help/','/directory/userlist':'/directory/','/good-news-thank-you-notes':'/good-news/','/hot-topics':'/?tab=hot','/most-viewed':'/?tab=hot&sort=viewed','/issues':'/issues/','/blog':'/blogs/'};
   if(fixed[p])return fixed[p];
   if(p.startsWith('/page/'))return '/references/'+p.split('/').pop()+'/';
   if(p.startsWith('/profile/'))return '/profile/';
@@ -39,13 +40,13 @@
   $$('a[href]').forEach(a=>{
    if(a.hasAttribute('data-external'))return;
    let u;try{u=new URL(a.href);}catch{return;}
-   if(u.hostname==='auronet.auroville.biz'||u.origin===location.origin){
+   if(u.hostname==='auronet.auroville.biz'||u.origin===location.origin||u.hostname==='aiis.auroville.org.in'&&trimmed(u.pathname)==='/bazaar'){
     const next=localHref(a.getAttribute('href'));
     if(!/^https?:/.test(next)){a.setAttribute('href',next);a.removeAttribute('target');a.removeAttribute('rel');}
    }
   });
  }
- const titleMap={moderation:'Join applications','news-notes':'News & Notes',library:'Library','privacy-security':'Privacy & Security',references:'References',about:'About Auroville',groups:'Groups',blogs:'Blogs',bazaar:'Bazaar',directory:'Directory',events:'Events',admin:'Administration',guidelines:'Auronet guidelines',help:'Help',profile:'My profile',security:'Security & backups',drafts:'My drafts',compose:'Create a post','good-news':'Good news & thank you',issues:'Group issues',posts:'Community post',resources:'Resources'};
+ const titleMap={moderation:'Join applications','news-notes':'News & Notes',library:'Library','privacy-security':'Privacy & Security',references:'References',about:'About Auroville',groups:'Groups',blogs:'Blogs',bazaar:'Buy / Sell / Donate','buy-sell-donate':'Buy / Sell / Donate',directory:'Directory',events:'Events',admin:'Administration',guidelines:'Auronet guidelines',help:'Help',profile:'My profile',security:'Security & backups',drafts:'My drafts',compose:'Create a post','good-news':'Good news & thank you',issues:'Group issues',posts:'Community post',resources:'Resources'};
  function currentRoute(){const bits=location.pathname.split('/').filter(Boolean);return {name:bits[0]||'home',slug:bits[1]||''};}
  function header(title,description,parent=''){
   return `<nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span>${parent?'<a href="/references/">References</a><span>/</span>':''}<span>${escapeHTML(title)}</span></nav><div class="local-page-heading"><div><span class="eyebrow">AUROVILLE COLLECTIVE</span><h1 tabindex="-1">${escapeHTML(title)}</h1><p>${escapeHTML(description)}</p></div>${icon('file')}</div>`;
@@ -72,7 +73,7 @@
  }
  function renderSecondary(){
   const {name,slug}=currentRoute();if(name==='home'||name==='front')return;
-  let html='';
+  let html='',selectedPost=null;
   if(['sign-in','create-account','forgot-password','account-action','account'].includes(name))html=window.AuroAccount.markup(name);
   else if(name==='events')html=window.AuroManagement.eventsMarkup();
   else if(name==='moderation')html=window.AuroModeration.markup();
@@ -95,17 +96,19 @@
   else if(['groups','directory'].includes(name)){
    const text={groups:['No working groups to display.','The copied working-group list has been cleared.'],directory:['No directory entries yet.','Member details have not been added to Auronet2.'],blogs:['No blog posts yet.','The copied blog posts have been cleared.'],'good-news':['No posts yet.','There are no good news or thank-you posts to display.']}[name];
    html=header(titleMap[name],{groups:'Connect around what matters to you.',directory:'The people and places of our community.',blogs:'Thoughts, stories, and personal perspectives.','good-news':'Small moments that make our community brighter.'}[name])+emptyPage(...text,name==='groups'?'users':'chat');
-  }else if(['bazaar'].includes(name)){
-   const title=titleMap[name],service='https://aiis.auroville.org.in/'+name;
-   html=header(title,name==='events'?'Gather, participate, and discover what’s happening.':'A place to exchange and share within the community.')+`<article class="service-panel">${icon(name==='events'?'calendar':'globe')}<h2>${title} service</h2><p>${name==='events'?'The live events calendar is provided by Auroville’s event service.':'Live listings are provided by Auroville’s bazaar service.'}</p><a class="local-action" href="${service}" target="_blank" rel="noopener" data-external>Open the ${name} service</a><small>Opens the separate Auroville service in a new tab.</small></article>`;
+  }else if(['bazaar','buy-sell-donate'].includes(name)){
+   html=header('Buy / Sell / Donate','Pass things on, find what you need, and share within our community.')+window.AuroMarketplace.markup();
   }else if(name==='issues'){
    const selected=issues.find(i=>i.url.split('/').filter(Boolean).pop()===slug);
    html=header(selected?.title||'Group issues','Updates and discussions in your groups.')+(selected?`<article class="reference-document"><p>${escapeHTML(selected.group)} · ${escapeHTML(selected.date)}</p><p>The full text of this issue has not been added to Auronet2.</p></article>`:`<div class="reference-document">${issues.map(i=>`<div class="issue-row"><span>${escapeHTML(i.group)} · ${escapeHTML(i.date)}</span><a href="${escapeHTML(localHref(i.url))}">${escapeHTML(i.title)}</a></div>`).join('')}</div>`);
   }else if(name==='posts'){
    const selected=[...groupPosts,...(data?.allContent||[])].find(p=>p.id===slug||p.url?.split('/').filter(Boolean).pop()===slug);
-   html=header(selected?.title||'Community post','')+`<article class="reference-document"><p>${escapeHTML(selected?selected.author+' · '+selected.date:'')}</p>${selected?.body?'<p class="plain-content">'+escapeHTML(selected.body)+'</p>':'<p>The full text of this post has not been added to Auronet2.</p>'}</article>`;
+   selectedPost=selected;
+   html=header(selected?.title||'Community post','')+`<article class="reference-document"><p>${escapeHTML(selected?selected.author+' · '+selected.date:'')}</p>${selected?.body?'<p class="plain-content">'+escapeHTML(selected.body)+'</p>':'<p>The full text of this post has not been added to Auronet2.</p>'}${selected?.body?window.AuroPostActions?.markup(selected)||'':''}</article>`;
   }else html=header('Resources','Community information.')+emptyPage('This resource is not available yet','Return to the reference library to browse the available documents.');
   page.innerHTML=html;page.dataset.routeKey=location.pathname+location.search;document.title=(titleMap[name]||'Reference document')+' | Auronet2';localizeLinks();
+  if(name==='posts'&&selectedPost?.body)window.AuroPostActions?.bind(selectedPost,page.querySelector('.post-actions'));
+  if(['bazaar','buy-sell-donate'].includes(name))window.AuroMarketplace.bind(page.querySelector('.marketplace'));
   if(name==='references'&&!slug)bindReferenceSearch();
   if(name==='news-notes')window.AuroNewsletterSearch.bindReader();
   if(name==='profile')window.AuroProfile.bind();
@@ -145,7 +148,7 @@
   const {name}=currentRoute(),home=name==='home'||name==='front';
   $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
   $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=u.origin===location.origin&&(home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===name);a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
-  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','sign-in','create-account','forgot-password','account-action','account'].includes(name)||page.dataset.routeKey!==location.pathname+location.search))renderSecondary();if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
+  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','bazaar','buy-sell-donate','sign-in','create-account','forgot-password','account-action','account'].includes(name)||page.dataset.routeKey!==location.pathname+location.search))renderSecondary();if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
  }
  function go(href,push=true){
   const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;

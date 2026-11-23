@@ -36,7 +36,7 @@
      const value=await send('sign-up',{name:String(data.get('name')).trim(),community:String(data.get('community')).trim(),country:String(data.get('country')).trim(),communityStatus:String(data.get('communityStatus')),email:String(data.get('email')).trim(),password:String(data.get('password'))},configuration);
      form.reset();location.assign('/account/?request=submitted');
     }else if(name==='sign-in'){
-     await send('sign-in',{email:String(data.get('email')).trim(),password:String(data.get('password'))},configuration);form.reset();location.replace('/');
+     await send('sign-in',{email:String(data.get('email')).trim(),password:String(data.get('password'))},configuration);form.reset();const requested=new URLSearchParams(location.search).get('return_to')||'';location.replace(/^\/posts\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\/$/.test(requested)?requested:'/');
     }else if(name==='forgot-password'){
      const value=await send('reset-password',{email:String(data.get('email')).trim()},configuration);status.textContent=value.message;form.reset();
     }else{
