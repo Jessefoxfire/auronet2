@@ -10,6 +10,16 @@ import {createNewsSync} from './news-sync.js';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+async function gatewayRequest(request,env){
+ const value=request.headers.get('x-auronet-gateway-ip');if(!value)return request;
+ const parts=value.split('.'),secret=env.EVENT_AI_BRIDGE_SECRET;
+ if(typeof secret!=='string'||secret.length!==64||parts.length!==3||!/^\d{13}$/.test(parts[0])||Math.abs(Date.now()-Number(parts[0]))>60000||!/^[A-Za-z0-9_-]{3,64}$/.test(parts[1])||!/^[A-Za-z0-9_-]{43}$/.test(parts[2]))throw new HttpError(403,'The site connection could not be verified.');
+ const url=new URL(request.url),payload=`auronet-gateway-ip:v1:${parts[0]}:${parts[1]}:${request.method}:${url.pathname}${url.search}`,key=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+ const decode=value=>unb64(value.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-value.length%4)%4));
+ let valid=false,ip;try{valid=await crypto.subtle.verify('HMAC',key,decode(parts[2]),encoder.encode(payload));ip=decoder.decode(decode(parts[1]));}catch{}
+ if(!valid||!(/^[0-9a-fA-F:.]{3,45}$/.test(ip)))throw new HttpError(403,'The site connection could not be verified.');
+ const headers=new Headers(request.headers);headers.set('cf-connecting-ip',ip);headers.delete('x-auronet-gateway-ip');return new Request(request,{headers});
+}
 const json = (value, status = 200, headers = {}) => new Response(JSON.stringify(value), {status, headers:{'content-type':'application/json; charset=utf-8', ...headers}});
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const unb64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
@@ -165,6 +175,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
   let response;
   try{
+   request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname);
    else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname))){
