@@ -5,8 +5,7 @@
  const stage=card.parentElement,motion=matchMedia('(prefers-reduced-motion: reduce)');
  let timer,phaseTimer,dayTimer,phase='visible',hovered=false,focused=false;
  for(let i=1;i<=6;i++){const puff=document.createElement('span');puff.className='quote-smoke quote-smoke-'+i;puff.setAttribute('aria-hidden','true');stage.append(puff);}
- const sparkle=document.createElementNS('http://www.w3.org/2000/svg','svg');sparkle.setAttribute('viewBox','0 0 24 24');sparkle.setAttribute('aria-hidden','true');sparkle.innerHTML='<path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Z"/><path d="M20 2v4m-2-2h4"/>';
- replay.replaceChildren(sparkle,document.createTextNode('Show today’s quote again'));replay.setAttribute('aria-label','Show me the quote of the day again');
+ replay.textContent='Show today’s quote again';replay.setAttribute('aria-label','Show me the quote of the day again');
  function duration(){return Math.max(18000,Math.min(45000,(card.querySelector('p').textContent.trim().split(/\s+/).length/180)*60000+6000));}
  function schedule(){clearTimeout(timer);if(phase==='visible'&&!hovered&&!focused&&!document.hidden)timer=setTimeout(hide,duration());}
  function finishHide(){phase='hidden';stage.classList.remove('quote-leaving');stage.classList.add('quote-hidden');card.inert=true;card.setAttribute('aria-hidden','true');replay.hidden=false;}

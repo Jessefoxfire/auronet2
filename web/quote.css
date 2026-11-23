@@ -1,5 +1,5 @@
 /* An illuminated quotation card; smoke is decorative and never blocks input. */
-.banner-inner{padding-bottom:78px}
+.banner-inner{padding-bottom:60px}
 .banner-inner .banner-quote{display:block;position:absolute;left:50%;top:calc(50% - 20px);width:min(420px,calc(100% - 40px));min-width:0;transform:translate(-50%,-50%) scale(.7);transform-origin:center;z-index:5;isolation:isolate}
 .banner-inner .banner-quote blockquote{display:block;position:relative;width:100%;max-width:none;margin:0;padding:28px 30px 26px;border:2px solid #fffdf5;border-radius:30px;background:linear-gradient(130deg,#fff7e9f5,#f5eee8f2 65%,#ece8def5);box-shadow:0 12px 36px #172e3438,inset 0 1px 0 #fff;backdrop-filter:blur(12px);color:#283a45;opacity:1;visibility:visible;transition:none;overflow-wrap:break-word}
 .banner-inner .banner-quote .quote-mark{display:block;position:static;padding:0;margin:0 0 8px;background:none;color:#ca952b;font:76px/.7 Georgia,'Times New Roman',serif;text-shadow:none;height:42px}
@@ -20,13 +20,13 @@
 .quote-leaving .quote-smoke{animation:quote-smoke-out 1.8s ease-out both}
 @keyframes quote-dissolve{0%{opacity:1;filter:blur(0);transform:translateY(0) scale(1)}35%{opacity:.85}100%{opacity:0;filter:blur(15px);transform:translateY(-8px) scale(1.04)}}
 @keyframes quote-smoke-out{0%{opacity:0;transform:translate(0,0) scale(.6)}35%{opacity:.9}100%{opacity:0;transform:translate(var(--drift-x),var(--drift-y)) scale(1.65)}}
-.banner-inner .quote-replay{display:inline-flex;align-items:center;justify-content:center;gap:10px;position:absolute;left:50%;bottom:14px;top:auto;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);min-height:44px;margin:0;padding:10px 19px;border:1px solid #ead4a3b3;border-radius:999px;background:linear-gradient(135deg,#204b3fe8,#14382fe8);backdrop-filter:blur(8px);box-shadow:0 5px 18px #102f3540,inset 0 1px 0 #fff2;color:#fbefd4;font-size:14px;line-height:1.4;font-weight:500;text-decoration:none;text-shadow:none;transition:background .2s,box-shadow .2s}
-.banner-inner .quote-replay:hover{background:#2d584a;box-shadow:0 7px 23px #102f3559,inset 0 1px 0 #fff3;color:#fff7e8}
+.banner-inner .quote-replay{display:inline-flex;align-items:center;justify-content:center;position:absolute;left:50%;bottom:14px;top:auto;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);min-height:28px;margin:0;padding:4px 12px;border:1px solid #dbe7db66;border-radius:999px;background:#173d3280;backdrop-filter:blur(6px);box-shadow:none;color:#edf2e8;font-size:12px;line-height:1.4;font-weight:400;text-decoration:none;text-shadow:none;transition:background .2s,border-color .2s}
+.banner-inner .quote-replay:hover{background:#173d32c9;border-color:#dbe7dba6;color:#fff}
 .banner-inner .quote-replay:focus-visible{outline:3px solid #ffebaf;outline-offset:4px}
 .banner-inner .quote-replay[hidden]{display:none}
-.quote-replay svg{width:22px;height:22px;flex-shrink:0;fill:none;stroke:#ebc978;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:1200px) and (min-width:971px){.banner-inner .banner-quote blockquote{padding:24px}.banner-inner .banner-quote blockquote p{font-size:23px}}
 @media(max-width:970px){.banner-inner .banner-quote{display:block;position:absolute;left:50%;top:calc(50% - 20px);width:min(620px,calc(100% - 40px));transform:translate(-50%,-50%) scale(.7);z-index:5}.banner-inner .banner-quote blockquote{max-height:min(65dvh,420px);overflow:auto}.banner-inner .quote-replay{display:inline-flex}.banner-inner .quote-replay[hidden]{display:none}}
-@media(max-width:480px){.banner-inner .banner-quote{width:calc(100% - 32px)}.banner-inner .banner-quote blockquote{padding:25px 24px;border-radius:26px}.banner-inner .banner-quote blockquote p{font-size:24px;margin-bottom:22px}.banner-inner .banner-quote cite{font-size:12px;letter-spacing:.17em}.banner-inner .quote-replay{font-size:14px;padding:10px 16px}}
+@media(max-width:480px){.banner-inner .banner-quote{width:calc(100% - 32px)}.banner-inner .banner-quote blockquote{padding:25px 24px;border-radius:26px}.banner-inner .banner-quote blockquote p{font-size:24px;margin-bottom:22px}.banner-inner .banner-quote cite{font-size:12px;letter-spacing:.17em}.banner-inner .quote-replay{font-size:12px;padding:4px 12px}}
 @media(prefers-reduced-motion:reduce){.quote-smoke{display:none}.quote-leaving blockquote{animation:none!important;filter:none!important;transform:none!important}}
 @media(min-width:971px){.banner-inner>.community-photo-slot{grid-column:3}}
+.banner-inner .quote-replay::before{content:"";position:absolute;inset:-8px 0}
