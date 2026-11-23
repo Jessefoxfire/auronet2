@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const root=process.cwd(),web=path.join(root,'web');
 const assets={},routes={};
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.woff2':'font/woff2','.webp':'image/webp'};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.woff2':'font/woff2','.webp':'image/webp'};
 const excluded=new Set(['golden-dawn-at-matrimandir.png','publish-groups.json','auronet2-golden-flower-wordmark.png','auronet2-golden-flower-wordmark-white.png','gold-five-petal-emblem.png']);
 function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
  const file=path.join(dir,entry.name);if(entry.isSymbolicLink())throw Error('Symlinks are not permitted');

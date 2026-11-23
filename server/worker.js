@@ -54,7 +54,7 @@ function headers(nonce) {
    "default-src 'none'", `script-src ${nonce?"'nonce-"+nonce+"' 'strict-dynamic'":"'self'"}`, "script-src-attr 'none'",
    "style-src 'self' https://fonts.googleapis.com", "style-src-attr 'none'", "font-src 'self' https://fonts.gstatic.com",
    "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://aiis.auroville.org.in https://upload.wikimedia.org",
-   "connect-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+   "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
   'Strict-Transport-Security':'max-age=31536000', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
@@ -162,6 +162,8 @@ const moderationService=createModeration({notifications:notificationService,Http
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
+// Installation assets contain no membership or community data.
+const pwaAssets=new Set(['/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
 function publicResource(request,assets,routes){
  const url=new URL(request.url),path=url.pathname;
  if(!['GET','HEAD'].includes(request.method)||url.searchParams.get('scope')==='private')return false;
@@ -182,7 +184,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx);
-   else if(!publicAccess&&['GET','HEAD'].includes(request.method)&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname))){
+   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));}
@@ -313,6 +315,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
+  if(url.pathname==='/sw.js'&&response.status===200)response.headers.set('Service-Worker-Allowed','/');
   if(user?.nativeCookie)response.headers.set('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
