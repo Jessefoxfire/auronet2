@@ -1029,7 +1029,7 @@ async function sessionInfo(env,user,origin){return user.isPublic?{displayName:us
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
  return {async fetch(request,env,ctx) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
-  let response;
+  let response,bootstrapped=false;
   try{
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
@@ -1162,7 +1162,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
      let html=decoder.decode(bytes);
-     if(target==='/index.html'&&!user.isPublic){const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(items=>items.filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
+     if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(items=>items.filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
      bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
     response=new Response(bytes,{headers:{'content-type':asset.type}});}
@@ -1188,7 +1188,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
   // Bounded housekeeping is not on the request's critical path. No content is included in logs.
   // A session check can wake the outbox, but cannot choose recipients or create mail.
-  if(request.method==='GET'&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(notificationService.pump(env).catch(()=>console.error(JSON.stringify({event:'auronet.mail.maintenance.failure',requestId}))));
+  if(request.method==='GET'&&(url.pathname==='/api/session'||bootstrapped)&&ctx?.waitUntil)ctx.waitUntil(notificationService.pump(env).catch(()=>console.error(JSON.stringify({event:'auronet.mail.maintenance.failure',requestId}))));
   if(user&&!user.isPublic&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
