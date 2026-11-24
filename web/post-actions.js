@@ -15,7 +15,7 @@
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});update();dialog.showModal();
  }
  async function bind(post,root,initialState){
-  if(!root)return;root.querySelector('.post-share-button').onclick=()=>openShare(post);
+  if(!root)return;if(post.kind!=='external-news')root.id='reactions';root.querySelector('.post-share-button').onclick=()=>openShare(post);
   const group=root.querySelector('.post-reactions'),status=root.querySelector('.post-reaction-status');let state=initialState||{counts:{},mine:null},loaded=!!initialState,busy=false,dismiss=null,picker=null,opener=null;
   const variants=(base,hasTones)=>hasTones?tones.map(t=>base+t):[base];
   function closePicker(){if(picker){picker.remove();picker=null;}if(opener)opener.setAttribute('aria-expanded','false');if(dismiss){document.removeEventListener('pointerdown',dismiss);dismiss=null;}}
@@ -31,8 +31,8 @@
    }
 
   }
-  async function send(emoji){if(busy||!loaded)return;busy=true;draw();try{const result=await window.AuroSecurity.request((post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions',{method:'POST',data:{emoji}});if(!root.isConnected)return;state=result;post.onReactions?.(result);status.textContent=emoji?'Reaction added.':'Reaction removed.';return true;}catch(error){if(root.isConnected)status.textContent=error.message;}finally{busy=false;if(root.isConnected)draw();}}
-  draw();if(initialState){status.textContent='';return;}try{const result=await window.AuroSecurity.request((post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions');if(!root.isConnected)return;state=result;loaded=true;for(const [base,,hasTones] of choices)if(hasTones&&variants(base,true).includes(state.mine))preferredTone=state.mine.slice(base.length);status.textContent='';draw();}catch(error){if(root.isConnected)status.textContent=error.message;}
+  async function send(emoji){if(busy||!loaded)return;busy=true;draw();try{const result=await window.AuroSecurity.request((post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions',{method:'POST',data:{emoji}});if(!root.isConnected)return;state=result;post.onReactions?.(result);if(post.kind!=='external-news')window.updatePostActivity?.(post.id,{reactionCount:Object.values(result.counts||{}).reduce((n,value)=>n+Number(value),0)});if(post.kind!=='external-news')window.updatePostActivity?.(post.id,{reactionCount:Object.values(result.counts||{}).reduce((n,count)=>n+Number(count||0),0)});status.textContent=emoji?'Reaction added.':'Reaction removed.';return true;}catch(error){if(root.isConnected)status.textContent=error.message;}finally{busy=false;if(root.isConnected)draw();}}
+  draw();if(initialState){status.textContent='';return;}try{const result=await window.AuroSecurity.request((post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions');if(!root.isConnected)return;state=result;if(post.kind!=='external-news')window.updatePostActivity?.(post.id,{reactionCount:Object.values(result.counts||{}).reduce((n,count)=>n+Number(count||0),0)});loaded=true;for(const [base,,hasTones] of choices)if(hasTones&&variants(base,true).includes(state.mine))preferredTone=state.mine.slice(base.length);status.textContent='';draw();if(post.kind!=='external-news'&&location.hash==='#reactions')root.scrollIntoView({block:'start'});}catch(error){if(root.isConnected)status.textContent=error.message;}
  }
  window.AuroPostActions={markup,bind,shareLink,shareText};
 })();

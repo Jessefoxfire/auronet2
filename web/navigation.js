@@ -107,10 +107,10 @@
   }else if(name==='posts'){
    const selected=[...groupPosts,...(data?.allContent||[])].find(p=>p.id===slug||p.url?.split('/').filter(Boolean).pop()===slug);
    selectedPost=selected;
-   html=header(selected?.title||'Community post','')+`<article class="reference-document post-detail">${selected?window.AuroPostEditor.controlsMarkup(selected):''}<p>${escapeHTML(selected?selected.author+' · '+selected.date:'')}</p>${selected?.body?'<p class="plain-content">'+escapeHTML(selected.body)+'</p>':'<p>The full text of this post has not been added to Auronet2.</p>'}${selected?window.AuroPostEditor.mediaMarkup(selected):''}${selected?.body?window.AuroPostActions?.markup(selected)||'':''}</article>`;
+   html=header(selected?.title||'Community post','')+`<article class="reference-document post-detail">${selected?window.AuroPostEditor.controlsMarkup(selected):''}<p>${escapeHTML(selected?selected.author+' · '+selected.date:'')}</p>${selected?.body?'<p class="plain-content">'+escapeHTML(selected.body)+'</p>':'<p>The full text of this post has not been added to Auronet2.</p>'}${selected?window.AuroPostEditor.mediaMarkup(selected):''}${selected?.body?window.AuroPostActions?.markup(selected)||'':''}</article>${selected?window.AuroPostComments.markup():''}`;
   }else html=header('Resources','Community information.')+emptyPage('This resource is not available yet','Return to the reference library to browse the available documents.');
-  page.innerHTML=html;page.dataset.routeKey=location.pathname+location.search;document.title=(titleMap[name]||'Reference document')+' | Auronet2';localizeLinks();
-  if(name==='posts'&&selectedPost)window.AuroPostEditor.bindPost(selectedPost,page.querySelector('.post-detail'));
+  page.innerHTML=html;page.dataset.routeKey=location.pathname+location.search;page.dataset.postVersion=String(selectedPost?.version||'');document.title=(titleMap[name]||'Reference document')+' | Auronet2';localizeLinks();
+  if(name==='posts'&&selectedPost){window.AuroPostEditor.bindPost(selectedPost,page.querySelector('.post-detail'));window.AuroPostComments.bind(selectedPost,page.querySelector('.post-comments'));}
   if(name==='posts'&&selectedPost?.body)window.AuroPostActions?.bind(selectedPost,page.querySelector('.post-actions'));
   if(['bazaar','buy-sell-donate'].includes(name))window.AuroMarketplace.bind(page.querySelector('.marketplace'));
   if(name==='references'&&!slug)bindReferenceSearch();
@@ -153,10 +153,10 @@
  }
  function sync(){
   ensureRouteResources();
-  const {name}=currentRoute(),home=name==='home'||name==='front';
+  const {name,slug}=currentRoute(),home=name==='home'||name==='front',postVersion=name==='posts'?String([...groupPosts,...(data?.allContent||[])].find(p=>p.id===slug)?.version||''):'';
   $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
   $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=u.origin===location.origin&&(home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===name);a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
-  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','bazaar','buy-sell-donate','sign-in','create-account','forgot-password','account-action','account'].includes(name)||page.dataset.routeKey!==location.pathname+location.search))renderSecondary();if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
+  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','bazaar','buy-sell-donate','sign-in','create-account','forgot-password','account-action','account','posts'].includes(name)||page.dataset.routeKey!==location.pathname+location.search||name==='posts'&&page.dataset.postVersion!==postVersion))renderSecondary();if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
  }
  function go(href,push=true){
   const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;
