@@ -3,6 +3,11 @@ export function createProfile({HttpError,json,readBody,exactFields,encrypt,decry
  const emojis=['🙂','😊','😎','🤗','🧑','👩','👨','🧘','🌻','🌸','🌺','🪷','🌿','🌳','🌴','🍀','🌍','☀️','🌈','⭐','✨','💚','🕊️','🦋','🐝','🐬','🐢','🐘','🦚','🐱','🐶','🦊','🎨','🎵','📚','🚲','🏡','🔥','🌊','🏵️'];
  const key=actor=>'profile:'+actor;
  async function read(env,actor){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key(actor)).first();return row?await decrypt(env,row.value,key(actor)):{avatar:{kind:'initial'}};}
+ async function readMany(env,actors){
+  const profiles=new Map(),unique=[...new Set(actors)];
+  for(let i=0;i<unique.length;i+=80){const keys=unique.slice(i,i+80).map(key),{results}=await env.DB.prepare('SELECT key,value FROM auronet_settings WHERE key IN ('+keys.map(()=>'?').join(',')+')').bind(...keys).all();await Promise.all(results.map(async row=>profiles.set(row.key.slice(8),(await decrypt(env,row.value,row.key)).avatar)));}
+  return profiles;
+ }
  async function save(env,user,avatar,requestId){
   const prior=await read(env,user.actor),profile={avatar};
   await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key(user.actor),await encrypt(env,profile,key(user.actor))).run();
@@ -49,5 +54,5 @@ export function createProfile({HttpError,json,readBody,exactFields,encrypt,decry
   }throw new HttpError(404,'Not found.');
  }
  async function media(env,path){const match=path.match(/^\/profile-media\/([A-Za-z0-9_-]{43})\/([a-f0-9-]{36})\.jpg$/);if(!match)throw new HttpError(404,'Photo not found.');const profile=await read(env,match[1]);if(profile.avatar.kind!=='upload'||profile.avatar.src!==path)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1).replace('profile-media/','profile-photos/'));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
- return {api,read,media};
+ return {api,read,readMany,media};
 }

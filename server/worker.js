@@ -223,7 +223,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/my-posts'&&request.method==='GET'){
-     const posts=(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published').map(p=>publicPost(p,user)),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
+     const posts=await publicPosts(env,(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published'),user),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }
     else if(path.startsWith('/api/moderation/'))response=await moderationService.api(request,env,user,path,requestId,ctx);
     else if(path==='/api/admin/event-image'&&request.method==='POST'){requireAdmin(user);response=await carouselService.eventUpload(request,env,user,requestId);}
@@ -235,7 +235,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/search'&&request.method==='GET')response=await newsletterSearch.search(request,env,privateData);
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&['GET','HEAD'].includes(request.method))response=await newsletterPdf(request,env,privateData);
-    else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,(await records(env,'content')).filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user)))});
+    else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,await publicPosts(env,(await records(env,'content')).filter(p=>canReadContent(user,p)),user))});
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}\/delete)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId);
     else if(path==='/api/content/photo'&&request.method==='POST')response=await postPhotoUpload(request,env,user,requestId);
@@ -251,7 +251,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      await audit(env,user,'content.publish','success',requestId);
      const followUp=async()=>{if(saved.visibility==='Public')try{await memberNotifications.emit(env,{id:'post:'+id,event:input.important?'bulletins':'news',title:saved.title,path:'/posts/'+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}};
      if(ctx?.waitUntil)ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));else await followUp();
-     response=json({post:publicPost(saved,user)},201);
+     response=json({post:await publicPostWithAvatar(env,saved,user)},201);
     }
     else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
     else if(path==='/api/carousel'&&request.method==='GET')response=json({photos:await carouselService.photos(env)});
@@ -324,7 +324,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
      let html=decoder.decode(bytes);
-     if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(items=>withPostActivity(env,items.filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user)))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
+     if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(async items=>withPostActivity(env,await publicPosts(env,items.filter(p=>canReadContent(user,p)),user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
      bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
     response=new Response(bytes,{headers:{'content-type':asset.type}});}
@@ -421,7 +421,12 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}
-function publicPost(record,user){const {ownerId,...post}=record;return {...post,canEdit:canManagePost(record,user)};}
+function publicPost(record,user){const {ownerId,...post}=record;return {...post,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
+async function publicPosts(env,records,user){
+ const owners=[...new Set(records.map(post=>post.ownerId).filter(Boolean))],actors=new Map(await Promise.all(owners.map(async id=>[id,await digest(env,id)]))),avatars=await profileService.readMany(env,[...actors.values()]);
+ return records.map(record=>({...publicPost(record,user),authorAvatar:avatars.get(actors.get(record.ownerId))||{kind:'initial'}}));
+}
+async function publicPostWithAvatar(env,record,user){return (await publicPosts(env,[record],user))[0];}
 function validatePostMedia(input){
  const image=textField(input.image||'',120),video=safeLink(textField(input.video||'',2000)),link=safeLink(textField(input.link||'',2000));
  if(image&&!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image))throw new HttpError(400,'Choose an uploaded post image.');
@@ -451,8 +456,8 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  else{const media=Object.fromEntries(['image','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));if(input.important!==undefined){requireAdmin(user);if(typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important&&old.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');data.priority=input.important?'Top story':'Normal';}}
  const post=await saveRecord(env,user,'content',match[1],data,input.version);await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
  const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
- if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:publicPost(post,user),backupPending:true});}
- return json({post:publicPost(post,user),backupSaved:await followUp()});
+ if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:await publicPostWithAvatar(env,post,user),backupPending:true});}
+ return json({post:await publicPostWithAvatar(env,post,user),backupSaved:await followUp()});
 }
 async function suggestionApi(request,env,user,ctx,requestId){
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
@@ -600,7 +605,7 @@ async function managementApi(request,env,user,privateData,path,requestId,ctx){
  const saved=await saveRecord(env,user,kind,id,data,version);
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
  const followUp=async()=>{if(saved.status==='Published'&&previous?.status!=='Published'&&(kind==='event'||kind==='content'&&saved.visibility==='Public'))try{await memberNotifications.emit(env,{id:(kind==='event'?'event:':'post:')+id,event:kind==='event'?'events':saved.priority==='Top story'?'bulletins':'news',title:saved.title,path:(kind==='event'?'/events/':'/posts/')+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
- if(kind==='content'&&ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({record:saved,post:publicPost(saved,user),backupPending:true},method==='POST'?201:200);}
+ if(kind==='content'&&ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({record:saved,post:await publicPostWithAvatar(env,saved,user),backupPending:true},method==='POST'?201:200);}
  const backupSaved=await followUp();
  return json({record:saved,backupSaved},method==='POST'?201:200);
 }

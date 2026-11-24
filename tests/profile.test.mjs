@@ -37,3 +37,15 @@ test('The automatic profile list includes only the current account’s published
  const mine=await (await h.request('/api/my-posts')).json(),theirs=await (await h.request('/api/my-posts',{},member)).json();assert.equal(mine.posts.length,2);assert.equal(mine.events.length,1);assert.equal(theirs.posts.length,2);assert.equal(theirs.events.length,1);assert.ok(mine.posts.every(p=>p.author==='Jesse'));assert.ok(theirs.posts.every(p=>p.author==='Member'));assert.ok(!mine.posts.some(p=>theirs.posts.some(t=>t.id===p.id)));assert.ok(!mine.events.some(e=>theirs.events.some(t=>t.id===e.id)));assert.ok(!JSON.stringify(mine).includes('owner-subject'));assert.equal((await h.request('/api/my-posts',{},{})).status,401);
  }finally{h.close();}
 });
+test('Post avatars follow the actual author and stay current after profile changes and administrator edits',async()=>{
+ const h=harness();try{const admin=await session(h),user=await memberSession(h),post={title:'My community post',body:'A community conversation.',type:'Article',visibility:'Public',group:''};
+  for(const [identity,token,emoji] of [[owner,admin.csrfToken,'🦊'],[member,user.csrfToken,'🌻']])assert.equal((await h.request('/api/profile',{method:'PUT',token,data:{kind:'emoji',emoji}},identity)).status,200);
+  const own=(await(await h.request('/api/content',{method:'POST',token:admin.csrfToken,data:post})).json()).post,theirs=(await(await h.request('/api/content',{method:'POST',token:user.csrfToken,data:post},member)).json()).post;
+  assert.equal(own.authorAvatar.emoji,'🦊');assert.equal(theirs.authorAvatar.emoji,'🌻');assert.equal(own.ownerId,undefined);
+  let list=(await(await h.request('/api/content',{},member)).json()).posts;assert.equal(list.find(p=>p.id===own.id).authorAvatar.emoji,'🦊');assert.equal(list.find(p=>p.id===own.id).isAuthor,false);assert.equal(list.find(p=>p.id===theirs.id).isAuthor,true);assert.ok(!JSON.stringify(list).includes('owner-subject'));
+  const edited=await h.request('/api/content/'+theirs.id,{method:'PUT',token:admin.csrfToken,data:{version:theirs.version,title:'Edited by admin',body:theirs.body}});assert.equal(edited.status,200);assert.equal((await edited.json()).post.authorAvatar.emoji,'🌻');
+  await h.request('/api/profile',{method:'PUT',token:admin.csrfToken,data:{kind:'emoji',emoji:'🌿'}});list=(await(await h.request('/api/content',{},member)).json()).posts;assert.equal(list.find(p=>p.id===own.id).authorAvatar.emoji,'🌿');
+  const form=new FormData();form.set('photo',new Blob([fs.readFileSync('web/assets/community-together.jpg')],{type:'image/jpeg'}),'profile.jpg');const saved=await(await h.request('/api/profile/photo',{method:'POST',token:admin.csrfToken,form})).json();list=(await(await h.request('/api/content',{},member)).json()).posts;assert.equal(list.find(p=>p.id===own.id).authorAvatar.src,saved.profile.avatar.src);
+  await h.request('/api/profile',{method:'PUT',token:user.csrfToken,data:{kind:'initial'}},member);assert.equal((await(await h.request('/api/content')).json()).posts.find(p=>p.id===theirs.id).authorAvatar.kind,'initial');assert.equal((await h.request('/api/content',{},{})).status,401);
+ }finally{h.close();}
+});
