@@ -28,16 +28,6 @@
       "image": "/assets/news-fe1f1b51-5edc-4f83-a501-e04ce9e86b1e.webp"
     },
     {
-      "id": "ab0479d7-172d-42b3-87d8-cb1553de4738",
-      "title": "Mango Hill Hotels Eyes National Expansion Amid Winter Travel Boom",
-      "publisher": "Big News Network.com",
-      "publishedAt": 1795003560000,
-      "url": "https://news.google.com/rss/articles/CBMisAFBVV95cUxPQ0w2Mi1KUE4zR1RuWmVURUNIMURFVDRrWWk1UG9tUVU1elViT1BuU3U4eXoxTXU0THRabFB5N19ySEx1SUdSVkxLdTVhM3gwbFo0MlB6am5NWHdrVmRXZlMtMXUweTBjUWcxYWxxcEFaTWpiOWdSay14NjZDQ2drMTdjcGxsVU1weHFDOFlRb0lVV0xJRk9ZNkZueVZ5OFZVXzhsUFV2OExBektPbkJybg",
-      "kind": "external-news",
-      "originalUrl": "https://www.bignewsnetwork.com/news/279440801/mango-hill-hotels-eyes-national-expansion-amid-winter-travel-boom",
-      "previewCheckedAt": 1795493823239
-    },
-    {
       "id": "d5ef5c79-8631-453b-ab45-d59b1046f0fe",
       "title": "Gujarat Deputy Chief Minister visits Auroville, tours township’s cultural landmarks",
       "publisher": "The Hindu",
@@ -145,6 +135,12 @@
       "kind": "external-news",
       "originalUrl": "https://www.team-bhp.com/news/weekend-drive-tata-safari-visiting-pondicherry-after-decade",
       "previewCheckedAt": 1795493824586
+    }
+  ],
+  "excludedStories": [
+    {
+      "id": "ab0479d7-172d-42b3-87d8-cb1553de4738",
+      "title": "Mango Hill Hotels Eyes National Expansion Amid Winter Travel Boom"
     }
   ]
 }

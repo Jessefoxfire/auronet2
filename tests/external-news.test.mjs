@@ -41,3 +41,11 @@ test('Publisher previews are cached across feed refreshes, and news images retai
   const user=await (await h.request('/api/session')).json();assert.equal((await h.request('/api/external-news/'+first.stories[0].id+'/reactions',{method:'POST',token:user.csrfToken,data:{emoji:'🙏🏽'}})).status,200);
  }finally{h.sqlite.close();}
 });
+
+test('An editorial removal hides cached and refreshed copies, including a syndicated headline with a different ID',async()=>{
+ const stories=await parseAurovilleNews(xml),seed={checkedAt:Date.now(),stories,excludedStories:[{id:stories[0].id,title:stories[0].title}]},h=harness(seed);
+ try{
+  h.env.EXTERNAL_NEWS_FETCH=async()=>new Response('Unavailable',{status:503});const cached=await (await h.request('/api/external-news')).json();assert.deepEqual(cached.stories.map(s=>s.id),[stories[1].id]);assert.equal((await h.request('/api/external-news/'+stories[0].id)).status,404);assert.equal((await h.request('/api/external-news/'+stories[0].id+'/reactions')).status,404);
+  h.env.EXTERNAL_NEWS_FETCH=async()=>new Response('<rss>'+item('NEWLINK','Auroville &amp; its community')+item('DEF456','Auroville architecture','Sat, 21 Nov 2026 08:00:00 GMT')+'</rss>');h.sqlite.prepare("UPDATE auronet_settings SET value='0' WHERE key='external-news-refresh-until'").run();const updated=await (await h.request('/api/external-news')).json();assert.deepEqual(updated.stories.map(s=>s.id),[stories[1].id]);
+ }finally{h.sqlite.close();}
+});
