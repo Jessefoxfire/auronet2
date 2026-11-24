@@ -236,7 +236,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&['GET','HEAD'].includes(request.method))response=await newsletterPdf(request,env,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,await publicPosts(env,(await records(env,'content')).filter(p=>canReadContent(user,p)),user))});
-    else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}\/delete)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId);
+    else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}(?:\/delete)?)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId);
     else if(path==='/api/content/photo'&&request.method==='POST')response=await postPhotoUpload(request,env,user,requestId);
     else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId,ctx);
@@ -485,16 +485,20 @@ async function withPostActivity(env,posts){
  return posts.map(post=>({...post,commentCount:commentsById.get(post.id)||0,reactionCount:reactionsById.get(post.id)||0}));
 }
 async function postCommentsApi(request,env,user,path,requestId){
- const match=path.match(/^\/api\/posts\/([a-f0-9-]{36})\/comments(?:\/([a-f0-9-]{36})\/delete)?$/),[,id,commentId]=match;recordId(id);
+ const match=path.match(/^\/api\/posts\/([a-f0-9-]{36})\/comments(?:\/([a-f0-9-]{36})(\/delete)?)?$/),[,id,commentId,remove]=match;recordId(id);
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first(),post=row?await decrypt(env,row.payload,'record:content:'+id):null;
  if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');
- if(request.method==='POST'){
+ if(request.method==='PUT'&&commentId&&!remove){
+  await rateLimit(env,user,'post-comment-edit',30,600);const input=await readBody(request,10000);exactFields(input,['text']);if(typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');
+  const old=await env.DB.prepare("SELECT payload FROM auronet_post_comments WHERE id=? AND post_id=? AND owner_actor=? AND status='Visible'").bind(commentId,id,user.actor).first();if(!old)throw new HttpError(404,'Comment not found.');
+  const comment=await decrypt(env,old.payload,'post-comment:'+commentId),payload=await encrypt(env,{...comment,text:input.text.trim(),editedAt:Date.now()},'post-comment:'+commentId),result=await env.DB.prepare("UPDATE auronet_post_comments SET payload=? WHERE id=? AND post_id=? AND owner_actor=? AND status='Visible'").bind(payload,commentId,id,user.actor).run();if(!result.meta.changes)throw new HttpError(404,'Comment not found.');await audit(env,user,'post.comment.edit','success',requestId);
+ }else if(request.method==='POST'&&(!commentId||remove)){
   if(commentId){const input=await readBody(request,64);exactFields(input,['confirm']);if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this comment.');const old=await env.DB.prepare("SELECT owner_actor FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,id).first();if(!old||user.role!=='Admin'&&old.owner_actor!==user.actor)throw new HttpError(404,'Comment not found.');await env.DB.prepare("UPDATE auronet_post_comments SET status='Removed' WHERE id=? AND post_id=?").bind(commentId,id).run();await audit(env,user,'post.comment.remove','success',requestId);}
   else{await rateLimit(env,user,'post-comment',10,600);const input=await readBody(request,10000);exactFields(input,['text']);if(typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');const cid=crypto.randomUUID(),createdAt=Date.now(),payload=await encrypt(env,{text:input.text.trim(),author:user.name,createdAt},'post-comment:'+cid);await env.DB.prepare("INSERT INTO auronet_post_comments (id,post_id,owner_actor,payload,status,created_at) VALUES (?,?,?,?,'Visible',?)").bind(cid,id,user.actor,payload,createdAt).run();await audit(env,user,'post.comment.add','success',requestId);}
- }else if(request.method!=='GET'||commentId)throw new HttpError(405,'Use GET or POST.');
+ }else if(request.method!=='GET'||commentId)throw new HttpError(405,'Use GET, POST or PUT.');
  const [comments,total]=await Promise.all([env.DB.prepare("SELECT * FROM auronet_post_comments WHERE post_id=? AND status='Visible' ORDER BY created_at DESC,id DESC LIMIT 200").bind(id).all(),env.DB.prepare("SELECT COUNT(*) AS count FROM auronet_post_comments WHERE post_id=? AND status='Visible'").bind(id).first()]);
- return json({comments:await Promise.all(comments.results.reverse().map(async row=>({...await decrypt(env,row.payload,'post-comment:'+row.id),id:row.id,canDelete:user.role==='Admin'||row.owner_actor===user.actor}))),total:Number(total.count)});
+ return json({comments:await Promise.all(comments.results.reverse().map(async row=>({...await decrypt(env,row.payload,'post-comment:'+row.id),id:row.id,canEdit:row.owner_actor===user.actor,canDelete:user.role==='Admin'||row.owner_actor===user.actor}))),total:Number(total.count)});
 }
 async function postReactionsApi(request,env,user,id,requestId){
  recordId(id);
