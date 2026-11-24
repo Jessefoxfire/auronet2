@@ -15,13 +15,24 @@
   }
   return '<section class="newsletter-search-section" aria-label="News and Notes search results"><div class="post-section-heading"><h2>News &amp; Notes</h2></div>'+content+'</section>';
  }
- document.addEventListener('click',e=>{if(!e.target.closest('[data-retry-newsletter]'))return;query='';refresh();});
+ document.addEventListener('click',e=>{if(e.target.closest('[data-retry-reader]')){bindReader();return;}if(!e.target.closest('[data-retry-newsletter]'))return;query='';refresh();});
  function readerMarkup(){return '<section class="newsletter-reader" data-newsletter-reader><p role="status">Loading newsletter…</p></section>';}
  async function bindReader(){
   const root=document.querySelector('[data-newsletter-reader]');if(!root)return;
   try{const {issues}=await window.AuroSecurity.request('/api/news-notes/issues');if(!root.isConnected)return;const params=new URLSearchParams(location.search),requested=params.get('issue'),issue=requested?issues.find(i=>String(i.issueNumber)===requested):issues[0];if(!issue)throw Error('This newsletter issue is not indexed yet.');
    const page=Math.min(100,Math.max(1,Number(params.get('page'))||1)),edition=params.get('edition')==='mobile'&&issue.mobileUrl?'mobile':'desktop',base='/api/news-notes/pdf?issue='+issue.issueNumber+'&edition='+edition,pdf=base+'#page='+page+'&view=FitH&toolbar=1';
-   root.innerHTML=`<nav class="newsletter-reader-tools" aria-label="Newsletter reader"><a class="local-action" href="/news-notes/?issue=${issue.issueNumber}&page=${page}&edition=desktop" ${edition==='desktop'?'aria-current="page"':''}>Desktop edition</a>${issue.mobileUrl?`<a class="local-action" href="/news-notes/?issue=${issue.issueNumber}&page=${page}&edition=mobile" ${edition==='mobile'?'aria-current="page"':''}>Mobile edition</a>`:''}<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" data-external>Open full-screen reader</a></nav><p>Issue ${issue.issueNumber} · ${esc(date(issue.issueDate))} · Page ${page}. Use the reader’s page controls to browse.</p><iframe class="newsletter-pdf" title="News and Notes issue ${issue.issueNumber}, page ${page}" src="${esc(pdf)}"></iframe><p>If the embedded reader is unavailable, <a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" data-external>open the newsletter reader</a>.</p>`;
+   const original=edition==='mobile'?issue.mobileUrl:issue.pdfUrl;
+   const tools=`<nav class="newsletter-reader-tools" aria-label="Newsletter reader"><a class="local-action" href="/news-notes/?issue=${issue.issueNumber}&page=${page}&edition=desktop" ${edition==='desktop'?'aria-current="page"':''}>Desktop edition</a>${issue.mobileUrl?`<a class="local-action" href="/news-notes/?issue=${issue.issueNumber}&page=${page}&edition=mobile" ${edition==='mobile'?'aria-current="page"':''}>Mobile edition</a>`:''}</nav><p>Issue ${issue.issueNumber} · ${esc(date(issue.issueDate))} · Page ${page}. Use the reader’s page controls to browse.</p>`;
+   const fallback=`<p>Prefer a separate reader? <a href="${esc(original)}" target="_blank" rel="noopener noreferrer" data-external>Open the original PDF</a>.</p>`;
+   root.innerHTML=tools+'<p class="newsletter-reader-message" role="status">Preparing your newsletter…</p>'+fallback;
+   try{
+    // Check before inserting the iframe so a server error never appears as raw JSON.
+    const response=await fetch(base,{method:'HEAD',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(45000)});
+    if(!response.ok||!response.headers.get('content-type')?.startsWith('application/pdf'))throw Error(response.status===401?'Please sign in to read this newsletter.':'The reader is temporarily unavailable. You can open the original PDF below.');
+    if(!root.isConnected)return;
+    root.innerHTML=tools+`<p><a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" data-external>Open full-screen reader</a></p><iframe class="newsletter-pdf" title="News and Notes issue ${issue.issueNumber}, page ${page}" src="${esc(pdf)}"></iframe>`+fallback;
+   }catch(e){if(root.isConnected)root.innerHTML=tools+`<div class="newsletter-reader-message" role="status"><p>${esc(e.message==='Please sign in to read this newsletter.'?e.message:'The reader is temporarily unavailable. You can open the original PDF below.')}</p><button class="local-action" type="button" data-retry-reader>Try again</button></div>`+fallback;}
+
   }catch(e){if(root.isConnected){root.replaceChildren();const p=document.createElement('p');p.setAttribute('role','status');p.textContent=e.message;root.append(p);}}
  }
  window.AuroNewsletterSearch={markup,readerMarkup,bindReader};

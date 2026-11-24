@@ -16,6 +16,27 @@ test('Reader serves the exact indexed issue rather than silently replacing an ar
  const h=harness();try{const visited=[];h.env.NEWSLETTER_FETCH=async url=>{visited.push(url);return new Response('%PDF-1.7 test',{headers:{'content-type':'application/pdf'}});};assert.equal((await h.request('/api/news-notes/pdf?issue=1157')).status,200);assert.equal(visited[0],'https://auroville.org/auroville-org/previous.pdf');assert.equal((await h.request('/api/news-notes/pdf?issue=https://attacker.test')).status,404);assert.equal((await h.request('/api/news-notes/pdf?issue=1157&edition=mobile')).status,404);assert.equal(visited.length,1);
  }finally{h.sqlite.close();}
 });
+test('Reader falls back privately, caches the selected edition and supports PDF page-range requests',async()=>{
+ const h=harness({...fixture,issues:[{...fixture.issues[0],mobileUrl:'https://auroville.org/auroville-org/mobile.pdf'},fixture.issues[1]]});
+ try{
+  const pdf='%PDF-1.7\nA newsletter\n%%EOF';let direct=0,bridged=0;h.env.EVENT_AI_BRIDGE_SECRET='private-test-secret';
+  h.env.NEWSLETTER_FETCH=async()=>{direct++;throw Error('Origin unavailable');};
+  h.env.NEWSLETTER_BRIDGE_FETCH=async(url,options)=>{bridged++;assert.equal(url,'https://auronet2-private.vercel.app/api/newsletter-fetch');assert.equal(options.headers.Authorization,'Bearer private-test-secret');assert.equal(JSON.parse(options.body).url,'https://auroville.org/auroville-org/previous.pdf');return new Response(pdf);};
+  let r=await h.request('/api/news-notes/pdf?issue=1157',{method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');assert.equal(r.headers.get('content-length'),String(pdf.length));assert.match(r.headers.get('content-disposition'),/1157-desktop/);
+  r=await h.request('/api/news-notes/pdf?issue=1157');assert.equal(await r.text(),pdf);assert.match(r.headers.get('cache-control'),/private, no-store/);
+  for(const [value,expected,start] of [['bytes=0-4','%PDF-',0],['bytes=-5','%%EOF',pdf.length-5],['bytes=9-',pdf.slice(9),9]]){r=await h.request('/api/news-notes/pdf?issue=1157',{headers:{range:value}});assert.equal(r.status,206);assert.equal(await r.text(),expected);assert.equal(r.headers.get('content-range'),`bytes ${start}-${start+expected.length-1}/${pdf.length}`);}
+  for(const value of ['bytes=9999-','bytes=4-1','bytes=-0','bytes=0-1,3-4'])assert.equal((await h.request('/api/news-notes/pdf?issue=1157',{headers:{range:value}})).status,416);
+  assert.equal(direct,1);assert.equal(bridged,1);assert.equal((await h.request('/api/news-notes/pdf?issue=1157',{},{})).status,401);
+  h.env.NEWSLETTER_FETCH=async url=>{assert.equal(url,'https://auroville.org/auroville-org/mobile.pdf');return new Response('%PDF-mobile');};
+  r=await h.request('/api/news-notes/pdf?issue=1158&edition=mobile');assert.equal(await r.text(),'%PDF-mobile');assert.match(r.headers.get('content-disposition'),/1158-mobile/);assert.equal([...h.objects.keys()].filter(k=>k.startsWith('newsletter-pdfs/')).length,2);
+ }finally{h.sqlite.close();}
+});
+test('Reader never caches a failed or truncated PDF and can recover on the next attempt',async()=>{
+ const h=harness();try{
+  for(const response of [new Response('<html>Blocked</html>'),new Response('%PDF-truncated',{headers:{'content-length':'1000'}}),new Response('%PDF-part',{status:206}),new Response('%PDF-too-big',{headers:{'content-length':String(21*1024*1024)}})]){h.env.NEWSLETTER_FETCH=async()=>response;const r=await h.request('/api/news-notes/pdf?issue=1157');assert.equal(r.status,503);assert.equal([...h.objects.keys()].filter(k=>k.startsWith('newsletter-pdfs/')).length,0);}
+  h.env.NEWSLETTER_FETCH=async()=>new Response('%PDF-recovered');assert.equal(await (await h.request('/api/news-notes/pdf?issue=1157')).text(),'%PDF-recovered');
+ }finally{h.sqlite.close();}
+});
 test('Owner page indexing is repeatable, immediately searchable and validates every source page before writing',async()=>{
  const h=harness();try{const batch={issueNumber:1159,issueDate:'2026-11-26',pdfUrl:'https://auroville.org/auroville-org/1159.pdf',pages:[{pageNumber:5,title:'New report',text:'A new community water supply report.'}]};assert.equal((await h.rpc('sync_news_notes_pages',batch,{})).status,401);for(let i=0;i<2;i++){const r=await (await h.rpc('sync_news_notes_pages',batch)).json();assert.equal(r.result.structuredContent.indexedPages,1);}assert.equal((await (await h.request('/api/news-notes/search?q=water%20supply')).json()).results[0].issueNumber,1159);const state=await (await h.rpc('get_news_notes_sync_state')).json();assert.equal(state.result.structuredContent.newsletterIndex[0].indexedPages,1);
  for(const bad of [{...batch,pdfUrl:'https://attacker.test/a.pdf'},{...batch,pages:[{pageNumber:0,title:'Bad',text:'Bad'}]},{...batch,pages:[{pageNumber:6,title:'Valid',text:'Valid'},{pageNumber:101,title:'Bad',text:'Bad'}]}])assert.equal((await (await h.rpc('sync_news_notes_pages',bad)).json()).result.isError,true);assert.equal((await (await h.request('/api/news-notes/search?q=water%20supply')).json()).total,1);
