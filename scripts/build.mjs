@@ -12,6 +12,7 @@ function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
  if(entry.name==='index.html'&&relative!=='/index.html'){const route=relative.slice(0,-10);routes[route]='/index.html';routes[route.replace(/\/$/,'')]='/index.html';continue;}
  if(excluded.has(entry.name))continue;
  const type=types[path.extname(file)];if(!type)throw Error('Unexpected public asset: '+relative);
+ if(path.extname(file)==='.css'&&/^\s*(?:const|let|var|function|import|export)\s/m.test(fs.readFileSync(file,'utf8')))throw Error('Unexpected JavaScript in stylesheet: '+relative);
  assets[relative]={type,body:fs.readFileSync(file).toString('base64')};
 }}
 scan(web);routes['/']='/index.html';routes['/security']=routes['/security/']='/index.html';routes['/privacy-security']=routes['/privacy-security/']='/index.html';

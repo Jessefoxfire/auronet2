@@ -11,3 +11,6 @@ test('Message emojis insert at the caret, replace selected text, and preserve th
 test('Emoji insertion respects message length limits and does not lose text when insertion is refused',()=>{
  const api=editor(),input=textarea('12345',5,5,6);assert.equal(api.insertEmoji(input,'😊'),false);assert.equal(input.value,'12345');assert.equal(input.events.length,0);input.selectionStart=3;input.selectionEnd=5;assert.equal(api.insertEmoji(input,'😊'),true);assert.equal(input.value,'123😊');
 });
+test('Edit-post important controls are available only to admins editing public posts',()=>{
+ const context={window:{AuroSecurity:{session:{role:'Admin'}}},Event};vm.runInNewContext(fs.readFileSync('web/post-editor.js','utf8'),context);const api=context.window.AuroPostEditor;assert.match(api.importantMarkup({visibility:'Public',priority:'Top story'}),/name="important" checked/);assert.equal(api.importantMarkup({visibility:'Private'}),'');context.window.AuroSecurity.session.role='User';assert.equal(api.importantMarkup({visibility:'Public'}),'');
+});

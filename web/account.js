@@ -47,5 +47,5 @@
    }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   };
  }
- window.AuroAccount={markup,bind,async signOut(){try{await send('logout',{},await config());location.assign('/');}catch{location.assign('/account/');}}};
+ window.AuroAccount={markup,bind,signInTarget,async signOut(){try{await send('logout',{},await config());location.assign('/');}catch{location.assign('/account/');}}};
 })();
