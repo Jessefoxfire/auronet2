@@ -218,6 +218,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/'))response=await externalNews.api(request,env,user,path,privateData,ctx);
+    else if(path==='/api/suggestions')response=await suggestionApi(request,env,user,ctx,requestId);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
@@ -452,6 +453,25 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
  if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:publicPost(post,user),backupPending:true});}
  return json({post:publicPost(post,user),backupSaved:await followUp()});
+}
+async function suggestionApi(request,env,user,ctx,requestId){
+ if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+ if(request.method==='GET'){
+  if(!user.isOwner)throw new HttpError(403,'Only the site owner can read suggestions.');
+  const {results}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'suggestion:%' ORDER BY json_extract(value,'$.createdAt') DESC LIMIT 200").all();
+  const suggestions=await Promise.all(results.map(async row=>{const {actor,memberId,...item}=await decrypt(env,JSON.parse(row.value).payload,row.key);return item;}));return json({suggestions,emailConfigured:notificationService.configured(env)});
+ }
+ if(request.method!=='POST')throw new HttpError(405,'Use GET or POST.');
+ const input=await readBody(request,12000);exactFields(input,['id','category','text']);recordId(input.id);
+ if(!['Change','Improvement','Addition','Other'].includes(input.category)||typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)throw new HttpError(400,'Choose a category and write a suggestion of up to 2,000 characters.');
+ const key='suggestion:'+input.id,member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(user.memberId).first();if(!member)throw new HttpError(403,'Your account could not be found.');
+ let row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();
+ if(!row){await rateLimit(env,user,'suggestion',5,3600);const createdAt=Date.now(),item={id:input.id,category:input.category,text:input.text.trim(),createdAt,author:user.name,email:member.email,actor:user.actor,memberId:member.id};await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,JSON.stringify({createdAt,payload:await encrypt(env,item,key)})).run();row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();}
+ const saved=await decrypt(env,JSON.parse(row.value).payload,key);if(saved.actor!==user.actor||saved.category!==input.category||saved.text!==input.text.trim())throw new HttpError(409,'This suggestion was already received. Reopen the suggestion box to send another.');
+ // Commit both the private suggestion and a retryable email before confirming receipt.
+ const mailId=await notificationService.enqueue(env,'suggestion',{...member,name:saved.author,version:saved.id,suggestion:{id:saved.id,category:saved.category,text:saved.text}});if(!mailId)throw new HttpError(503,'Your suggestion was saved, but notification needs attention. Please try sending again.');
+ await audit(env,user,'suggestion.submit','success',requestId);const delivery=notificationService.deliver(env,mailId).catch(()=>({state:'Queued'}));if(ctx?.waitUntil)ctx.waitUntil(delivery);else await delivery;
+ return json({id:saved.id,received:true},201);
 }
 async function withPostActivity(env,posts){
  if(!posts.length)return posts;

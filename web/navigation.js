@@ -77,6 +77,7 @@
   if(['sign-in','create-account','forgot-password','account-action','account'].includes(name))html=window.AuroAccount.markup(name);
   else if(name==='events')html=window.AuroManagement.eventsMarkup();
   else if(name==='moderation')html=window.AuroModeration.markup();
+  else if(name==='admin'&&slug==='suggestions')html=header('Suggestion box','Changes, improvements and additions from the community.')+window.AuroSuggestions.inboxMarkup();
   else if(name==='admin')html=window.AuroManagement.adminMarkup(slug);
   else if(name==='news-notes')html=header('News & Notes','Read our weekly community newsletter online.')+window.AuroNewsletterSearch.readerMarkup();
   else if(name==='library')html=header('Library','A community resource.')+emptyPage('Library link temporarily unavailable','The library link will be available once technical issues on the library side have been resolved.');
@@ -122,7 +123,8 @@
   if(name==='security')bindSecurity();
   if(['sign-in','create-account','forgot-password','account-action','account'].includes(name))window.AuroAccount.bind(name);
   if(name==='events')window.AuroManagement.bindEvents(slug);
-  if(name==='admin')window.AuroManagement.bindAdmin(slug);
+  if(name==='admin'&&slug==='suggestions')window.AuroSuggestions.bindInbox(page.querySelector('[data-suggestion-inbox]'));
+  else if(name==='admin')window.AuroManagement.bindAdmin(slug);
   if(name==='moderation')window.AuroModeration.bind();
   if(name==='drafts')$('#import-browser-drafts')?.addEventListener('click',async event=>{const importButton=event.currentTarget;importButton.disabled=true;const status=$('#import-status');let count=0;try{for(const item of oldDrafts()){if(accountDrafts.some(d=>d.title===item.title&&d.body===item.body))continue;const imported=await window.AuroSecurity.request('/api/drafts',{method:'POST',data:{title:item.title,body:item.body,type:['Article','Blog','Good news'].includes(item.type)?item.type:'Article',visibility:item.visibility==='Private'?'Private':'Public',group:publishingGroups.some(g=>g.value===item.group)?item.group:''}});accountDrafts.push(imported.draft);count++;}status.textContent=count+' drafts imported. Browser copies remain.';await loadDrafts();}catch(error){status.textContent=count+' imported. '+error.message;importButton.disabled=false;}});
   if(name==='compose'&&$('#local-composer')){
