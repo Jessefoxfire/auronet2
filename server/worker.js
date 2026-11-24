@@ -185,6 +185,7 @@ function publicResource(request,assets,routes){
  const target=routes[path]||(/^\/(events|posts|groups|news)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
  return !!assets[target];
 }
+async function sessionInfo(env,user,origin){return user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})};}
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
  return {async fetch(request,env,ctx) {
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
@@ -215,7 +216,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     await rateLimit(env,rateUser,'api',120);
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
-    if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})});
+    if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/'))response=await externalNews.api(request,env,user,path,privateData,ctx);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
@@ -227,7 +228,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/admin/event-image'&&request.method==='POST'){requireAdmin(user);response=await carouselService.eventUpload(request,env,user,requestId);}
     else if(path==='/api/event-image'&&request.method==='POST')response=await carouselService.eventUpload(request,env,user,requestId);
     else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
-    else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId);
+    else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId,ctx);
     else if(path==='/api/events'&&request.method==='GET')response=json({updatedAt:await eventUpdatedAt(env,privateData),events:(await eventRecords(env,privateData)).filter(e=>e.status==='Published').map(e=>publicEvent(e,user))});
     else if(path.startsWith('/api/events'))response=await memberEventsApi(request,env,user,privateData,path,requestId);
     else if(path==='/api/news-notes/search'&&request.method==='GET')response=await newsletterSearch.search(request,env,privateData);
@@ -236,7 +237,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:(await records(env,'content')).filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user))});
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId);
     else if(path==='/api/content/photo'&&request.method==='POST')response=await postPhotoUpload(request,env,user,requestId);
-    else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId);
+    else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId,ctx);
     else if(path==='/api/content'&&request.method==='POST'){
      await rateLimit(env,user,'publish',10,3600);
      const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important','image','video','link']);
@@ -246,8 +247,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
      const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0);
      await audit(env,user,'content.publish','success',requestId);
-     if(saved.visibility==='Public')try{await memberNotifications.emit(env,{id:'post:'+id,event:input.important?'bulletins':'news',title:saved.title,path:'/posts/'+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}
-     try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
+     const followUp=async()=>{if(saved.visibility==='Public')try{await memberNotifications.emit(env,{id:'post:'+id,event:input.important?'bulletins':'news',title:saved.title,path:'/posts/'+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}};
+     if(ctx?.waitUntil)ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));else await followUp();
      response=json({post:publicPost(saved,user)},201);
     }
     else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
@@ -320,7 +321,9 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
-     bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));
+     let html=decoder.decode(bytes);
+     if(target==='/index.html'&&!user.isPublic){const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(items=>items.filter(p=>canReadContent(user,p)).map(p=>publicPost(p,user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
+     bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
     response=new Response(bytes,{headers:{'content-type':asset.type}});}
    }
@@ -435,7 +438,7 @@ async function postPhotoMedia(env,user,path){
  if(!visible&&(user.isPublic||!(await listDrafts(env,user)).some(d=>d.image===path)))throw new HttpError(404,'Image not found.');
  const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Image not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});
 }
-async function memberPostApi(request,env,user,path,requestId){
+async function memberPostApi(request,env,user,path,requestId,ctx){
  const match=path.match(/^\/api\/content\/([a-f0-9-]{36})(\/delete)?$/);recordId(match[1]);
  if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(match[1],'content').first(),old=row?await decrypt(env,row.payload,'record:content:'+match[1]):null;
@@ -444,8 +447,10 @@ async function memberPostApi(request,env,user,path,requestId){
  if(!Number.isSafeInteger(input.version)||input.version!==row.version)throw new HttpError(409,'This post changed. Reload before saving.');
  let data;if(match[2]){if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this post.');data={...old,status:'Archived'};}
  else{const media=Object.fromEntries(['image','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));if(input.important!==undefined){requireAdmin(user);if(typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important&&old.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');data.priority=input.important?'Top story':'Normal';}}
- const post=await saveRecord(env,user,'content',match[1],data,input.version);if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
- let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;}return json({post:publicPost(post,user),backupSaved});
+ const post=await saveRecord(env,user,'content',match[1],data,input.version);await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
+ const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
+ if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:publicPost(post,user),backupPending:true});}
+ return json({post:publicPost(post,user),backupSaved:await followUp()});
 }
 async function postReactionsApi(request,env,user,id,requestId){
  recordId(id);
@@ -501,7 +506,7 @@ async function managementBackup(env,user){
  const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,reviews,groups},context)});
  await env.BUCKET.put(`management-backups/${user.actor}/${date}.json.enc`,body,{httpMetadata:{contentType:'application/octet-stream'}});const previous=await env.BUCKET.list({prefix:`management-backups/${user.actor}/`,limit:1000}),cutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);for(const entry of previous.objects)if(entry.key.split('/').pop().slice(0,10)<cutoff)await env.BUCKET.delete(entry.key);return body;
 }
-async function managementApi(request,env,user,privateData,path,requestId){
+async function managementApi(request,env,user,privateData,path,requestId,ctx){
  requireAdmin(user);const method=request.method,groups=await availableGroups(env,privateData);
  if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
  if((path==='/api/admin/users'&&method==='POST')||(/^\/api\/admin\/users\/[^/]+$/.test(path)&&method==='PUT')){
@@ -554,8 +559,9 @@ async function managementApi(request,env,user,privateData,path,requestId){
  if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;for(const key of ['image','video','link'])if(old?.[key])data[key]=old[key];if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
  const previousRecord=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first(),previous=previousRecord?await decrypt(env,previousRecord.payload,'record:'+kind+':'+id):null;
  const saved=await saveRecord(env,user,kind,id,data,version);
- if(saved.status==='Published'&&previous?.status!=='Published'&&(kind==='event'||kind==='content'&&saved.visibility==='Public'))try{await memberNotifications.emit(env,{id:(kind==='event'?'event:':'post:')+id,event:kind==='event'?'events':saved.priority==='Top story'?'bulletins':'news',title:saved.title,path:(kind==='event'?'/events/':'/posts/')+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
- let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
+ const followUp=async()=>{if(saved.status==='Published'&&previous?.status!=='Published'&&(kind==='event'||kind==='content'&&saved.visibility==='Public'))try{await memberNotifications.emit(env,{id:(kind==='event'?'event:':'post:')+id,event:kind==='event'?'events':saved.priority==='Top story'?'bulletins':'news',title:saved.title,path:(kind==='event'?'/events/':'/posts/')+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
+ if(kind==='content'&&ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({record:saved,post:publicPost(saved,user),backupPending:true},method==='POST'?201:200);}
+ const backupSaved=await followUp();
  return json({record:saved,backupSaved},method==='POST'?201:200);
 }

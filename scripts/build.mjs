@@ -1,6 +1,8 @@
 import {gzipSync} from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {Script} from 'node:vm';
 const root=process.cwd(),web=path.join(root,'web');
 const assets={},routes={};
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.woff2':'font/woff2','.webp':'image/webp'};
@@ -16,9 +18,23 @@ function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
  assets[relative]={type,body:fs.readFileSync(file).toString('base64')};
 }}
 scan(web);routes['/']='/index.html';routes['/security']=routes['/security/']='/index.html';routes['/privacy-security']=routes['/privacy-security/']='/index.html';
+// Keep private application code protected, but avoid repeating membership checks
+// for dozens of tiny scripts and styles on every page load. Preserve execution order.
+let appHtml=fs.readFileSync(path.join(web,'index.html'),'utf8');
+for(const kind of ['css','js']){
+ const pattern=kind==='css'?/<link\b[^>]*rel="stylesheet"[^>]*>/g:/<script\b[^>]*src="[^"]+"[^>]*><\/script>/g;
+ const tags=[...appHtml.matchAll(pattern)].map(m=>m[0]);
+ const contents=tags.map(tag=>{const source=tag.match(kind==='css'?/href="([^"?]+)/:/src="([^"?]+)/)?.[1];if(!source?.startsWith('/')||!assets[source])throw Error('Unsupported application asset');return Buffer.from(assets[source].body,'base64').toString('utf8');}).join(kind==='js'?'\n;\n':'\n');
+ if(kind==='js')new Script(contents,{filename:'application-bundle.js'});
+ const hash=createHash('sha256').update(contents).digest('hex').slice(0,12),file='/assets/app-'+hash+'.'+kind;
+ assets[file]={type:kind==='css'?'text/css; charset=utf-8':'text/javascript; charset=utf-8',body:Buffer.from(contents).toString('base64')};
+ let first=true;appHtml=appHtml.replace(pattern,()=>{if(!first)return '';first=false;return kind==='css'?'<link rel="stylesheet" href="'+file+'">':'<script src="'+file+'" defer></script>';});
+}
+assets['/index.html']={...assets['/index.html'],body:Buffer.from(appHtml).toString('base64')};
 for(const route of ['buy-sell-donate','bazaar','moderation','news-notes','library','admin','admin/users','admin/events','admin/content','admin/site-copy','notifications','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
 const config=JSON.parse(fs.readFileSync('.openai/hosting.json','utf8'));if(config.static||config.d1!=='DB'||config.r2!=='BUCKET')throw Error('Protected Worker configuration is required');
-const privateData={externalNewsSeed:JSON.parse(fs.readFileSync('server/external-news-seed.json','utf8')),newsNotesIndexGzip:gzipSync(fs.readFileSync('server/news-notes-index.json')).toString('base64'),...JSON.parse(fs.readFileSync('server/private-data.json','utf8')),newsSyncInstructions:fs.readFileSync('server/news-sync-instructions.md','utf8'),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json','utf8'))};
+const newsletterIndex=JSON.parse(fs.readFileSync('server/news-notes-index.json','utf8'));
+const privateData={externalNewsSeed:JSON.parse(fs.readFileSync('server/external-news-seed.json','utf8')),newsNotesMetadata:newsletterIndex.issues.map(({pages,...issue})=>({...issue,pageNumbers:pages.map(p=>p.pageNumber)})),newsNotesIndexGzip:gzipSync(JSON.stringify(newsletterIndex)).toString('base64'),...JSON.parse(fs.readFileSync('server/private-data.json','utf8')),newsSyncInstructions:fs.readFileSync('server/news-sync-instructions.md','utf8'),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json','utf8'))};
 fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});
 const source=fs.readFileSync('server/worker.js','utf8').replace("import {createNativeAuth} from './native-auth.js';",fs.readFileSync('server/native-auth.js','utf8').replace('export function createNativeAuth','function createNativeAuth'));
 const bundledSource=source.replace("import {createExternalNews} from './external-news.js';",fs.readFileSync('server/external-news.js','utf8').replace('export async function','async function').replace('export function','function')).replace("import {createNotificationPreferences} from './notification-preferences.js';",fs.readFileSync('server/notification-preferences.js','utf8').replace('export function createNotificationPreferences','function createNotificationPreferences')).replace("import {createNotifications} from './notifications.js';",fs.readFileSync('server/notifications.js','utf8').replaceAll('export function ','function ')).replace("import {createNewsletterSearch} from './newsletter-search.js';",fs.readFileSync('server/newsletter-search.js','utf8').replace('export function createNewsletterSearch','function createNewsletterSearch')).replace("import {createProfile} from './profile.js';",fs.readFileSync('server/profile.js','utf8').replace('export function createProfile','function createProfile')).replace("import {createEventAssistant} from './event-assistant.js';",fs.readFileSync('server/event-assistant.js','utf8').replace('export function createEventAssistant','function createEventAssistant')).replace("import {createModeration} from './moderation.js';",fs.readFileSync('server/moderation.js','utf8').replace('export function createModeration','function createModeration')).replace("import {createCarousel} from './carousel.js';",fs.readFileSync('server/carousel.js','utf8').replace('export function createCarousel','function createCarousel')).replace("import {quoteOfDay} from './daily-quotes.js';",fs.readFileSync('server/daily-quotes.js','utf8').replaceAll('export const ','const ').replaceAll('export function ','function ')).replace("import {createNewsSync} from './news-sync.js';",fs.readFileSync('server/news-sync.js','utf8').replace('export function createNewsSync','function createNewsSync'));

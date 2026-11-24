@@ -4,7 +4,7 @@ const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#${name}"/></svg>`;
 const external = 'target="_blank" rel="noopener noreferrer"';
 const state = {scope:'public', tab:'latest', filter:'all', query:'', sort:'commented', expanded:new Set()};
-let data;
+let data,postsReady=false,managedPosts=[];
 let newsletterIssues=[];
 let publishingGroups = [];
 let episodes = [];
@@ -58,7 +58,7 @@ let groupPosts = [];
 let snapshotGroupPosts = [];
 let issues = [];
 function render() {
- if(!data) return;
+ if(!data||!postsReady) return;
  $$('.scope-tab').forEach(button=>{const selected=button.dataset.scope===state.scope;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));});
  $$('.feed-tabs button').forEach(button=>{const selected=button.dataset.tab===state.tab;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;});
  panel.setAttribute('aria-labelledby','tab-'+state.tab);
@@ -143,7 +143,18 @@ $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matc
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();
-window.AuroSecurity.ready.then(session=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),session.role==='Visitor'?[]:window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),session.role==='Visitor'?{posts:[],issues:[]}:window.AuroSecurity.request('/api/private-feed'),window.AuroSecurity.request('/api/news-notes/issues').catch(()=>({issues:[]}))])).then(([posts,groups,radio,privateFeed,newsletters])=>{newsletterIssues=newsletters.issues;data=posts;publishingGroups=groups;data.workingGroups=groups.map(g=>({href:'/groups/'+encodeURIComponent(g.value)+'/',text:g.name}));episodes=radio;snapshotGroupPosts=privateFeed.posts;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();return Promise.all([window.refreshManagedContent(),window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy)]);}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
+window.AuroSecurity.ready.then(session=>{
+ data={announcements:[],discussions:[],goodNews:[],workingGroups:[],allContent:[]};
+ // Posts are the first independent request. Slow secondary sections cannot hold the feed open.
+ window.refreshManagedContent().catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
+ if(session.role!=='Visitor'){
+  window.refreshPublishingGroups().catch(()=>{});
+  window.AuroSecurity.request('/api/private-feed').then(value=>{snapshotGroupPosts=value.posts;issues=value.issues;paintManagedPosts();}).catch(()=>{});
+ }
+ fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}).then(value=>{episodes=value;renderRadio();}).catch(()=>{});
+ window.AuroSecurity.request('/api/news-notes/issues').then(value=>{newsletterIssues=value.issues;render();}).catch(()=>{});
+ window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy).catch(()=>{});
+}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
 
 function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?2:matchMedia('(max-width:1100px)').matches?4:6;
@@ -180,6 +191,9 @@ document.addEventListener('pointermove', event => {
 }, {passive:true});
 
 window.applySiteCopy=copy=>{const title=$('.banner-intro h1');if(title){title.replaceChildren(document.createTextNode(copy.headline),document.createElement('br'));const accent=document.createElement('span');accent.textContent=copy.accent;title.append(accent);}$('.banner-intro>p').textContent=copy.tagline;$('.banner-inner blockquote p').textContent=copy.quote;const cite=$('.banner-inner cite');cite.textContent=copy.quoteAuthor;if(copy.quoteSourceUrl){try{const source=new URL(copy.quoteSourceUrl);if(source.protocol==='https:'&&['library.sriaurobindoashram.org','www.sriaurobindoashram.org'].includes(source.hostname)){const link=document.createElement('a');link.href=source.href;link.target='_blank';link.rel='noopener noreferrer';link.dataset.external='';link.textContent=copy.quoteAuthor;link.title=copy.quoteSourceTitle||'Read the original quote';cite.replaceChildren(link);}}catch{}}window.dispatchEvent(new CustomEvent('auronet:quote',{detail:copy}));};
-window.refreshManagedContent=async()=>{if(!data)return;const result=await window.AuroSecurity.request('/api/content');const posts=result.posts.map(p=>({...p,author:p.author||'Community team',authorUrl:'',url:'/posts/'+p.id+'/',date:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}).format(new Date(p.updatedAt))}));data.allContent=posts;const publicPosts=posts.filter(p=>p.visibility==='Public');data.announcements=publicPosts.filter(p=>['Announcement','Report','Newsletter'].includes(p.type));data.discussions=publicPosts.filter(p=>['Discussion','Question','Blog','General'].includes(p.type));data.goodNews=publicPosts.filter(p=>p.type==='Good news').map(p=>({href:p.url,text:p.title}));groupPosts=[...snapshotGroupPosts,...posts.filter(p=>p.visibility==='Private')];renderSidebar();render();window.dispatchEvent(new Event('auronet:content'));};
+function paintManagedPosts(){if(!data||!postsReady)return;const posts=managedPosts.map(p=>({...p,author:p.author||'Community team',authorUrl:'',url:'/posts/'+p.id+'/',date:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}).format(new Date(p.updatedAt))}));data.allContent=posts;const publicPosts=posts.filter(p=>p.visibility==='Public');data.announcements=publicPosts.filter(p=>['Announcement','Report','Newsletter'].includes(p.type));data.discussions=publicPosts.filter(p=>['Discussion','Question','Blog','General'].includes(p.type));data.goodNews=publicPosts.filter(p=>p.type==='Good news').map(p=>({href:p.url,text:p.title}));groupPosts=[...snapshotGroupPosts,...posts.filter(p=>p.visibility==='Private')];renderSidebar();render();window.dispatchEvent(new CustomEvent('auronet:content',{detail:{posts:managedPosts}}));}
+window.refreshManagedContent=async()=>{if(!data)return;const result=await window.AuroSecurity.request('/api/content');managedPosts=result.posts;postsReady=true;paintManagedPosts();};
+// The server's committed post is authoritative: show it without another full-feed round trip.
+window.applyManagedPost=post=>{if(!data||!post)return;managedPosts=managedPosts.filter(p=>p.id!==post.id);if(post.status==='Published')managedPosts.unshift(post);managedPosts.sort((a,b)=>b.updatedAt-a.updatedAt);postsReady=true;paintManagedPosts();};
 
 window.refreshPublishingGroups=async()=>{publishingGroups=await window.AuroSecurity.request('/api/groups');if(data){data.workingGroups=publishingGroups.map(g=>({href:'/groups/'+encodeURIComponent(g.value)+'/',text:g.name}));renderSidebar();}};

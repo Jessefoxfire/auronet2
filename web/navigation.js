@@ -8,13 +8,13 @@
   if(document.readyState==='complete')minimizeBadge();
   else window.addEventListener('load',minimizeBadge,{once:true});
  }
- const page=$('#local-page');let library={roots:[],pages:{}},libraryReady=false;
+ const page=$('#local-page');let library={roots:[],pages:{}},libraryReady=false,libraryTask,draftsTask;
  const trimmed=path=>path.replace(/\/+$/,'')||'/';
  const draftKey='auronet2-local-drafts-v1';
  let accountDrafts=[],draftsReady=false,draftError='';
  const drafts=()=>accountDrafts;
  const oldDrafts=()=>{try{const saved=JSON.parse(localStorage.getItem(draftKey)||'[]');return Array.isArray(saved)?saved.filter(d=>d&&typeof d.title==='string'&&typeof d.body==='string').slice(0,100):[];}catch{return [];}};
- async function loadDrafts(){try{accountDrafts=(await window.AuroSecurity.request('/api/drafts')).drafts;draftsReady=true;draftError='';}catch(error){draftError=error.message;}if(['drafts','compose'].includes(currentRoute().name))renderSecondary();}
+ function loadDrafts(){if(draftsTask)return draftsTask;draftsTask=(async()=>{try{accountDrafts=(await window.AuroSecurity.request('/api/drafts')).drafts;draftsReady=true;draftError='';}catch(error){draftError=error.message;}if(['drafts','compose'].includes(currentRoute().name))renderSecondary();})().finally(()=>draftsTask=null);return draftsTask;}
  function localHref(value){
   let url;try{url=new URL(value,location.origin);}catch{return '/';}
   if(url.hostname==='aiis.auroville.org.in'&&trimmed(url.pathname)==='/bazaar')return '/buy-sell-donate/';
@@ -133,7 +133,7 @@
     event.preventDefault();const form=event.currentTarget,button=$('button[type="submit"]',form),status=$('#publish-status');if(button.disabled)return;const fields=new FormData(form);
     const payload={title:String(fields.get('title')).trim(),body:String(fields.get('body')).trim(),type:fields.get('type'),visibility:fields.get('visibility'),group:fields.get('group'),...(form.elements.important?{important:form.elements.important.checked}:{}),...(form.dataset.draftId?{draftId:form.dataset.draftId}:{})};
     button.disabled=true;button.textContent='Publishing…';status.textContent='';
-    try{Object.assign(payload,await postMedia.values());await window.AuroSecurity.request('/api/content',{method:'POST',data:payload});go('/');window.refreshManagedContent?.().catch(()=>{});}catch(error){status.textContent=error.message;button.disabled=false;button.textContent='Publish';}
+    try{Object.assign(payload,await postMedia.values());const result=await window.AuroSecurity.request('/api/content',{method:'POST',data:payload});window.applyManagedPost?.(result.post);go('/');}catch(error){status.textContent=error.message;button.disabled=false;button.textContent='Publish';}
    });
   }
  }
@@ -152,6 +152,7 @@
   input.addEventListener('input',search);search();
  }
  function sync(){
+  ensureRouteResources();
   const {name}=currentRoute(),home=name==='home'||name==='front';
   $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
   $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=u.origin===location.origin&&(home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===name);a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
@@ -178,9 +179,11 @@
  new MutationObserver(()=>localizeLinks()).observe(document.body,{childList:true,subtree:true});
  window.AuroNetNavigation={localHref,refresh:sync,go};
  sync();
- window.AuroSecurity.ready.then(session=>{
-  if(session.role==='Visitor'){libraryReady=true;sync();return;}
-  loadDrafts();
-  return fetch('/assets/references.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Reference library unavailable');return r.json();}).then(result=>{library=result;libraryReady=true;sync();});
- }).catch(()=>{libraryReady=true;if(currentRoute().name==='references'){page.innerHTML=header('References','')+emptyPage('Reference library could not load','Please refresh this page and try again.');}});
+ function ensureRouteResources(){
+  const session=window.AuroSecurity.session;if(!session)return;const {name}=currentRoute();
+  if(session.role==='Visitor'){libraryReady=true;return;}
+  if(['drafts','compose'].includes(name)&&!draftsReady)loadDrafts();
+  if(['references','about','guidelines'].includes(name)&&!libraryReady&&!libraryTask){libraryTask=fetch('/assets/references.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Reference library unavailable');return r.json();}).then(result=>{library=result;libraryReady=true;sync();}).catch(()=>{libraryReady=true;if(currentRoute().name==='references')page.innerHTML=header('References','')+emptyPage('Reference library could not load','Please refresh this page and try again.');});}
+ }
+ window.AuroSecurity.ready.then(()=>{ensureRouteResources();sync();}).catch(()=>{});
 })();

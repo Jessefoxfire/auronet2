@@ -15,8 +15,15 @@ export function createNewsletterSearch({HttpError,json}) {
   for(const row of results){const item=JSON.parse(row.value),prior=map.get(item.issueNumber),pages=new Map((prior?.pages||[]).map(p=>[p.pageNumber,p]));for(const p of item.pages)pages.set(p.pageNumber,p);map.set(item.issueNumber,{...prior,...item,pages:[...pages.values()].sort((a,b)=>a.pageNumber-b.pageNumber)});}
   return [...map.values()].sort((a,b)=>b.issueNumber-a.issueNumber);
  }
- async function issue(env,privateData,number){const all=await issues(env,privateData),selected=number?all.find(i=>String(i.issueNumber)===String(number)):all[0];if(!selected)throw new HttpError(404,'This newsletter issue is not indexed yet.');return selected;}
- async function metadata(env,privateData){return (await issues(env,privateData)).map(({pages,...item})=>({...item,indexedPages:pages.length}));}
+ async function issue(env,privateData,number){const all=await metadata(env,privateData),selected=number?all.find(i=>String(i.issueNumber)===String(number)):all[0];if(!selected)throw new HttpError(404,'This newsletter issue is not indexed yet.');return selected;}
+ async function metadata(env,privateData){
+  // The issue list and PDF reader need URLs and page counts, not 164 pages of search text.
+  const seed=privateData.newsNotesMetadata||(await seeds(privateData)).map(({pages,...item})=>({...item,pageNumbers:pages.map(p=>p.pageNumber)}));
+  const map=new Map(seed.map(i=>[i.issueNumber,{...i,pageNumbers:new Set(i.pageNumbers)}]));
+  const {results}=await env.DB.prepare(`SELECT json_extract(saved.value,'$.issueNumber') AS issueNumber,json_extract(saved.value,'$.issueDate') AS issueDate,json_extract(saved.value,'$.pdfUrl') AS pdfUrl,json_extract(saved.value,'$.mobileUrl') AS mobileUrl,json_extract(saved.value,'$.indexedAt') AS indexedAt,(SELECT json_group_array(json_extract(page.value,'$.pageNumber')) FROM json_each(saved.value,'$.pages') AS page) AS pageNumbers FROM auronet_settings AS saved WHERE key LIKE 'news-notes-pages:%' LIMIT 100`).all();
+  for(const row of results){const prior=map.get(row.issueNumber),{pageNumbers,...item}=row,pages=new Set([...(prior?.pageNumbers||[]),...JSON.parse(pageNumbers||'[]')]);map.set(row.issueNumber,{...prior,...Object.fromEntries(Object.entries(item).filter(([,v])=>v!==null)),pageNumbers:pages});}
+  return [...map.values()].sort((a,b)=>b.issueNumber-a.issueNumber).map(({pageNumbers,...item})=>({...item,indexedPages:pageNumbers.size}));
+ }
  async function search(request,env,privateData){
   const q=new URL(request.url).searchParams.get('q')?.trim()||'';if(q.length>160)throw new HttpError(400,'Use a shorter search.');const query=normalize(q),terms=query.split(' ').filter(Boolean),all=await issues(env,privateData),results=[];
   if(terms.length)for(const issue of all)for(const page of issue.pages){

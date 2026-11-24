@@ -96,3 +96,5 @@
 .community-bulletin .bulletin-story-link{display:inline-flex;align-items:center;gap:10px;max-width:100%;vertical-align:middle}.bulletin-story-link>img{display:block;flex:0 0 40px;width:40px;height:30px;object-fit:cover;border:1px solid #ffffff5c;border-radius:5px}.bulletin-story-link>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 @media(max-width:760px){.bulletin-story-link>span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
+
+.post-info.has-thumbnail .post-info-copy{order:0}.post-info.has-thumbnail .post-thumbnail{order:1;margin-left:auto}

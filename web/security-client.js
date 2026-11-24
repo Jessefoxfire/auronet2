@@ -1,6 +1,6 @@
 /* Tokens and decrypted drafts stay in memory. No new drafts are persisted in browser storage. */
 (() => {
- let session,sessionAt=0,refreshTask;
+ let session,sessionAt=0,refreshTask;const pendingReads=new Map();
  function refresh(){
   if(refreshTask)return refreshTask;
   refreshTask=(async()=>{const response=await fetch('/api/session',{credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error'});
@@ -8,11 +8,18 @@
    session=await response.json();sessionAt=Date.now();if(typeof CustomEvent==='function'&&window.dispatchEvent)window.dispatchEvent(new CustomEvent('auronet:session',{detail:session}));return session;
   })().finally(()=>{refreshTask=null;});return refreshTask;
  }
- const ready=refresh();
- async function request(path,{method='GET',data,form}={}){
+ let bootstrap;try{const element=document.querySelector('#auronet-bootstrap');if(element){bootstrap=JSON.parse(element.textContent);element.remove();}}catch{}
+ const ready=bootstrap?.session?Promise.resolve().then(()=>{session=bootstrap.session;sessionAt=Date.now();if(typeof CustomEvent==='function'&&window.dispatchEvent)window.dispatchEvent(new CustomEvent('auronet:session',{detail:session}));return session;}):refresh();
+ function request(path,options={}){
+  if((options.method||'GET')!=='GET')return performRequest(path,options);
+  if(pendingReads.has(path))return pendingReads.get(path);
+  const task=performRequest(path,options).finally(()=>{if(pendingReads.get(path)===task)pendingReads.delete(path);});pendingReads.set(path,task);return task;
+ }
+ async function performRequest(path,{method='GET',data,form}={}){
   if(!path.startsWith('/api/')||path.includes('://'))throw Error('Invalid account request.');
   if(!session||Date.now()-sessionAt>14*60000)await refresh();
   const approved=()=>{if(session.role==='Visitor'&&method!=='GET')throw Error('Sign in with an approved account to make changes.');};approved();
+  if(method==='GET'&&path==='/api/content'&&bootstrap?.posts){const posts=bootstrap.posts;delete bootstrap.posts;return {posts};}
   const send=()=>fetch(path,{method,credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error',headers:method==='GET'?{}:{...(form?{}:{'Content-Type':'application/json'}),'X-CSRF-Token':session.csrfToken},...(form?{body:form}:data!==undefined?{body:JSON.stringify(data)}:{})});
   let response=await send(),value=await response.json();
   // Authentication and CSRF failures happen before any mutation, so one replay is safe.
