@@ -3,5 +3,13 @@
 .member-welcome-notice{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px max(28px,calc((100% - 1320px)/2 + 38px));background:#edf6f1;border-bottom:1px solid #d5e5dd;color:#426c5a;font-size:14px;line-height:1.6}.member-welcome-notice a{white-space:nowrap;font-weight:600;text-decoration:underline;text-underline-offset:3px}.scope-bar[hidden]+.member-welcome-notice{display:none}@media(max-width:760px){.member-welcome-notice{align-items:flex-start;flex-direction:column;gap:6px;padding:14px 22px;font-size:13px}}
 
 .account-form .account-submit{background:#df715c;border-color:#e57d68}.account-form .account-submit:hover:not(:disabled){background:#d7614e;border-color:#d7614e}
+.account-form[aria-busy=true] .account-submit{display:flex;align-items:center;gap:10px;opacity:1;cursor:progress}
+.account-form[aria-busy=true] .account-submit::before{content:"";width:16px;height:16px;flex:none;border:2px solid #ffffff66;border-top-color:#fff;border-radius:50%;animation:account-spin .8s linear infinite}
+.account-progress{height:4px;overflow:hidden;border-radius:4px;background:#f6e1dc;margin-top:-6px}
+.account-progress[hidden]{display:none}
+.account-progress span{display:block;width:40%;height:100%;border-radius:inherit;background:#df715c;animation:account-progress 1.4s ease-in-out infinite}
+@keyframes account-spin{to{transform:rotate(360deg)}}
+@keyframes account-progress{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+@media(prefers-reduced-motion:reduce){.account-form[aria-busy=true] .account-submit::before,.account-progress span{animation:none}.account-progress span{width:100%;opacity:.65}}
 
 .account-resuming{max-width:500px;margin:18vh auto;padding:30px 26px;text-align:center;border:1px solid #dce7e2;border-radius:18px;background:#fff;box-shadow:0 12px 34px #264c4812;color:#3f655a}.account-resuming h1{font:600 25px/1.35 var(--heading);margin:0 0 12px}.account-resuming p{font-size:16px;line-height:1.7;color:#71847e}.account-resuming button{margin:8px}.account-resuming [data-resume-open]{display:inline-block;padding:11px 18px;background:#df715c;color:#fff;border-radius:7px;text-decoration:none}.account-resuming [hidden]{display:none!important}@media(max-width:600px){.account-resuming{margin:15vh 20px;padding:26px 20px}}

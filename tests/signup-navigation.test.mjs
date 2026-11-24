@@ -13,9 +13,9 @@ test('Join requests redirect to application status without any email confirmatio
  }
 });
 test('Successful sign-in goes straight home, without stopping on Continue or accepting an external return target',async()=>{
- const fields=new Map([['email','member@example.test'],['password','abc123']]);let target,reset=false;const form={querySelector:()=>({}),reset(){reset=true;}};const root={isConnected:true,querySelectorAll:()=>[],querySelector:selector=>selector==='#account-form'?form:{}};
+ const fields=new Map([['email','member@example.test'],['password','abc123']]);let target,reset=false;const form={querySelector:()=>({}),setAttribute(){},reset(){reset=true;}};const root={isConnected:true,querySelectorAll:()=>[],querySelector:selector=>selector==='#account-form'?form:{}};
  const context={window:{},document:{querySelector:()=>root},URL,URLSearchParams,FormData:function(){return fields;},location:{search:'?return_to=https%3A%2F%2Fother.example',origin:'https://community.test',replace(value){target=value;}},fetch:async()=>({ok:true,json:async()=>({configured:true,csrfToken:'test-csrf',ok:true})})};
- vm.runInNewContext(fs.readFileSync('web/account.js','utf8'),context);await context.window.AuroAccount.bind('sign-in');await form.onsubmit({preventDefault(){}});assert.equal(target,'/');assert.equal(reset,true);
+ vm.runInNewContext(fs.readFileSync('web/account.js','utf8'),context);await context.window.AuroAccount.bind('sign-in');await form.onsubmit({preventDefault(){}});assert.equal(target,'/');assert.equal(reset,false);
 });
 test('Approved account status redirects home while pending and suspended accounts retain their status screen',async()=>{
  for(const session of [{authenticated:true,role:'Admin'},{authenticated:true,role:'User'},{authenticated:true,role:'Moderator'},{authenticated:true,role:'Visitor',mode:'pending'},{authenticated:true,role:'Visitor',mode:'suspended'}]){
@@ -24,7 +24,7 @@ test('Approved account status redirects home while pending and suspended account
  }
 });
 test('A shared post link returns to that post after sign-in',async()=>{
- const post='/posts/30ef1286-29f9-4a5f-84fd-e54c8861b5db/';let target;const fields=new Map([['email','member@example.test'],['password','abc123']]);const form={querySelector:()=>({}),reset(){}};const root={isConnected:true,querySelectorAll:()=>[],querySelector:selector=>selector==='#account-form'?form:{}};
+ const post='/posts/30ef1286-29f9-4a5f-84fd-e54c8861b5db/';let target;const fields=new Map([['email','member@example.test'],['password','abc123']]);const form={querySelector:()=>({}),setAttribute(){},reset(){}};const root={isConnected:true,querySelectorAll:()=>[],querySelector:selector=>selector==='#account-form'?form:{}};
  const context={window:{},document:{querySelector:()=>root},URL,URLSearchParams,FormData:function(){return fields;},location:{search:'?return_to='+encodeURIComponent(post),origin:'https://community.test',replace(value){target=value;}},fetch:async()=>({ok:true,json:async()=>({configured:true,csrfToken:'test-csrf',ok:true})})};
  vm.runInNewContext(fs.readFileSync('web/account.js','utf8'),context);await context.window.AuroAccount.bind('sign-in');await form.onsubmit({preventDefault(){}});assert.equal(target,post);
 });
