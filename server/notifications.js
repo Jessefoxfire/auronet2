@@ -33,18 +33,23 @@ function memberEmailHtml(displayName,{welcome=false,email=''}={}){
 }
 export function approvalEmailHtml(displayName){return memberEmailHtml(displayName);}
 export function welcomeEmailHtml(displayName,email){return memberEmailHtml(displayName,{welcome:true,email});}
+function activityEmailHtml(note){
+ const esc=value=>String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ return `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#eef3f0;color:#29493e;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center" style="padding:28px 16px"><table role="presentation" width="100%" style="max-width:600px;background:white;border:1px solid #dce6df;border-radius:18px;overflow:hidden"><tr><td style="padding:26px 28px;background:#425dd3"><img src="https://auronet2-private.vercel.app/assets/email/auronet2-wordmark-white.png" width="165" alt="Auronet2" style="display:block;border:0"><p style="color:#d8e7ff;font-size:12px;letter-spacing:1px">AUROVILLE COLLECTIVE ONLINE</p></td></tr><tr><td style="padding:30px 28px"><h1 style="font-size:25px;line-height:1.4;font-weight:500;color:#29493e">${esc(note.title)}</h1><p style="font-size:16px;line-height:1.8;white-space:pre-line">${esc(note.text.split('\n\n')[0])}</p><p style="margin:26px 0"><a href="https://auronet2-private.vercel.app${esc(note.path)}" style="display:inline-block;padding:13px 21px;background:#df715c;color:white;text-decoration:none;border-radius:8px">Open Auronet2</a></p><p style="color:#718394;font-size:13px;line-height:1.7">Sign in with your approved account to view this update.</p></td></tr><tr><td style="padding:20px 28px;background:#f3f7f4;color:#718475;font-size:13px;line-height:1.7">You chose to receive this notification.<br><a href="https://auronet2-private.vercel.app/notifications/" style="color:#4266a3">Manage notification preferences</a></td></tr></table></td></tr></table></body></html>`;
+}
 export function createNotifications({encrypt,decrypt}){
  const site='https://auronet2-private.vercel.app',emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
  const clean=value=>String(value||'').replace(/[\r\n]/g,' ').trim();
  function bridge(env){return env.NOTIFICATION_EMAIL_BRIDGE_URL==='https://auronet2-private.vercel.app/api/notification-email'&&typeof env.EVENT_AI_BRIDGE_SECRET==='string'&&env.EVENT_AI_BRIDGE_SECRET.length===64;}
  function configured(env){return (bridge(env)||typeof env.RESEND_API_KEY==='string'&&env.RESEND_API_KEY.length>15)&&emailPattern.test(env.NOTIFICATION_FROM_EMAIL||'')&&emailPattern.test(env.APPLICATION_NOTIFY_EMAIL||'')&&(!env.NOTIFICATION_REPLY_TO_EMAIL||emailPattern.test(env.NOTIFICATION_REPLY_TO_EMAIL));}
  function message(env,kind,member){
+  if(kind==='activity')return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[member.email],reply_to:env.NOTIFICATION_REPLY_TO_EMAIL||env.NOTIFICATION_FROM_EMAIL,subject:member.notification.title,text:member.notification.text+'\n\nManage notifications: '+site+'/notifications/',html:activityEmailHtml(member.notification)};
   if(kind==='received')return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[env.APPLICATION_NOTIFY_EMAIL],reply_to:member.email,subject:'Auronet2: new application from '+clean(member.name),text:`A new application to join Auronet2 has been received.\n\nName: ${member.name}\nEmail: ${member.email}\nCommunity: ${member.community||'Not supplied'}\nCountry: ${member.country||'Not supplied'}\nCommunity status: ${member.community_status||'Not supplied'}\n\nReview the application: ${site}/moderation/\n\nPlease sign in with your administrator or moderator account to review it.`};
   if(kind==='welcome')return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[member.email],reply_to:env.NOTIFICATION_REPLY_TO_EMAIL||env.NOTIFICATION_FROM_EMAIL,subject:'Welcome to Auronet2 — your account is ready',html:welcomeEmailHtml(member.name,member.email),text:`Hi ${clean(member.name)||'there'},\n\nWelcome to Auronet2! An account has been created for you.\n\nEmail: ${member.email}\nSign in: ${site}/sign-in/\n\nYour administrator will share your password separately.\n\nYour place to share, discover, and return to the conversation is ready.\n\nSee you on Auronet2!\nThe Auronet2 team`};
   return {from:'Auronet2 <'+env.NOTIFICATION_FROM_EMAIL+'>',to:[member.email],reply_to:env.NOTIFICATION_REPLY_TO_EMAIL||env.NOTIFICATION_FROM_EMAIL,subject:'Your Auronet2 registration has been approved',html:approvalEmailHtml(member.name),text:`Hi ${clean(member.name)||'there'},\n\nYour registration on Auronet2 has been approved. Welcome to the community!\n\nYou can now sign in using the email address and password you registered with:\n${site}/sign-in/\n\nSee you on Auronet2!\nThe Auronet2 team`};
  }
  async function enqueue(env,kind,member){
-  if(!['received','approved','welcome'].includes(kind)||!member?.id||!emailPattern.test(member.email))return null;
+  if(!['received','approved','welcome','activity'].includes(kind)||!member?.id||!emailPattern.test(member.email))return null;
   const id=`mail:${kind}:${member.id}:${kind==='received'?'application':member.version}`,now=Date.now(),payload=await encrypt(env,{kind,member},id);
   const value={kind,memberId:member.id,state:'Queued',attempts:0,nextAt:0,leaseUntil:0,createdAt:now,updatedAt:now,payload};
   await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(id,JSON.stringify(value)).run();return id;
@@ -55,6 +60,15 @@ export function createNotifications({encrypt,decrypt}){
   if(!claimed)return {state:'Unchanged'};const row=JSON.parse(claimed.value);let state='Queued',code='network',providerId='';
   try{
    const {kind,member}=await decrypt(env,row.payload,id);
+   if(kind==='activity'){
+    const current=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first(),preferenceKey='notification-preferences:'+member.id,pref=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(preferenceKey).first(),preferences=pref?await decrypt(env,pref.value,preferenceKey):null;
+    if(current?.status!=='Approved'||current.email!==member.email||!preferences?.events?.[member.notification.event]?.email){state='Cancelled';code='preferences_changed';}
+    if(state!=='Cancelled'&&member.notification.sourceId){const type=member.notification.event==='events'?'event':'content',record=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(member.notification.sourceId,type).first(),source=record?await decrypt(env,record.payload,'record:'+type+':'+member.notification.sourceId):null;if(source?.status!=='Published'||member.notification.event==='reactions'&&source.ownerId!==current.provider_user_id||member.notification.event!=='reactions'&&type==='content'&&source.visibility!=='Public'){state='Cancelled';code='access_changed';}}
+   }
+   if(kind==='approved'||kind==='welcome'||kind==='received'){
+    const recipient=kind==='received'?await env.DB.prepare('SELECT id FROM auronet_members WHERE email=?').bind(env.OWNER_EMAIL.trim().toLowerCase()).first():member,event=kind==='received'?'applications':'approval',preferenceKey='notification-preferences:'+recipient?.id,pref=recipient?await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(preferenceKey).first():null;
+    if(pref&&!(await decrypt(env,pref.value,preferenceKey)).events[event].email){state='Cancelled';code='preferences_changed';}
+   }
    // Recheck approval before delivering a queued welcome after a later suspension.
    if(kind==='approved'||kind==='welcome'){const current=await env.DB.prepare('SELECT status,provider_user_id FROM auronet_members WHERE id=?').bind(member.id).first();if(current?.status!=='Approved'||kind==='welcome'&&!current.provider_user_id){state='Cancelled';code='access_changed';}else code='';}
    if(state!=='Cancelled'){
@@ -68,12 +82,12 @@ export function createNotifications({encrypt,decrypt}){
  async function notify(env,kind,member,ctx){
   try{const id=await enqueue(env,kind,member);if(!id)return {state:'Not applicable'};if(!configured(env))return {state:'Needs setup'};const task=deliver(env,id).catch(()=>({state:'Queued'}));if(ctx?.waitUntil){ctx.waitUntil(task);return {state:'Queued'};}return await task;}catch{return {state:'Needs attention'};}
  }
- async function status(env){const rows=(await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'mail:%' LIMIT 1000").all()).results;const entries=rows.map(r=>{const {payload,...row}=JSON.parse(r.value);return {id:r.key,...row};});return {configured:configured(env),pending:entries.filter(e=>['Queued','Sending','Failed'].includes(e.state)).length,entries};}
+ async function status(env){const rows=(await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'mail:%' AND json_extract(value,'$.state') IN ('Queued','Sending','Failed') ORDER BY json_extract(value,'$.createdAt') LIMIT 1000").all()).results;const entries=rows.map(r=>{const {payload,...row}=JSON.parse(r.value);return {id:r.key,...row};});return {configured:configured(env),pending:entries.filter(e=>['Queued','Sending','Failed'].includes(e.state)).length,entries};}
  async function retry(env,force=true){const current=await status(env);if(!current.configured)return {configured:false,sent:0,pending:current.pending};let sent=0,attempted=0;for(const e of current.entries.filter(e=>['Queued','Failed','Sending'].includes(e.state)&&e.leaseUntil<Date.now()&&(force||e.attempts<5&&e.nextAt<=Date.now())).slice(0,5)){if(attempted++)await new Promise(resolve=>setTimeout(resolve,550));const result=await deliver(env,e.id,force);if(result.state==='Sent')sent++;}return {configured:true,sent,pending:(await status(env)).pending};}
  async function pump(env){
   if(!configured(env))return;
   const now=Date.now(),claim=await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(auronet_settings.value AS INTEGER)<? RETURNING key').bind('notification-dispatch-after',String(now+30000),now).first();
   if(claim)return retry(env,false);
  }
- return {configured,notify,status,retry,pump};
+ return {configured,notify,enqueue,status,retry,pump};
 }

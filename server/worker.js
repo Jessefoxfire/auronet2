@@ -1,4 +1,5 @@
 import {createNotifications} from './notifications.js';
+import {createNotificationPreferences} from './notification-preferences.js';
 import {createNewsletterSearch} from './newsletter-search.js';
 import {createNewsletterReader} from './newsletter-reader.js';
 import {createProfile} from './profile.js';
@@ -156,12 +157,13 @@ async function listBackups(env,user) {
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
 const notificationService=createNotifications({encrypt,decrypt});
-const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({notifications:notificationService,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const memberNotifications=createNotificationPreferences({mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
+const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
-const newsSyncMcp=createNewsSync({newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
+const newsSyncMcp=createNewsSync({notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
-const moderationService=createModeration({notifications:notificationService,HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
+const moderationService=createModeration({notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
@@ -212,6 +214,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})});
+    else if(path==='/api/notification-preferences'||path==='/api/whatsapp-outbox')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/my-posts'&&request.method==='GET'){
@@ -240,6 +243,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
      const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0);
      await audit(env,user,'content.publish','success',requestId);
+     if(saved.visibility==='Public')try{await memberNotifications.emit(env,{id:'post:'+id,event:input.important?'bulletins':'news',title:saved.title,path:'/posts/'+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}
      try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
      response=json({post:publicPost(saved,user)},201);
     }
@@ -398,6 +402,7 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
  else{data={...validateEvent(input),...(creating?{ownerId:user.id}:prior.ownerId?{ownerId:prior.ownerId}:{})};if(user.role!=='Admin'&&data.sourceUrl!==(prior?.sourceUrl||''))throw new HttpError(400,'Source attribution is managed by administrators.');if(prior&&!prior.version){data.addedAt=prior.addedAt;data.publishedAt=prior.publishedAt;}}
  const version=creating?0:input.version;if(!creating&&version!==(prior.version||0))throw new HttpError(409,'This event changed. Reload it before saving.');
  const saved=await saveRecord(env,user,'event',id,data,version);await audit(env,user,match?.[2]?'event.remove':creating?'event.create':'event.update','success',requestId);
+ if(saved.status==='Published'&&prior?.status!=='Published')try{await memberNotifications.emit(env,{id:'event:'+saved.id,event:'events',title:saved.title,path:'/events/'+saved.id+'/',sourceId:saved.id});}catch{console.error('Event notification queue needs attention.');}
  try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}
  return json({record:publicEvent(saved,user)},creating?201:200);
 }
@@ -439,14 +444,17 @@ async function postReactionsApi(request,env,user,id,requestId){
  recordId(id);
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();
- if(!row||!canReadContent(user,await decrypt(env,row.payload,'record:content:'+id)))throw new HttpError(404,'Post not found.');
+ const post=row?await decrypt(env,row.payload,'record:content:'+id):null;
+ if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');
  const choices=['👍','👍🏻','👍🏼','👍🏽','👍🏾','👍🏿','❤️','🙏','🙏🏻','🙏🏼','🙏🏽','🙏🏾','🙏🏿','😊','🎉','🤔'];
  if(request.method==='POST'){
   const input=await readBody(request,1024);exactFields(input,['emoji']);
   if(input.emoji!==null&&!choices.includes(input.emoji))throw new HttpError(400,'Choose an available reaction.');
+  const previous=await env.DB.prepare('SELECT emoji FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).first();
   if(input.emoji===null)await env.DB.prepare('DELETE FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).run();
   else await env.DB.prepare('INSERT INTO auronet_post_reactions (post_id,actor,emoji,updated_at) VALUES (?,?,?,?) ON CONFLICT(post_id,actor) DO UPDATE SET emoji=excluded.emoji,updated_at=excluded.updated_at').bind(id,user.actor,input.emoji,Date.now()).run();
   await audit(env,user,'post.react','success',requestId);
+  if(input.emoji&&!previous&&post.ownerId&&post.ownerId!==user.id)try{await memberNotifications.emit(env,{id:'reaction:'+id+':'+user.actor,event:'reactions',title:'Someone reacted to your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id});}catch{console.error('Reaction notification queue needs attention.');}
  }else if(request.method!=='GET')throw new HttpError(405,'Use GET or POST.');
  const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count FROM auronet_post_reactions WHERE post_id=? GROUP BY emoji').bind(id).all();
  const own=await env.DB.prepare('SELECT emoji FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).first();
@@ -521,7 +529,7 @@ async function managementApi(request,env,user,privateData,path,requestId){
   if(!result.meta.changes)throw new HttpError(409,'The member changed elsewhere or the account limit was reached.');
   await audit(env,user,method==='POST'?'member.create':'member.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
   if(loginCreated)await audit(env,user,'member.login.create','success',requestId);
-  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=input.sendWelcome?await notificationService.notify(env,'welcome',member):!loginCreated&&old?.status==='Pending'&&member.status==='Approved'?await notificationService.notify(env,'approved',member):null;
+  const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=input.sendWelcome?await memberNotifications.notify(env,'welcome',member):!loginCreated&&old?.status==='Pending'&&member.status==='Approved'?await memberNotifications.notify(env,'approved',member):null;
   return json({member:publicMember(member),backupSaved,loginCreated,welcomeEmailRequested:input.sendWelcome===true,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
  }
  if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});
@@ -537,7 +545,9 @@ async function managementApi(request,env,user,privateData,path,requestId){
  if(kind==='event'&&version===0&&method==='PUT'){const seed=privateData.eventsSeed?.events.find(e=>e.id===id);if(!seed)throw new HttpError(404,'Event not found.');data.addedAt=seedEventAddedAt(seed,privateData);data.publishedAt=seedEventAddedAt(seed,privateData);}
  if(kind==='event'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'event').first();const old=prior?await decrypt(env,prior.payload,`record:event:${id}`):null;if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
  if(kind==='content'){const prior=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();const old=prior?await decrypt(env,prior.payload,`record:content:${id}`):null;data.author=old?.author||user.name;for(const key of ['image','video','link'])if(old?.[key])data[key]=old[key];if(old?.ownerId)data.ownerId=old.ownerId;else if(method==='POST')data.ownerId=user.id;}
+ const previousRecord=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first(),previous=previousRecord?await decrypt(env,previousRecord.payload,'record:'+kind+':'+id):null;
  const saved=await saveRecord(env,user,kind,id,data,version);
+ if(saved.status==='Published'&&previous?.status!=='Published'&&(kind==='event'||kind==='content'&&saved.visibility==='Public'))try{await memberNotifications.emit(env,{id:(kind==='event'?'event:':'post:')+id,event:kind==='event'?'events':saved.priority==='Top story'?'bulletins':'news',title:saved.title,path:(kind==='event'?'/events/':'/posts/')+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}
  await audit(env,user,`${kind}.${method==='POST'?'create':'update'}`,'success',requestId);
  let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
  return json({record:saved,backupSaved},method==='POST'?201:200);
