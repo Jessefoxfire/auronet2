@@ -28,7 +28,7 @@
   const visitor=value.role==='Visitor';
   document.querySelectorAll('.account-menu').forEach(el=>{
    el.hidden=visitor&&!value.authenticated;
-   const avatar=el.querySelector('.avatar');if(avatar){const picture=value.avatar;avatar.replaceChildren();if(picture?.src){const img=document.createElement('img');img.src=picture.src;img.alt='';avatar.append(img);}else avatar.textContent=picture?.emoji||(value.displayName||'Member').trim().slice(0,1).toUpperCase();}
+   const avatar=el.querySelector('.avatar');if(avatar){const picture=value.avatar;avatar.replaceChildren();if(picture?.src){const img=document.createElement('img');img.src=picture.src;img.alt='';avatar.append(img);}else{const symbol=document.createElement('span');symbol.className='avatar-symbol';symbol.dataset.kind=picture?.emoji?'emoji':'initial';symbol.textContent=picture?.emoji||(value.displayName||'Member').trim().slice(0,1).toUpperCase();avatar.append(symbol);}}
    if(visitor&&value.authenticated){const popover=el.querySelector('.account-popover');if(popover){const account=document.createElement('a');account.href='/account/';account.textContent='My account';const signOut=document.createElement('a');signOut.href='/account/';signOut.dataset.signOut='';signOut.textContent='Sign out';popover.replaceChildren(account,signOut);}}
   });
   if(visitor&&value.authenticated&&['verify-email','pending'].includes(value.mode)&&document.querySelector('.scope-bar')){

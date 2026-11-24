@@ -12,7 +12,7 @@ export function createNewsletterSearch({HttpError,json}) {
  async function issues(env,privateData){
   const map=new Map((await seeds(privateData)).map(i=>[i.issueNumber,{...i,pages:[...i.pages]}]));
   const {results}=await env.DB.prepare("SELECT value FROM auronet_settings WHERE key LIKE 'news-notes-pages:%' LIMIT 100").all();
-  for(const row of results){const item=JSON.parse(row.value),prior=map.get(item.issueNumber),pages=new Map((prior?.pages||[]).map(p=>[p.pageNumber,p]));for(const p of item.pages)pages.set(p.pageNumber,p);map.set(item.issueNumber,{...item,pages:[...pages.values()].sort((a,b)=>a.pageNumber-b.pageNumber)});}
+  for(const row of results){const item=JSON.parse(row.value),prior=map.get(item.issueNumber),pages=new Map((prior?.pages||[]).map(p=>[p.pageNumber,p]));for(const p of item.pages)pages.set(p.pageNumber,p);map.set(item.issueNumber,{...prior,...item,pages:[...pages.values()].sort((a,b)=>a.pageNumber-b.pageNumber)});}
   return [...map.values()].sort((a,b)=>b.issueNumber-a.issueNumber);
  }
  async function issue(env,privateData,number){const all=await issues(env,privateData),selected=number?all.find(i=>String(i.issueNumber)===String(number)):all[0];if(!selected)throw new HttpError(404,'This newsletter issue is not indexed yet.');return selected;}

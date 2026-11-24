@@ -84,3 +84,5 @@
 #member-form button[type=submit]{transition:background-color .18s,border-color .18s,color .18s}#member-form button[type=submit].is-saving{background:#cb8b40;border-color:#cb8b40;color:#fff;opacity:1;cursor:wait}#member-form button[type=submit].is-saved{background:#3d875b;border-color:#3d875b;color:#fff;opacity:1;cursor:default}
 
 .newsletter-reader-message{padding:1.5rem;border:1px solid #dce6e2;border-radius:12px;background:#f3f8f5;color:#2d5148}.newsletter-reader-message p{margin-top:0}
+
+.post-section-heading{gap:12px}.post-section-heading h2{min-width:0;flex:1}.section-add-post{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:6px 12px;border:1px solid #e9b2a7;border-radius:7px;background:#fff4ef;color:#b95741;font-size:14px;white-space:nowrap}.section-add-post:hover{background:#fde8df}.post-section-empty{margin-bottom:20px}.post-section-empty .post-section-heading{padding-bottom:0}@media(max-width:600px){.post-section-heading{gap:8px}.post-section-heading h2{font-size:17px;max-width:none}.section-add-post{min-height:44px;padding:7px 10px}.post-section-heading .section-count{display:none}}

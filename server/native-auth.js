@@ -134,13 +134,12 @@ async function nativeAuthApi(request,env,path,ctx){
   const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up');
   await rateLimit(env,rateUser,creating?'signup':'login',creating?4:12,creating?3600:900);
   await rateLimit(env,{id:'auth-email:'+email},'login',12,900);
-  const notificationPreferences=creating?notifications.signup(input.notifications):null;
   const name=creating?textField(input.name,100,true):'';let application=null;if(creating){application={community:textField(input.community,100,true),country:textField(input.country,100,true),communityStatus:textField(input.communityStatus,50,true)};if(!['Aurovilian','Non-Aurovilian','Citizen of the universe'].includes(application.communityStatus))throw new HttpError(400,'Choose your community status.');}let credentials;
   try{credentials=await nativeFirebase(env,creating?'accounts:signUp':'accounts:signInWithPassword',{email,password,returnSecureToken:true});}
   catch(error){if(error.status===503)throw error;throw new HttpError(creating?400:401,creating?'This account could not be created. Try signing in or resetting your password.':'Email or password is incorrect.');}
   if(creating)await nativeFirebase(env,'accounts:update',{idToken:credentials.idToken,displayName:name});
   const started=await nativeStartSession(env,credentials),member=await nativeMember(env,started.account);
-  if(creating){if(notificationPreferences)await notifications.save(env,member,notificationPreferences);await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();if(member.status==='Pending')await notifications.notify(env,'received',{...member,community:application.community,country:application.country,community_status:application.communityStatus},ctx);}
+  if(creating){await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();if(member.status==='Pending')await notifications.notify(env,'received',{...member,community:application.community,country:application.country,community_status:application.communityStatus},ctx);}
   return json({ok:true,applicationSubmitted:creating},200,{'set-cookie':started.cookie});
  }
  if(path==='/api/auth/reset-password'){

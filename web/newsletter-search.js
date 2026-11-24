@@ -35,5 +35,6 @@
 
   }catch(e){if(root.isConnected){root.replaceChildren();const p=document.createElement('p');p.setAttribute('role','status');p.textContent=e.message;root.append(p);}}
  }
- window.AuroNewsletterSearch={markup,readerMarkup,bindReader};
+ function feedRows(issues){return issues.map(issue=>({id:'newsletter-'+issue.issueNumber,title:'News & Notes · Issue '+issue.issueNumber,author:'News & Notes',authorUrl:'',body:'Weekly community newsletter',type:'Newsletter',date:date(issue.issueDate),updatedAt:Date.parse(issue.issueDate+'T12:00:00+05:30'),url:'/news-notes/?issue='+issue.issueNumber}));}
+ window.AuroNewsletterSearch={markup,readerMarkup,bindReader,feedRows};
 })();

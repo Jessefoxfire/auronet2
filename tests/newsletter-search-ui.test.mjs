@@ -22,3 +22,6 @@ test('Reader checks availability before creating an iframe and offers the origin
   if(fails){assert.match(root.innerHTML,/data-retry-reader/);assert.ok(!root.innerHTML.includes('raw server error'));}else assert.match(root.innerHTML,/edition=mobile#page=1/);
  }
 });
+test('News and Notes issues become newsletter rows with exact issue links and dates',()=>{
+ const context={URLSearchParams,Date,Map,setTimeout,clearTimeout,location:{pathname:'/',search:''},document:{addEventListener(){}},window:{}};vm.runInNewContext(script,context);const [row]=context.window.AuroNewsletterSearch.feedRows([{issueNumber:1158,issueDate:'2026-11-19'}]);assert.equal(row.title,'News & Notes · Issue 1158');assert.equal(row.type,'Newsletter');assert.equal(row.url,'/news-notes/?issue=1158');assert.equal(row.date,'19 Nov 2026');
+});

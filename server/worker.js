@@ -3,6 +3,7 @@ import {createNotificationPreferences} from './notification-preferences.js';
 import {createNewsletterSearch} from './newsletter-search.js';
 import {createNewsletterReader} from './newsletter-reader.js';
 import {createProfile} from './profile.js';
+import {createExternalNews} from './external-news.js';
 import {createNativeAuth} from './native-auth.js';
 import {createEventAssistant} from './event-assistant.js';
 import {createModeration} from './moderation.js';
@@ -133,7 +134,7 @@ export function validateDraft(data, groups) {
  for(const key of ['title','body','type','visibility','group'])if(typeof data[key]!=='string')throw new HttpError(400,'Invalid draft fields.');
  const title=data.title.trim(),body=data.body.trim();
  if(!title||title.length>180||!body||body.length>20000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(title+body))throw new HttpError(400,'The title or post is missing or too long.');
- if(!['Article','Blog','Good news'].includes(data.type)||!['Public','Private'].includes(data.visibility))throw new HttpError(400,'Invalid post type or visibility.');
+ if(!['Article','Announcement','Report','Newsletter','Blog','Good news'].includes(data.type)||!['Public','Private'].includes(data.visibility))throw new HttpError(400,'Invalid post type or visibility.');
  if(data.group&&!groups.some(g=>g.value===data.group))throw new HttpError(403,'You do not have access to that group.');
  if(data.version!==undefined&&(!Number.isSafeInteger(data.version)||data.version<1))throw new HttpError(400,'Invalid draft version.');
  return {title,body,type:data.type,visibility:data.visibility,group:data.group,...validatePostMedia(data)};
@@ -161,10 +162,11 @@ const memberNotifications=createNotificationPreferences({mail:notificationServic
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
-const newsSyncMcp=createNewsSync({notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
+const newsSyncMcp=createNewsSync({newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
 const moderationService=createModeration({notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
+const externalNews=createExternalNews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
@@ -180,7 +182,7 @@ function publicResource(request,assets,routes){
  if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
- const target=routes[path]||(/^\/(events|posts|groups)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
+ const target=routes[path]||(/^\/(events|posts|groups|news)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
  return !!assets[target];
 }
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
@@ -214,7 +216,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,url.origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})});
-    else if(path==='/api/notification-preferences'||path==='/api/whatsapp-outbox')response=await memberNotifications.api(request,env,user,path);
+    else if(path==='/api/external-news'||path.startsWith('/api/external-news/'))response=await externalNews.api(request,env,user,path,privateData);
+    else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/my-posts'&&request.method==='GET'){
@@ -312,7 +315,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path.startsWith('/post-media/'))response=await postPhotoMedia(env,user,path);
     else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path);
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
-    else{const target=routes[path]||(/^\/(events|posts|groups)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
+    else{const target=routes[path]||(/^\/(events|posts|groups|news)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));

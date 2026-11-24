@@ -5,6 +5,7 @@ const icon = name => `<svg class="icon" aria-hidden="true"><use href="#${name}"/
 const external = 'target="_blank" rel="noopener noreferrer"';
 const state = {scope:'public', tab:'latest', filter:'all', query:'', sort:'commented', expanded:new Set()};
 let data;
+let newsletterIssues=[];
 let publishingGroups = [];
 let episodes = [];
 let radioStart = 0;
@@ -35,11 +36,13 @@ function row(post) {
  return `<article class="post-row"><${post.authorUrl?'a':'div'} class="post-author" ${post.authorUrl?`href="${escapeHTML(post.authorUrl)}" ${external}`:''}><span class="group-initial" aria-hidden="true">${escapeHTML(initials)}</span><span>${escapeHTML(post.author)}</span></${post.authorUrl?'a':'div'}><div class="post-info"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><span class="post-date">${escapeHTML(post.date)}</span></div><span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type)}</span></article>`;
 }
 function section(title,posts,id,showEmpty=false) {
- if (!posts.length) return showEmpty ? `<section class="post-section ${id==='discussions'?'discussions':''}" aria-label="${escapeHTML(title)}"><div class="post-section-heading"><h2>${escapeHTML(title)}</h2><span class="section-count" aria-label="0 posts">0</span></div><div class="empty-state">${icon('file')}<h2>No posts yet</h2><p>${id==='discussions'?'No discussions, questions, blogs, or general posts to display.':'No announcements, reports, or newsletters to display.'}</p></div></section>` : '';
- const isExpanded = state.expanded.has(id);
- const visible = isExpanded ? posts : posts.slice(0,8);
- return `<section class="post-section ${id==='discussions'?'discussions':''}" aria-label="${escapeHTML(title)}"><div class="post-section-heading"><h2>${escapeHTML(title)}</h2><span class="section-count" aria-label="${posts.length} posts">${posts.length}</span></div><div class="posts-list">${visible.map(row).join('')}</div><div class="list-footer"><span>Showing ${visible.length} of ${posts.length} posts</span>${posts.length>8?`<button class="show-more" data-expand="${id}" aria-expanded="${isExpanded}">${isExpanded?'Show fewer':'Show more posts'} ${icon('down')}</button>`:''}</div></section>`;
+ const add=id==='announcements'&&['Admin','Moderator','User'].includes(window.AuroSecurity.session?.role)?'<a class="section-add-post" href="/compose/?type=Announcement">Add post</a>':'';
+ const heading=`<div class="post-section-heading"><h2>${escapeHTML(title)}</h2><span class="section-count" aria-label="${posts.length} posts">${posts.length}</span>${add}</div>`;
+ if(!posts.length){if(id==='announcements')return showEmpty?`<section class="post-section post-section-empty" aria-label="${escapeHTML(title)}">${heading}</section>`:'';return showEmpty?`<section class="post-section discussions" aria-label="${escapeHTML(title)}">${heading}<div class="empty-state">${icon('file')}<h2>No posts yet</h2><p>No discussions, questions, blogs, or general posts to display.</p></div></section>`:'';}
+ const isExpanded=state.expanded.has(id),visible=isExpanded?posts:posts.slice(0,8);
+ return `<section class="post-section ${id==='discussions'?'discussions':''}" aria-label="${escapeHTML(title)}">${heading}<div class="posts-list">${visible.map(row).join('')}</div><div class="list-footer"><span>Showing ${visible.length} of ${posts.length} posts</span>${posts.length>8?`<button class="show-more" data-expand="${id}" aria-expanded="${isExpanded}">${isExpanded?'Show fewer':'Show more posts'} ${icon('down')}</button>`:''}</div></section>`;
 }
+
 function empty(title,description,iconName='chat',link='',label='Open original Auronet') {
  return `<div class="empty-state">${icon(iconName)}<h2>${escapeHTML(title)}</h2><p>${escapeHTML(description)}</p>${link?`<a href="${escapeHTML(link)}" ${external}>${escapeHTML(label)}</a>`:`<button data-reset>Clear filters</button>`}</div>`;
 }
@@ -66,13 +69,16 @@ function render() {
   const expanded=state.expanded.has('issues');
   panel.innerHTML=`<p class="private-note">${icon('lock')} Visible to you and your group members only.</p>${posts.length?section('All posts from my groups',posts,'private'):empty('No matching group posts','Try another search or clear the filters.','users')}<section class="private-issues"><h2>Issues in my groups</h2>${matchingIssues.length?matchingIssues.slice(0,expanded?100:4).map(issue=>`<article class="issue-row"><span>${escapeHTML(issue.group)} · ${escapeHTML(issue.date)}</span><a href="${issue.url}" ${external}>${escapeHTML(issue.title)}</a></article>`).join(''):'<p class="section-description">No matching issues.</p>'}${matchingIssues.length>4?`<button class="show-more" data-expand="issues" aria-expanded="${expanded}">${expanded?'Show fewer':'Show more issues'} ${icon('down')}</button>`:''}</section><section class="private-issues"><h2>My issues</h2><p class="section-description">You haven’t posted any issues.</p><a class="text-button" href="/issues" ${external}>Browse all issues</a></section>`;
  } else {
-  const announcements=data.announcements.filter(matches),discussions=data.discussions.filter(matches);
+  const newsletters=window.AuroNewsletterSearch?.feedRows(newsletterIssues)||[];
+  const announcements=[...data.announcements,...newsletters].filter(matches).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)),discussions=data.discussions.filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
   panel.innerHTML=section('Community conversations',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
   const newsletter=state.query&&['all','Newsletter'].includes(state.filter)?window.AuroNewsletterSearch?.markup(state.query)||'':'';
   if(!announcements.length&&!discussions.length&&!showEmptySections&&!newsletter)panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
   panel.innerHTML+=newsletter;
+  if(state.filter==='all')panel.innerHTML+=window.AuroExternalNews?.feedMarkup()||'';
  }
+ const externalNewsRoot=panel.querySelector('[data-external-news]');if(externalNewsRoot)window.AuroExternalNews?.bindFeed(externalNewsRoot,state.query);
  panel.setAttribute('aria-busy','false');
  window.AuroNetNavigation?.refresh();
 }
@@ -129,7 +135,7 @@ $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matc
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();
-window.AuroSecurity.ready.then(session=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),session.role==='Visitor'?[]:window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),session.role==='Visitor'?{posts:[],issues:[]}:window.AuroSecurity.request('/api/private-feed')])).then(([posts,groups,radio,privateFeed])=>{data=posts;publishingGroups=groups;data.workingGroups=groups.map(g=>({href:'/groups/'+encodeURIComponent(g.value)+'/',text:g.name}));episodes=radio;snapshotGroupPosts=privateFeed.posts;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();return Promise.all([window.refreshManagedContent(),window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy)]);}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
+window.AuroSecurity.ready.then(session=>Promise.all([fetch('/assets/front-data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();}),session.role==='Visitor'?[]:window.AuroSecurity.request('/api/groups'),fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}),session.role==='Visitor'?{posts:[],issues:[]}:window.AuroSecurity.request('/api/private-feed'),window.AuroSecurity.request('/api/news-notes/issues').catch(()=>({issues:[]}))])).then(([posts,groups,radio,privateFeed,newsletters])=>{newsletterIssues=newsletters.issues;data=posts;publishingGroups=groups;data.workingGroups=groups.map(g=>({href:'/groups/'+encodeURIComponent(g.value)+'/',text:g.name}));episodes=radio;snapshotGroupPosts=privateFeed.posts;groupPosts=privateFeed.posts;issues=privateFeed.issues;renderSidebar();render();renderRadio();return Promise.all([window.refreshManagedContent(),window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy)]);}).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
 
 function renderRadio() {
  const count=matchMedia('(max-width:760px)').matches?2:matchMedia('(max-width:1100px)').matches?4:6;

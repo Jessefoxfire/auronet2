@@ -1,0 +1,54 @@
+/* Public headlines are fetched from a fixed feed; community responses stay private. */
+export async function parseAurovilleNews(xml){
+ const decode=value=>String(value||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(m,n)=>{if(n[0]==='#'){const num=n[1].toLowerCase()==='x'?parseInt(n.slice(2),16):Number(n.slice(1));return num>0&&num<=0x10ffff?String.fromCodePoint(num):'';}return {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"}[n.toLowerCase()];}).replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
+ const field=(item,name)=>item.match(new RegExp('<'+name+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+name+'>','i'))?.[1]||'';
+ const stories=[],seen=new Set();
+ for(const match of xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)){
+  const item=match[1],publisher=decode(field(item,'source')).slice(0,160),title=decode(field(item,'title')).replace(publisher?' - '+publisher:'\u0000','').slice(0,400),publishedAt=Date.parse(decode(field(item,'pubDate')));let url;
+  try{url=new URL(decode(field(item,'link')));}catch{continue;}
+  if(!title||!publisher||!Number.isFinite(publishedAt)||publishedAt>Date.now()+86400000||url.protocol!=='https:'||url.hostname!=='news.google.com'||url.username||url.password||!/^\/(?:rss\/)?articles\/[A-Za-z0-9_-]+$/.test(url.pathname))continue;
+  url.search='';url.hash='';if(seen.has(url.href))continue;seen.add(url.href);
+  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url.href)));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=[...bytes.subarray(0,16)].map(n=>n.toString(16).padStart(2,'0')).join(''),id=h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+  stories.push({id,title,publisher,publishedAt,url:url.href,kind:'external-news'});if(stories.length>=100)break;
+ }
+ return stories.sort((a,b)=>b.publishedAt-a.publishedAt).slice(0,12);
+}
+export function createExternalNews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit}){
+ const feedUrl='https://news.google.com/rss/search?q=Auroville%20when%3A90d&hl=en-IN&gl=IN&ceid=IN:en',choices=['👍','👍🏻','👍🏼','👍🏽','👍🏾','👍🏿','❤️','🙏','🙏🏻','🙏🏼','🙏🏾','🙏🏿','😊','🎉','🤔'];
+ async function readFeed(response){if(!response.ok||!response.body||Number(response.headers.get('content-length'))>524288)throw Error('Feed unavailable');const reader=response.body.getReader(),chunks=[];let size=0;while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>524288){await reader.cancel();throw Error('Feed too large');}chunks.push(value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}return new TextDecoder().decode(bytes);}
+ async function persist(env,stories){for(const story of stories)await env.DB.prepare('INSERT INTO auronet_news_stories (id,payload,published_at,added_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,published_at=excluded.published_at').bind(story.id,JSON.stringify(story),story.publishedAt,Date.now()).run();}
+ async function feed(env,privateData){
+  const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('external-news-feed').first();let cache=row?JSON.parse(row.value):null,stale=false;
+  if(!cache||Date.now()-cache.checkedAt>600000){
+   const now=Date.now(),lease=await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(auronet_settings.value AS INTEGER)<? RETURNING key').bind('external-news-refresh-until',String(now+60000),now).first();
+   if(lease)try{
+    let xml;try{xml=await readFeed(await (env.EXTERNAL_NEWS_FETCH||fetch)(feedUrl,{headers:{Accept:'application/rss+xml, application/xml'},redirect:'error',signal:AbortSignal.timeout(10000)}));}catch{if(!env.EVENT_AI_BRIDGE_SECRET)throw Error('Feed unavailable');xml=await readFeed(await (env.EXTERNAL_NEWS_BRIDGE_FETCH||fetch)('https://auronet2-private.vercel.app/api/news-feed',{method:'POST',headers:{Authorization:'Bearer '+env.EVENT_AI_BRIDGE_SECRET},redirect:'error',signal:AbortSignal.timeout(15000)}));}
+    const stories=await parseAurovilleNews(xml);if(!stories.length)throw Error('No news items');await persist(env,stories);cache={ids:stories.map(s=>s.id),checkedAt:Date.now()};await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('external-news-feed',JSON.stringify(cache)).run();
+   }catch{stale=true;}
+   else stale=true;
+  }
+  if(!cache){const seed=privateData.externalNewsSeed;if(seed?.stories?.length){await persist(env,seed.stories);cache={ids:seed.stories.map(s=>s.id),checkedAt:seed.checkedAt};}else return {stories:[],checkedAt:null,stale:true};}
+  const placeholders=cache.ids.map(()=>'?').join(','),rows=cache.ids.length?(await env.DB.prepare('SELECT payload FROM auronet_news_stories WHERE id IN ('+placeholders+')').bind(...cache.ids).all()).results:[],byId=new Map(rows.map(r=>{const s=JSON.parse(r.payload);return [s.id,s];})),stories=cache.ids.map(id=>byId.get(id)).filter(Boolean);return {stories,checkedAt:cache.checkedAt,stale:stale||Date.now()-cache.checkedAt>600000};
+ }
+ async function reactions(env,id,actor){const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count FROM auronet_news_reactions WHERE story_id=? GROUP BY emoji').bind(id).all(),own=await env.DB.prepare('SELECT emoji FROM auronet_news_reactions WHERE story_id=? AND actor=?').bind(id,actor).first();return {counts:Object.fromEntries(results.map(r=>[r.emoji,r.count])),mine:own?.emoji||null};}
+ async function comments(env,id,user){const {results}=await env.DB.prepare("SELECT * FROM auronet_news_comments WHERE story_id=? AND status='Visible' ORDER BY created_at LIMIT 200").bind(id).all();return Promise.all(results.map(async row=>({...await decrypt(env,row.payload,'news-comment:'+row.id),id:row.id,canDelete:user.role==='Admin'||user.actor===row.owner_actor})));}
+ async function api(request,env,user,path,privateData){
+  if(user.isPublic)throw new HttpError(403,'An approved account is required.');
+  if(path==='/api/external-news'&&request.method==='GET'){
+   const result=await feed(env,privateData),ids=result.stories.map(s=>s.id);if(!ids.length)return json(result);const marks=ids.map(()=>'?').join(',');
+   const counts=(await env.DB.prepare('SELECT story_id,emoji,COUNT(*) AS count FROM auronet_news_reactions WHERE story_id IN ('+marks+') GROUP BY story_id,emoji').bind(...ids).all()).results,mine=(await env.DB.prepare('SELECT story_id,emoji FROM auronet_news_reactions WHERE actor=? AND story_id IN ('+marks+')').bind(user.actor,...ids).all()).results,comments=(await env.DB.prepare("SELECT story_id,COUNT(*) AS count FROM auronet_news_comments WHERE status='Visible' AND story_id IN ("+marks+') GROUP BY story_id').bind(...ids).all()).results;
+   return json({...result,stories:result.stories.map(story=>({...story,reactions:{counts:Object.fromEntries(counts.filter(r=>r.story_id===story.id).map(r=>[r.emoji,r.count])),mine:mine.find(r=>r.story_id===story.id)?.emoji||null},commentCount:comments.find(r=>r.story_id===story.id)?.count||0}))});
+  }
+  const match=path.match(/^\/api\/external-news\/([a-f0-9-]{36})(?:\/(reactions|comments)(?:\/([a-f0-9-]{36})\/delete)?)?$/);if(!match)throw new HttpError(404,'Story not found.');const [,id,action,commentId]=match;
+  let row=await env.DB.prepare('SELECT payload FROM auronet_news_stories WHERE id=?').bind(id).first();if(!row){await feed(env,privateData);row=await env.DB.prepare('SELECT payload FROM auronet_news_stories WHERE id=?').bind(id).first();}if(!row)throw new HttpError(404,'Story not found.');const story=JSON.parse(row.payload);
+  if(!action&&request.method==='GET')return json({story,reactions:await reactions(env,id,user.actor),comments:await comments(env,id,user)});
+  if(action==='reactions'&&!commentId){if(request.method==='POST'){await rateLimit(env,user,'news-reaction',30,60);const input=await readBody(request,1024);exactFields(input,['emoji']);if(input.emoji!==null&&!choices.includes(input.emoji))throw new HttpError(400,'Choose an available reaction.');if(input.emoji===null)await env.DB.prepare('DELETE FROM auronet_news_reactions WHERE story_id=? AND actor=?').bind(id,user.actor).run();else await env.DB.prepare('INSERT INTO auronet_news_reactions (story_id,actor,emoji,updated_at) VALUES (?,?,?,?) ON CONFLICT(story_id,actor) DO UPDATE SET emoji=excluded.emoji,updated_at=excluded.updated_at').bind(id,user.actor,input.emoji,Date.now()).run();}else if(request.method!=='GET')throw new HttpError(405,'Use GET or POST.');return json(await reactions(env,id,user.actor));}
+  if(action==='comments'){
+   if(commentId&&request.method==='POST'){const input=await readBody(request,64);exactFields(input,['confirm']);if(input.confirm!==true)throw new HttpError(400,'Confirm removing this comment.');const old=await env.DB.prepare("SELECT owner_actor FROM auronet_news_comments WHERE id=? AND story_id=? AND status='Visible'").bind(commentId,id).first();if(!old||user.role!=='Admin'&&old.owner_actor!==user.actor)throw new HttpError(404,'Comment not found.');await env.DB.prepare("UPDATE auronet_news_comments SET status='Removed' WHERE id=?").bind(commentId).run();}
+   else if(!commentId&&request.method==='POST'){await rateLimit(env,user,'news-comment',10,600);const input=await readBody(request,10000);exactFields(input,['text']);if(typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');const cid=crypto.randomUUID(),createdAt=Date.now(),payload=await encrypt(env,{text:input.text.trim(),author:user.name,createdAt},'news-comment:'+cid);await env.DB.prepare("INSERT INTO auronet_news_comments (id,story_id,owner_actor,payload,status,created_at) VALUES (?,?,?,?,'Visible',?)").bind(cid,id,user.actor,payload,createdAt).run();}
+   else if(commentId||request.method!=='GET')throw new HttpError(405,'Use GET or POST.');return json({comments:await comments(env,id,user)});
+  }
+  throw new HttpError(405,'Method not allowed.');
+ }
+ return {api,feed};
+}

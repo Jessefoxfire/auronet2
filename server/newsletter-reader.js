@@ -4,7 +4,7 @@ export function createNewsletterReader({HttpError,newsletterSearch}){
  async function readPdf(response){
   if(response.status!==200||!response.body)throw unavailable();
   if(Number(response.headers.get('content-length'))>maxBytes){await response.body.cancel();throw unavailable();}
-  const chunks=[];let size=0;for await(const chunk of response.body){size+=chunk.byteLength;if(size>maxBytes)throw unavailable();chunks.push(chunk);}
+  const reader=response.body.getReader(),chunks=[];let size=0;try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes)throw unavailable();chunks.push(value);}}catch(error){await reader.cancel().catch(()=>{});throw error;}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
   if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-'||(!response.headers.get('content-encoding')&&response.headers.has('content-length')&&Number(response.headers.get('content-length'))!==size))throw unavailable();
   return bytes;
@@ -15,7 +15,7 @@ export function createNewsletterReader({HttpError,newsletterSearch}){
    if(!env.EVENT_AI_BRIDGE_SECRET)throw unavailable();
    try{bytes=await readPdf(await (env.NEWSLETTER_BRIDGE_FETCH||fetch)('https://auronet2-private.vercel.app/api/newsletter-fetch',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.EVENT_AI_BRIDGE_SECRET,'Content-Type':'application/json'},body:JSON.stringify({url}),signal:AbortSignal.timeout(30000)}));}catch{throw unavailable();}
   }
-  await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'application/pdf'}});
+  await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'application/pdf'}});return bytes;
  }
  function byteRange(value,size){
   const m=/^bytes=(\d*)-(\d*)$/.exec(value);if(!m||(!m[1]&&!m[2]))return null;
@@ -27,18 +27,19 @@ export function createNewsletterReader({HttpError,newsletterSearch}){
   const params=new URL(request.url).searchParams,edition=params.get('edition')||'desktop',issue=await newsletterSearch.issue(env,privateData,params.get('issue')),url=edition==='desktop'?issue.pdfUrl:edition==='mobile'?issue.mobileUrl:null;
   if(!url)throw new HttpError(404,'Newsletter edition not found.');
   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url)))].map(n=>n.toString(16).padStart(2,'0')).join(''),key=`newsletter-pdfs/${issue.issueNumber}/${edition}-${hash}.pdf`;
-  let object=await env.BUCKET.head(key);
+  const object=await env.BUCKET.get(key);let bytes;
   if(!object){
    let jobs=pending.get(env.BUCKET);if(!jobs){jobs=new Map();pending.set(env.BUCKET,jobs);}
-   if(!jobs.has(key))jobs.set(key,fill(env,key,url).finally(()=>jobs.delete(key)));await jobs.get(key);object=await env.BUCKET.head(key);
+   if(!jobs.has(key))jobs.set(key,fill(env,key,url).finally(()=>jobs.delete(key)));bytes=await jobs.get(key);
   }
-  if(!object)throw unavailable();
-  const headers={'content-type':'application/pdf','content-disposition':`inline; filename="news-notes-${issue.issueNumber}-${edition}.pdf"`,'accept-ranges':'bytes','content-length':String(object.size)};
+  else bytes=await readPdf(new Response(object.body));
+  if(!bytes)throw unavailable();
+  const size=bytes.byteLength;
+  const headers={'content-type':'application/pdf','content-disposition':`inline; filename="news-notes-${issue.issueNumber}-${edition}.pdf"`,'accept-ranges':'bytes','content-length':String(size)};
   if(request.method==='HEAD')return new Response(null,{headers});
-  const value=request.headers.get('range'),range=value?byteRange(value,object.size):null;
-  if(value&&!range)return new Response(null,{status:416,headers:{...headers,'content-length':'0','content-range':`bytes */${object.size}`}});
-  const file=await env.BUCKET.get(key,range?{range}:undefined);if(!file)throw unavailable();
-  if(range){headers['content-range']=`bytes ${range.offset}-${range.offset+range.length-1}/${object.size}`;headers['content-length']=String(range.length);}
-  return new Response(file.body,{status:range?206:200,headers});
+  const value=request.headers.get('range'),range=value?byteRange(value,size):null;
+  if(value&&!range)return new Response(null,{status:416,headers:{...headers,'content-length':'0','content-range':`bytes */${size}`}});
+  if(range){headers['content-range']=`bytes ${range.offset}-${range.offset+range.length-1}/${size}`;headers['content-length']=String(range.length);}
+  return new Response(range?bytes.subarray(range.offset,range.offset+range.length):bytes,{status:range?206:200,headers});
  };
 }
