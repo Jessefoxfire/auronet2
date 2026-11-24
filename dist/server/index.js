@@ -1160,7 +1160,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    const status=quota?409:error instanceof HttpError?error.status:503;
    if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
-   const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&request.method==='GET'&&request.headers.get('sec-fetch-site')==='cross-site'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document'&&/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname)&&assets['/session-resume.html'];
+   // Any signed-out post navigation gets a data-free session check. Proxies and mobile browsers may omit or rewrite Fetch Metadata.
+   const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&request.method==='GET'&&/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname)&&assets['/session-resume.html'];
    if(sharedNavigation)response=new Response(unb64(assets['/session-resume.html'].body),{headers:{'content-type':'text/html; charset=utf-8'}});
    else if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)+(error.code==='SESSION_IDLE_TIMEOUT'?'&reason=idle':'')}});
    else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId,...(error.code==='SESSION_IDLE_TIMEOUT'?{code:error.code}:{})},status,status===429?{'retry-after':'60'}:{});
