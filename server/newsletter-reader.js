@@ -1,19 +1,20 @@
 /* Every caller is authorized by the Worker before accessing this private cache. */
 export function createNewsletterReader({HttpError,newsletterSearch}){
- const maxBytes=20*1024*1024,pending=new WeakMap(),unavailable=()=>new HttpError(503,'The newsletter reader is temporarily unavailable. Please open the original PDF below.');
+ const maxBytes=20*1024*1024,pending=new WeakMap(),unavailable=(reason='unavailable')=>Object.assign(new HttpError(503,'The newsletter reader is temporarily unavailable. Please open the original PDF below.'),{readerReason:reason});
  async function readPdf(response){
-  if(response.status!==200||!response.body)throw unavailable();
-  if(Number(response.headers.get('content-length'))>maxBytes){await response.body.cancel();throw unavailable();}
+  if(response.status!==200||!response.body){await response.body?.cancel();throw unavailable('http_'+response.status);}
+  if(Number(response.headers.get('content-length'))>maxBytes){await response.body.cancel();throw unavailable('too_large');}
   const reader=response.body.getReader(),chunks=[];let size=0;try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes)throw unavailable();chunks.push(value);}}catch(error){await reader.cancel().catch(()=>{});throw error;}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
-  if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-'||(!response.headers.get('content-encoding')&&response.headers.has('content-length')&&Number(response.headers.get('content-length'))!==size))throw unavailable();
+  if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw unavailable('not_pdf');if(!response.headers.get('content-encoding')&&response.headers.has('content-length')&&Number(response.headers.get('content-length'))!==size)throw unavailable('length_mismatch');
   return bytes;
  }
  async function fill(env,key,url){
-  let bytes;try{bytes=await readPdf(await (env.NEWSLETTER_FETCH||fetch)(url,{redirect:'error',headers:{Accept:'application/pdf','User-Agent':'Mozilla/5.0',Referer:'https://auroville.org/'},signal:AbortSignal.timeout(8000)}));}
-  catch{
-   if(!env.EVENT_AI_BRIDGE_SECRET)throw unavailable();
-   try{bytes=await readPdf(await (env.NEWSLETTER_BRIDGE_FETCH||fetch)('https://auronet2-private.vercel.app/api/newsletter-fetch',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.EVENT_AI_BRIDGE_SECRET,'Content-Type':'application/json'},body:JSON.stringify({url}),signal:AbortSignal.timeout(30000)}));}catch{throw unavailable();}
+  let bytes;try{bytes=await readPdf(await (env.NEWSLETTER_FETCH||fetch)(url,{redirect:'manual',headers:{Accept:'application/pdf','User-Agent':'Mozilla/5.0',Referer:'https://auroville.org/'},signal:AbortSignal.timeout(8000)}));}
+  catch(originError){
+   const originReason=originError.readerReason||originError.name||'fetch';
+   if(!env.EVENT_AI_BRIDGE_SECRET)throw unavailable('bridge_unconfigured;origin_'+originReason);
+   try{bytes=await readPdf(await (env.NEWSLETTER_BRIDGE_FETCH||fetch)('https://auronet2-private.vercel.app/api/newsletter-fetch',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.EVENT_AI_BRIDGE_SECRET,'Content-Type':'application/json'},body:JSON.stringify({url}),signal:AbortSignal.timeout(30000)}));}catch(error){throw unavailable('bridge_'+(error.readerReason||error.name||'fetch')+';origin_'+originReason);}
   }
   await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'application/pdf'}});return bytes;
  }

@@ -16,7 +16,7 @@ export function createProfile({HttpError,json,readBody,exactFields,encrypt,decry
   const q=new URL(request.url).searchParams.get('q')?.trim()||'lotus flower';if(q.length>80)throw new HttpError(400,'Use a shorter image search.');
   const url=new URL('https://commons.wikimedia.org/w/api.php');url.search=new URLSearchParams({action:'query',format:'json',generator:'search',gsrsearch:q+' filetype:bitmap',gsrnamespace:'6',gsrlimit:'18',prop:'imageinfo',iiprop:'url|mime|extmetadata',iiurlwidth:'320',iiextmetadatafilter:'Artist|LicenseShortName'});
   try{
-   const r=await (env.PROFILE_IMAGE_FETCH||fetch)(url.href,{headers:{'User-Agent':'Auronet2/1.0 (community profile image search)'},signal:AbortSignal.timeout(12000),redirect:'error'});if(!r.ok)throw Error();
+   const r=await (env.PROFILE_IMAGE_FETCH||fetch)(url.href,{headers:{'User-Agent':'Auronet2/1.0 (community profile image search)'},signal:AbortSignal.timeout(12000),redirect:'manual'});if(!r.ok)throw Error();
    const reader=r.body.getReader(),chunks=[];let size=0;while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>700000){await reader.cancel();throw Error();}chunks.push(value);}const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}const data=JSON.parse(new TextDecoder().decode(bytes));if(data.error)throw Error();
    const images=[];for(const page of Object.values(data.query?.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0))){
     const info=page.imageinfo?.[0],src=imageUrl(info?.thumburl||info?.url),license=plain(info?.extmetadata?.LicenseShortName?.value);if(!src||!['image/jpeg','image/png','image/webp'].includes(info?.mime)||!(/^(?:CC0|CC BY|Public domain)/i.test(license)))continue;

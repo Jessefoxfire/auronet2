@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+function editor(){const context={window:{},Event};vm.runInNewContext(fs.readFileSync('web/post-editor.js','utf8'),context);return context.window.AuroPostEditor;}
+function textarea(value,start,end=start,maxLength=20000){return {value,selectionStart:start,selectionEnd:end,maxLength,events:[],setRangeText(text,a,b){this.value=this.value.slice(0,a)+text+this.value.slice(b);this.selectionStart=this.selectionEnd=a+text.length;},dispatchEvent(e){this.events.push(e);},focus(){this.focused=true;}};}
+test('Message emojis insert at the caret, replace selected text, and preserve the surrounding message',()=>{
+ const api=editor(),input=textarea('Hello friends!',6);assert.equal(api.insertEmoji(input,'😊'),true);assert.equal(input.value,'Hello 😊friends!');assert.equal(input.selectionStart,8);assert.equal(input.focused,true);assert.equal(input.events[0].type,'input');assert.equal(input.events[0].bubbles,true);
+ input.selectionStart=8;input.selectionEnd=15;api.insertEmoji(input,'🙏🏽');assert.equal(input.value,'Hello 😊🙏🏽!');assert.ok(api.fieldsMarkup().includes('data-message-emojis'));assert.ok(api.emojiMarkup().includes('Smileys'));
+});
+test('Emoji insertion respects message length limits and does not lose text when insertion is refused',()=>{
+ const api=editor(),input=textarea('12345',5,5,6);assert.equal(api.insertEmoji(input,'😊'),false);assert.equal(input.value,'12345');assert.equal(input.events.length,0);input.selectionStart=3;input.selectionEnd=5;assert.equal(api.insertEmoji(input,'😊'),true);assert.equal(input.value,'123😊');
+});

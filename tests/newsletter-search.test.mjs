@@ -38,7 +38,7 @@ test('Reader never caches a failed or truncated PDF and can recover on the next 
  }finally{h.sqlite.close();}
 });
 test('Reader works with the portable storage get/put contract and streams without async iteration',async()=>{
- const h=harness();try{delete h.env.BUCKET.head;const pdf='%PDF-portable';h.env.NEWSLETTER_FETCH=async()=>{const response=new Response(pdf);response.body[Symbol.asyncIterator]=undefined;return response;};let r=await h.request('/api/news-notes/pdf?issue=1158',{method:'HEAD'});assert.equal(r.status,200);h.env.NEWSLETTER_FETCH=async()=>{throw Error('Should use cache');};r=await h.request('/api/news-notes/pdf?issue=1158',{headers:{range:'bytes=0-4'}});assert.equal(r.status,206);assert.equal(await r.text(),'%PDF-');
+ const h=harness();try{delete h.env.BUCKET.head;const pdf='%PDF-portable';h.env.NEWSLETTER_FETCH=async(url,options)=>{assert.equal(options.redirect,'manual');const response=new Response(pdf);response.body[Symbol.asyncIterator]=undefined;return response;};let r=await h.request('/api/news-notes/pdf?issue=1158',{method:'HEAD'});assert.equal(r.status,200);h.env.NEWSLETTER_FETCH=async()=>{throw Error('Should use cache');};r=await h.request('/api/news-notes/pdf?issue=1158',{headers:{range:'bytes=0-4'}});assert.equal(r.status,206);assert.equal(await r.text(),'%PDF-');
   const result=await (await h.rpc('sync_news_notes_pages',{issueNumber:1158,issueDate:'2026-11-19',pdfUrl:fixture.issues[0].pdfUrl,pages:[]})).json();assert.equal(result.result.structuredContent.reader.ready,true);assert.equal(result.result.structuredContent.reader.bytes,pdf.length);assert.equal((await (await h.request('/api/news-notes/search?q=contamination')).json()).total,1);
  }finally{h.sqlite.close();}
 });
