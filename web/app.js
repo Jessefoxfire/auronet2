@@ -16,7 +16,7 @@ function readURL() {
  const params = new URLSearchParams(location.search);
  state.scope = params.has('scope') ? (params.get('scope') === 'private' ? 'private' : 'public') : (isPrivatePath() ? 'private' : 'public');
  state.tab = ['latest','hot','comments'].includes(params.get('tab')) ? params.get('tab') : 'latest';
- state.filter = ['Announcement','Report','Newsletter','Discussion','Question','Blog','General'].includes(params.get('filter')) ? params.get('filter') : 'all';
+ state.filter = ['Announcement','Report','Newsletter','Discussion','Question','News','General'].includes(params.get('filter')) ? params.get('filter') : 'all';
  state.query = params.get('q') || '';
  state.sort = params.get('sort') === 'viewed' ? 'viewed' : 'commented';
 }
@@ -48,14 +48,14 @@ function row(post) {
 function publicationPlacement(type,privateGroup=false){
  if(privateGroup)return 'Appears in your group’s private feed, visible only to its members.';
  if(type==='Good news & thank you notes'||type==='Good news')return 'Appears in Good news & thank you, and on the Good news page.';
- if(type==='Blog'||type==='AuroSocial')return 'Appears in Community conversations and in AuroSocial.';
+ if(type==='Blog'||type==='AuroSocial')return 'Appears only in AuroSocial. Use Share to community to add a separate post to Community conversations.';
  if(['Announcement','Report','Newsletter'].includes(type))return 'Appears in Announcements, reports & newsletters.';
  return 'Appears in Community conversations, or in Announcements, reports & newsletters when you choose one of those post types.';
 }
 function section(title,posts,id,showEmpty=false) {
  const add=id==='announcements'&&['Admin','Moderator','User'].includes(window.AuroSecurity.session?.role)?'<a class="section-add-post" href="/compose/?type=Announcement">Add post</a>':'';
  const heading=`<div class="post-section-heading"><h2>${escapeHTML(title)}</h2><span class="section-count" aria-label="${posts.length} posts">${posts.length}</span>${add}</div>`;
- if(!posts.length){if(id==='announcements')return showEmpty?`<section class="post-section post-section-empty" aria-label="${escapeHTML(title)}">${heading}</section>`:'';return showEmpty?`<section class="post-section discussions" aria-label="${escapeHTML(title)}">${heading}<div class="empty-state">${icon('file')}<h2>No posts yet</h2><p>No discussions, questions, blogs, or general posts to display.</p></div></section>`:'';}
+ if(!posts.length){if(id==='announcements')return showEmpty?`<section class="post-section post-section-empty" aria-label="${escapeHTML(title)}">${heading}</section>`:'';return showEmpty?`<section class="post-section discussions" aria-label="${escapeHTML(title)}">${heading}<div class="empty-state">${icon('file')}<h2>No posts yet</h2><p>No discussions, questions or general posts to display.</p></div></section>`:'';}
  const isExpanded=state.expanded.has(id),visible=isExpanded?posts:posts.slice(0,8);
  return `<section class="post-section ${id==='discussions'?'discussions':''}" aria-label="${escapeHTML(title)}">${heading}<div class="posts-list">${visible.map(row).join('')}</div><div class="list-footer"><span>Showing ${visible.length} of ${posts.length} posts</span>${posts.length>8?`<button class="show-more" data-expand="${id}" aria-expanded="${isExpanded}">${isExpanded?'Show fewer':'Show more posts'} ${icon('down')}</button>`:''}</div></section>`;
 }
@@ -89,12 +89,13 @@ function render() {
   const newsletters=window.AuroNewsletterSearch?.feedRows(newsletterIssues)||[];
   const announcements=[...data.announcements,...newsletters].filter(matches).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)),discussions=data.discussions.filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
-  panel.innerHTML=section('Community conversations',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
+  panel.innerHTML=(window.AuroCommunityNews?.markup((data.news||[]).filter(matches))||'')+section('Community conversations',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
   const newsletter=state.query&&['all','Newsletter'].includes(state.filter)?window.AuroNewsletterSearch?.markup(state.query)||'':'';
   if(!announcements.length&&!discussions.length&&!showEmptySections&&!newsletter)panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
   panel.innerHTML+=newsletter;
   if(state.filter==='all')panel.innerHTML+=window.AuroExternalNews?.feedMarkup()||'';
  }
+ window.AuroCommunityNews?.bind(panel);
  const externalNewsRoot=panel.querySelector('[data-external-news]');if(externalNewsRoot)window.AuroExternalNews?.bindFeed(externalNewsRoot,state.query);
  panel.setAttribute('aria-busy','false');
  window.AuroNetNavigation?.refresh();
@@ -200,7 +201,7 @@ document.addEventListener('pointermove', event => {
 }, {passive:true});
 
 window.applySiteCopy=copy=>{const title=$('.banner-intro h1');if(title){title.replaceChildren(document.createTextNode(copy.headline),document.createElement('br'));const accent=document.createElement('span');accent.textContent=copy.accent;title.append(accent);}$('.banner-intro>p').textContent=copy.tagline;$('.banner-inner blockquote p').textContent=copy.quote;const cite=$('.banner-inner cite');cite.textContent=copy.quoteAuthor;if(copy.quoteSourceUrl){try{const source=new URL(copy.quoteSourceUrl);if(source.protocol==='https:'&&['library.sriaurobindoashram.org','www.sriaurobindoashram.org'].includes(source.hostname)){const link=document.createElement('a');link.href=source.href;link.target='_blank';link.rel='noopener noreferrer';link.dataset.external='';link.textContent=copy.quoteAuthor;link.title=copy.quoteSourceTitle||'Read the original quote';cite.replaceChildren(link);}}catch{}}window.dispatchEvent(new CustomEvent('auronet:quote',{detail:copy}));};
-function paintManagedPosts(){if(!data||!postsReady)return;const posts=managedPosts.map(p=>({...p,author:p.author||'Community team',authorUrl:'',url:'/posts/'+p.id+'/',date:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}).format(new Date(p.updatedAt))}));data.allContent=posts;const publicPosts=posts.filter(p=>p.visibility==='Public');data.announcements=publicPosts.filter(p=>['Announcement','Report','Newsletter'].includes(p.type));data.discussions=publicPosts.filter(p=>['Discussion','Question','Blog','General'].includes(p.type));data.goodNews=publicPosts.filter(p=>p.type==='Good news').map(p=>({href:p.url,text:p.title}));groupPosts=[...snapshotGroupPosts,...posts.filter(p=>p.visibility==='Private')];renderSidebar();render();window.dispatchEvent(new CustomEvent('auronet:content',{detail:{posts:managedPosts}}));}
+function paintManagedPosts(){if(!data||!postsReady)return;const posts=managedPosts.map(p=>({...p,author:p.author||'Community team',authorUrl:'',url:'/posts/'+p.id+'/',date:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}).format(new Date(p.updatedAt))}));data.allContent=posts;const publicPosts=posts.filter(p=>p.visibility==='Public');data.announcements=publicPosts.filter(p=>['Announcement','Report','Newsletter'].includes(p.type));data.news=publicPosts.filter(p=>p.type==='News');data.discussions=publicPosts.filter(p=>['Discussion','Question','General'].includes(p.type));data.goodNews=publicPosts.filter(p=>p.type==='Good news').map(p=>({href:p.url,text:p.title}));groupPosts=[...snapshotGroupPosts,...posts.filter(p=>p.visibility==='Private')];renderSidebar();render();window.dispatchEvent(new CustomEvent('auronet:content',{detail:{posts:managedPosts}}));}
 window.refreshManagedContent=async()=>{if(!data)return;const result=await window.AuroSecurity.request('/api/content');managedPosts=result.posts;postsReady=true;paintManagedPosts();};
 // The server's committed post is authoritative: show it without another full-feed round trip.
 window.applyManagedPost=post=>{if(!data||!post)return;const previous=managedPosts.find(p=>p.id===post.id);post={commentCount:previous?.commentCount||0,reactionCount:previous?.reactionCount||0,...post};managedPosts=managedPosts.filter(p=>p.id!==post.id);if(post.status==='Published')managedPosts.unshift(post);managedPosts.sort((a,b)=>b.updatedAt-a.updatedAt);postsReady=true;paintManagedPosts();};
@@ -210,4 +211,4 @@ window.refreshPublishingGroups=async()=>{publishingGroups=await window.AuroSecur
 window.updatePostActivity=(id,activity)=>{let selected;for(const posts of [managedPosts,data?.allContent||[],groupPosts])for(const post of posts)if(post.id===id){Object.assign(post,activity);selected=post;}if(selected)document.querySelectorAll('[data-post-activity]').forEach(node=>{if(node.dataset.postActivity===id)node.innerHTML=postActivityMarkup(selected);});window.dispatchEvent(new CustomEvent('auronet:activity',{detail:{id,activity}}));};
 
 document.addEventListener('error',event=>{const image=event.target;if(image.matches?.('img[data-author-avatar]'))image.parentElement.textContent=image.dataset.initials;},true);
-window.addEventListener('auronet:profile-updated',event=>{managedPosts=managedPosts.map(post=>post.isAuthor?{...post,authorAvatar:event.detail.avatar}:post);paintManagedPosts();});
+window.addEventListener('auronet:profile-updated',event=>{managedPosts=managedPosts.map(post=>post.isAuthor&&!post.sourceId?{...post,authorAvatar:event.detail.avatar}:post);paintManagedPosts();});

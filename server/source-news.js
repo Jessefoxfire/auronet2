@@ -1,0 +1,30 @@
+/* Source identities are admin-managed; the publishing account remains private. */
+export function createSourceNews({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications}){
+ const prefix='news-source:';
+ async function list(env){const {results}=await env.DB.prepare('SELECT key,value FROM auronet_settings WHERE key LIKE ? ORDER BY key LIMIT 100').bind(prefix+'%').all();return Promise.all(results.map(async row=>({id:row.key.slice(prefix.length),...await decrypt(env,row.value,row.key)})));}
+ async function get(env,id){if(!/^[a-f0-9-]{36}$/.test(id||''))throw new HttpError(400,'Choose a news source.');const key=prefix+id,row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();if(!row)throw new HttpError(404,'This news source is unavailable.');return {id,...await decrypt(env,row.value,key)};}
+ async function api(request,env,user,path,requestId,ctx){
+  if(user.isPublic)throw new HttpError(403,'An approved account is required.');
+  if(path==='/api/news-sources'&&request.method==='GET')return json({sources:await list(env)});
+  requireAdmin(user);
+  if(path==='/api/admin/source-news'&&request.method==='POST'){
+   await rateLimit(env,user,'publish-source-news',20,3600);const input=await readBody(request);exactFields(input,['sourceId','title','body','image','video','link']);const source=await get(env,input.sourceId);
+   const fields=validateDraft({title:input.title,body:input.body,type:'Article',visibility:'Public',group:'',image:input.image||'',video:input.video||'',link:input.link||''},[]),id=crypto.randomUUID();
+   const post=await saveRecord(env,user,'content',id,{...fields,type:'News',status:'Published',priority:'Normal',author:source.name,sourceId:source.id,source,ownerId:user.id},0);
+   await audit(env,user,'source-news.publish','success',requestId);const work=async()=>{try{await memberNotifications.emit(env,{id:'post:'+id,event:'news',title:post.title,path:'/posts/'+id+'/',sourceId:id});await managementBackup(env,user);}catch{console.error('News follow-up needs attention.');}};if(ctx?.waitUntil)ctx.waitUntil(work());else await work();return json({post:await publicPostWithAvatar(env,post,user)},201);
+  }
+  const creating=path==='/api/news-sources'&&request.method==='POST',match=path.match(/^\/api\/news-sources\/([a-f0-9-]{36})$/);
+  if(!creating&&(!match||request.method!=='PUT'))throw new HttpError(404,'Source action not found.');
+  await rateLimit(env,user,'news-source-save',30,3600);const input=await readBody(request,6000);exactFields(input,['name','website','description','image','version']);
+  const id=creating?crypto.randomUUID():match[1],key=prefix+id,old=creating?null:await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first(),prior=old?await decrypt(env,old.value,key):null;
+  if(!creating&&(!prior||input.version!==prior.version))throw new HttpError(409,'This source changed. Reload before saving.');
+  const website=safeLink(textField(input.website,2000,true)),image=textField(input.image||'',120,true);
+  if(!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image)||!await env.BUCKET.head(image.slice(1)))throw new HttpError(400,'Upload a source profile image.');
+  const source={name:textField(input.name,100,true),website,description:textField(input.description,2000,true),image,version:(prior?.version||0)+1},value=await encrypt(env,source,key);
+  const result=creating?await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) SELECT ?,? WHERE (SELECT COUNT(*) FROM auronet_settings WHERE key LIKE ?)<100').bind(key,value,prefix+'%').run():await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,key,old.value).run();
+  if(!result.meta.changes)throw new HttpError(409,'The source changed or the source limit was reached. Reload before saving.');await audit(env,user,creating?'news-source.create':'news-source.update','success',requestId);
+  if(ctx?.waitUntil)ctx.waitUntil(managementBackup(env,user).catch(()=>console.error('Source backup needs attention.')));else await managementBackup(env,user);
+  return json({source:{id,...source}},creating?201:200);
+ }
+ return {api,list,get};
+}
