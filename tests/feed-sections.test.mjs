@@ -16,3 +16,8 @@ test('Main-board conversations exclude social and source news while retaining bo
  const context={data:{},postsReady:true,managedPosts:posts,snapshotGroupPosts:[],renderSidebar(){},render(){},window:{dispatchEvent(){}},CustomEvent:class{},Intl,Date};vm.runInNewContext('(function(){'+source+')();',context);
  assert.deepEqual(Array.from(context.data.discussions,post=>post.id),['conversation']);assert.deepEqual(Array.from(context.data.news,post=>post.id),['news']);assert.equal(context.data.allContent.length,4);
 });
+
+test('News uses compact source-attributed rows with thumbnails and no full-story preview',()=>{
+ const source=fs.readFileSync('web/app.js','utf8').split('function empty(')[0],context={document:{querySelector(){return {};},querySelectorAll(){return [];}},window:{AuroSecurity:{session:{role:'Admin'}}}};vm.runInNewContext(source,context);vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
+ const html=context.window.AuroCommunityNews.markup([{id:'news-id',title:'A headline',body:'Keep this long body inside the article.',type:'News',image:'/post-media/photo.jpg',date:'25 Nov 2026',url:'/posts/news-id/',author:'Community Updates',source:{website:'https://example.test/'},authorAvatar:{src:'/post-media/logo.jpg'}}]);assert.match(html,/class="post-row has-post-thumbnail"/);assert.match(html,/class="post-thumbnail"/);assert.match(html,/Community Updates/);assert.match(html,/href="https:\/\/example.test\/"/);assert.ok(!html.includes('Keep this long body'));assert.ok(!html.includes('community-news-photo'));assert.match(html,/data-post-news/);
+});
