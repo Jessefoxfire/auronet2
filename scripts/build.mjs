@@ -31,7 +31,7 @@ for(const kind of ['css','js']){
  let first=true;appHtml=appHtml.replace(pattern,()=>{if(!first)return '';first=false;return kind==='css'?'<link rel="stylesheet" href="'+file+'">':'<script src="'+file+'" defer></script>';});
 }
 assets['/index.html']={...assets['/index.html'],body:Buffer.from(appHtml).toString('base64')};
-for(const route of ['buy-sell-donate','bazaar','moderation','news-notes','library','admin','admin/users','admin/events','admin/content','admin/site-copy','admin/suggestions','notifications','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
+for(const route of ['social','buy-sell-donate','bazaar','moderation','news-notes','library','admin','admin/users','admin/events','admin/content','admin/site-copy','admin/suggestions','notifications','sign-in','create-account','forgot-password','account-action','account']){routes['/'+route]=routes['/'+route+'/']='/index.html';}
 const config=JSON.parse(fs.readFileSync('.openai/hosting.json','utf8'));if(config.static||config.d1!=='DB'||config.r2!=='BUCKET')throw Error('Protected Worker configuration is required');
 const newsletterIndex=JSON.parse(fs.readFileSync('server/news-notes-index.json','utf8'));
 const privateData={externalNewsSeed:JSON.parse(fs.readFileSync('server/external-news-seed.json','utf8')),newsNotesMetadata:newsletterIndex.issues.map(({pages,...issue})=>({...issue,pageNumbers:pages.map(p=>p.pageNumber)})),newsNotesIndexGzip:gzipSync(JSON.stringify(newsletterIndex)).toString('base64'),...JSON.parse(fs.readFileSync('server/private-data.json','utf8')),newsSyncInstructions:fs.readFileSync('server/news-sync-instructions.md','utf8'),eventsSeed:JSON.parse(fs.readFileSync('server/events-seed.json','utf8'))};

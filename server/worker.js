@@ -324,7 +324,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
      let html=decoder.decode(bytes);
-     if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(async items=>withPostActivity(env,await publicPosts(env,items.filter(p=>canReadContent(user,p)),user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
+     if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|social(?:\/|$)|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(async items=>withPostActivity(env,await publicPosts(env,items.filter(p=>canReadContent(user,p)),user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
      bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
     response=new Response(bytes,{headers:{'content-type':asset.type}});}

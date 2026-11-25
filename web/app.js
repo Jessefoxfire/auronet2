@@ -43,12 +43,12 @@ function postAuthorAvatar(post){
 function row(post) {
  const publishHere=post.type==='General'&&['Admin','Moderator','User'].includes(window.AuroSecurity.session?.role)?'/compose/?type=Article'+(post.visibility==='Private'?'&visibility=Private'+(post.group?'&group='+encodeURIComponent(post.group):''):''):'';
  const thumbnail=post.image?`<a class="post-thumbnail" href="${escapeHTML(post.url)}" ${external} aria-label="Open ${escapeHTML(post.title)}"><img src="${escapeHTML(post.image)}" alt="" loading="eager" decoding="async" width="76" height="60"></a>`:'';
- return `<article class="post-row${thumbnail?' has-post-thumbnail':''}"><${post.authorUrl?'a':'div'} class="post-author" ${post.authorUrl?`href="${escapeHTML(post.authorUrl)}" ${external}`:''}>${postAuthorAvatar(post)}<span>${escapeHTML(post.author)}</span></${post.authorUrl?'a':'div'}><div class="post-info"><div class="post-info-copy"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><div class="post-row-meta"><span class="post-date">${escapeHTML(post.date)}</span><span class="post-activity" data-post-activity="${escapeHTML(post.id||'')}">${postActivityMarkup(post)}</span></div></div></div>${thumbnail}${publishHere?'<div class="post-row-publish">':''}<span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type)}</span>${publishHere?`<a class="post-publish-here" href="${escapeHTML(publishHere)}">Publish</a></div>`:''}</article>`;
+ return `<article class="post-row${thumbnail?' has-post-thumbnail':''}"><${post.authorUrl?'a':'div'} class="post-author" ${post.authorUrl?`href="${escapeHTML(post.authorUrl)}" ${external}`:''}>${postAuthorAvatar(post)}<span>${escapeHTML(post.author)}</span></${post.authorUrl?'a':'div'}><div class="post-info"><div class="post-info-copy"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><div class="post-row-meta"><span class="post-date">${escapeHTML(post.date)}</span><span class="post-activity" data-post-activity="${escapeHTML(post.id||'')}">${postActivityMarkup(post)}</span></div></div></div>${thumbnail}${publishHere?'<div class="post-row-publish">':''}<span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type==='Blog'?'Social':post.type)}</span>${publishHere?`<a class="post-publish-here" href="${escapeHTML(publishHere)}">Publish</a></div>`:''}</article>`;
 }
 function publicationPlacement(type,privateGroup=false){
  if(privateGroup)return 'Appears in your group’s private feed, visible only to its members.';
  if(type==='Good news & thank you notes'||type==='Good news')return 'Appears in Good news & thank you, and on the Good news page.';
- if(type==='Blog')return 'Appears in Community conversations and on the Blogs page.';
+ if(type==='Blog'||type==='Auronet Social')return 'Appears in Community conversations and in Auronet Social.';
  if(['Announcement','Report','Newsletter'].includes(type))return 'Appears in Announcements, reports & newsletters.';
  return 'Appears in Community conversations, or in Announcements, reports & newsletters when you choose one of those post types.';
 }
@@ -141,7 +141,7 @@ $$('[name="publish-as"]').forEach(radio=>radio.addEventListener('change',()=>{
    $('#group-types').innerHTML=group?'<div class="publish-types">'+group.links.map(link=>`<a href="${escapeHTML(link.url)}" ${external}><span><strong>${escapeHTML(link.label)}</strong><small>${link.label==='Article'?'Announcements, discussions, reports, newsletters & general posts.':'Personal views, ideas, literature, and experiences.'}</small><small class="publish-placement">${escapeHTML(publicationPlacement(link.label,true))}</small></span>${icon('chevron')}</a>`).join('')+'</div>':'';
   });
  }else{
-  const types=[['Good news & thank you notes','Celebrate good things happening in the community.','/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','/node/add/article?gids%5B%5D=134&format=lightbox2'],['Blog','Personal views, ideas, literature, and experiences.','/node/add/blog?gids%5B%5D=134&format=lightbox2']];
+  const types=[['Good news & thank you notes','Celebrate good things happening in the community.','/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','/node/add/article?gids%5B%5D=134&format=lightbox2'],['Auronet Social','Share a moment, photo, thought, or story.','/social/']];
   $('#publish-options').innerHTML='<div class="publish-types">'+types.map(type=>`<a href="${escapeHTML(type[2])}" ${external}><span><strong>${escapeHTML(type[0])}</strong><small>${escapeHTML(type[1])}</small><small class="publish-placement">${escapeHTML(publicationPlacement(type[0]))}</small></span>${icon('chevron')}</a>`).join('')+'</div>';
  }
 }));
@@ -155,7 +155,7 @@ readURL();
 window.AuroSecurity.ready.then(session=>{
  data={announcements:[],discussions:[],goodNews:[],workingGroups:[],allContent:[]};
  // Posts are the first independent request. Slow secondary sections cannot hold the feed open.
- window.refreshManagedContent().catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
+ window.refreshManagedContent().catch(error=>{window.AuroSocial?.fail(error);panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
  if(session.role!=='Visitor'){
   window.refreshPublishingGroups().catch(()=>{});
   window.AuroSecurity.request('/api/private-feed').then(value=>{snapshotGroupPosts=value.posts;issues=value.issues;paintManagedPosts();}).catch(()=>{});
@@ -207,7 +207,7 @@ window.applyManagedPost=post=>{if(!data||!post)return;const previous=managedPost
 
 window.refreshPublishingGroups=async()=>{publishingGroups=await window.AuroSecurity.request('/api/groups');if(data){data.workingGroups=publishingGroups.map(g=>({href:'/groups/'+encodeURIComponent(g.value)+'/',text:g.name}));renderSidebar();}};
 
-window.updatePostActivity=(id,activity)=>{let selected;for(const posts of [managedPosts,data?.allContent||[],groupPosts])for(const post of posts)if(post.id===id){Object.assign(post,activity);selected=post;}if(selected)document.querySelectorAll('[data-post-activity]').forEach(node=>{if(node.dataset.postActivity===id)node.innerHTML=postActivityMarkup(selected);});};
+window.updatePostActivity=(id,activity)=>{let selected;for(const posts of [managedPosts,data?.allContent||[],groupPosts])for(const post of posts)if(post.id===id){Object.assign(post,activity);selected=post;}if(selected)document.querySelectorAll('[data-post-activity]').forEach(node=>{if(node.dataset.postActivity===id)node.innerHTML=postActivityMarkup(selected);});window.dispatchEvent(new CustomEvent('auronet:activity',{detail:{id,activity}}));};
 
 document.addEventListener('error',event=>{const image=event.target;if(image.matches?.('img[data-author-avatar]'))image.parentElement.textContent=image.dataset.initials;},true);
 window.addEventListener('auronet:profile-updated',event=>{managedPosts=managedPosts.map(post=>post.isAuthor?{...post,authorAvatar:event.detail.avatar}:post);paintManagedPosts();});

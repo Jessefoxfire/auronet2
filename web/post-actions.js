@@ -15,7 +15,7 @@
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});update();dialog.showModal();
  }
  async function bind(post,root,initialState){
-  if(!root)return;if(post.kind!=='external-news')root.id='reactions';root.querySelector('.post-share-button').onclick=()=>openShare(post);
+  if(!root)return;if(post.kind!=='external-news'&&!root.id)root.id='reactions';root.querySelector('.post-share-button').onclick=()=>openShare(post);
   const group=root.querySelector('.post-reactions'),status=root.querySelector('.post-reaction-status');let state=initialState||{counts:{},mine:null},loaded=!!initialState,busy=false,dismiss=null,picker=null,opener=null;
   const variants=(base,hasTones)=>hasTones?tones.map(t=>base+t):[base];
   function closePicker(){if(picker){picker.remove();picker=null;}if(opener)opener.setAttribute('aria-expanded','false');if(dismiss){document.removeEventListener('pointerdown',dismiss);dismiss=null;}}
