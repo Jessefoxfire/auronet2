@@ -1,11 +1,11 @@
 {
   "id": "/social/",
-  "name": "Auronet Social",
-  "short_name": "Social",
+  "name": "AuroSocial",
+  "short_name": "AuroSocial",
   "description": "Share moments, photos and conversations with the Auroville community.",
   "lang": "en",
-  "start_url": "/social/",
-  "scope": "/social/",
+  "start_url": "/aurosocial/",
+  "scope": "/aurosocial/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
@@ -33,15 +33,15 @@
   "shortcuts": [
     {
       "name": "Share a moment",
-      "url": "/social/?compose=1"
+      "url": "/aurosocial/?compose=1"
     },
     {
       "name": "Photos & video",
-      "url": "/social/?feed=media"
+      "url": "/aurosocial/?feed=media"
     },
     {
       "name": "My posts",
-      "url": "/social/?feed=mine"
+      "url": "/aurosocial/?feed=mine"
     }
   ]
 }

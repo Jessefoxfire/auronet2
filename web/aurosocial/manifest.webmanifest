@@ -1,0 +1,47 @@
+{
+  "id": "/social/",
+  "name": "AuroSocial",
+  "short_name": "AuroSocial",
+  "description": "Share moments, photos and conversations with the Auroville community.",
+  "lang": "en",
+  "start_url": "/aurosocial/",
+  "scope": "/aurosocial/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/assets/pwa/social-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/pwa/social-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/pwa/social-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Share a moment",
+      "url": "/aurosocial/?compose=1"
+    },
+    {
+      "name": "Photos & video",
+      "url": "/aurosocial/?feed=media"
+    },
+    {
+      "name": "My posts",
+      "url": "/aurosocial/?feed=mine"
+    }
+  ]
+}

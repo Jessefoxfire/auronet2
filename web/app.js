@@ -48,7 +48,7 @@ function row(post) {
 function publicationPlacement(type,privateGroup=false){
  if(privateGroup)return 'Appears in your group’s private feed, visible only to its members.';
  if(type==='Good news & thank you notes'||type==='Good news')return 'Appears in Good news & thank you, and on the Good news page.';
- if(type==='Blog'||type==='Auronet Social')return 'Appears in Community conversations and in Auronet Social.';
+ if(type==='Blog'||type==='AuroSocial')return 'Appears in Community conversations and in AuroSocial.';
  if(['Announcement','Report','Newsletter'].includes(type))return 'Appears in Announcements, reports & newsletters.';
  return 'Appears in Community conversations, or in Announcements, reports & newsletters when you choose one of those post types.';
 }
@@ -141,7 +141,7 @@ $$('[name="publish-as"]').forEach(radio=>radio.addEventListener('change',()=>{
    $('#group-types').innerHTML=group?'<div class="publish-types">'+group.links.map(link=>`<a href="${escapeHTML(link.url)}" ${external}><span><strong>${escapeHTML(link.label)}</strong><small>${link.label==='Article'?'Announcements, discussions, reports, newsletters & general posts.':'Personal views, ideas, literature, and experiences.'}</small><small class="publish-placement">${escapeHTML(publicationPlacement(link.label,true))}</small></span>${icon('chevron')}</a>`).join('')+'</div>':'';
   });
  }else{
-  const types=[['Good news & thank you notes','Celebrate good things happening in the community.','/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','/node/add/article?gids%5B%5D=134&format=lightbox2'],['Auronet Social','Share a moment, photo, thought, or story.','/social/']];
+  const types=[['Good news & thank you notes','Celebrate good things happening in the community.','/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','/node/add/article?gids%5B%5D=134&format=lightbox2'],['AuroSocial','Share a moment, photo, thought, or story.','/aurosocial/']];
   $('#publish-options').innerHTML='<div class="publish-types">'+types.map(type=>`<a href="${escapeHTML(type[2])}" ${external}><span><strong>${escapeHTML(type[0])}</strong><small>${escapeHTML(type[1])}</small><small class="publish-placement">${escapeHTML(publicationPlacement(type[0]))}</small></span>${icon('chevron')}</a>`).join('')+'</div>';
  }
 }));
