@@ -61,3 +61,16 @@ test('Renaming Social reuses an existing device subscription without registering
  vm.runInNewContext(fs.readFileSync('web/push-client.js','utf8'),context);await context.window.AuroPush.bind(root);
  assert.equal(registrations,0);assert.equal(permissions,0);assert.equal(nodes.enable.hidden,true);assert.equal(nodes.test.hidden,false);assert.match(nodes.state.textContent,/Connected/);
 });
+
+test('The dedicated Social installer is public without exposing community content',async()=>{
+ const h=setup();try{const {default:app}=await import('../dist/server/index.js');for(const path of ['/aurosocial/install.html','/aurosocial/install.css']){const response=await app.fetch(new Request('https://app.test'+path),h.env,{});assert.equal(response.status,200);if(path.endsWith('html')){const html=await response.text();assert.match(html,/href="\/aurosocial\/manifest.webmanifest"/);assert.match(html,/data-social-install/);assert.ok(!html.includes('id="auronet-bootstrap"'));}}assert.equal((await app.fetch(new Request('https://app.test/aurosocial/'),h.env,{})).status,302);}finally{h.sqlite.close();}
+});
+test('Social install from the main origin changes origin before offering installation',async()=>{
+ for(const hostname of ['auronet2-private.vercel.app','aurosocial.vercel.app']){
+  const nodes=[],parent={append(){}},listeners={},assigned=[];let prompts=0;
+  const document={documentElement:{classList:{toggle(){}}},readyState:'complete',querySelector:selector=>selector.startsWith('meta[')?{}:parent,querySelectorAll:()=>[],createElement(){const node={setAttribute(){},querySelector:()=>({focus(){}}),addEventListener(){},showModal(){}};nodes.push(node);return node;},body:parent,addEventListener(){}};
+  const context={document,window:{location:{hostname,assign:url=>assigned.push(url)},isSecureContext:true,addEventListener:(name,fn)=>listeners[name]=fn},navigator:{serviceWorker:{register:async()=>({})}},matchMedia:()=>({matches:false,addEventListener(){}})};vm.runInNewContext(fs.readFileSync('web/pwa.js','utf8'),context);
+  listeners.beforeinstallprompt({preventDefault(){},prompt:async()=>prompts++,userChoice:Promise.resolve({outcome:'accepted'})});await nodes[0].onclick();
+  assert.equal(prompts,hostname==='aurosocial.vercel.app'?1:0);assert.deepEqual(assigned,hostname==='aurosocial.vercel.app'?[]:['https://aurosocial.vercel.app/aurosocial/install.html']);
+ }
+});
