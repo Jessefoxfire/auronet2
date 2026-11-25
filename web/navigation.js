@@ -158,12 +158,13 @@
  function sync(){
   ensureRouteResources();
   const {name,slug}=currentRoute(),home=name==='home'||name==='front',postVersion=name==='posts'?String([...groupPosts,...(data?.allContent||[])].find(p=>p.id===slug)?.version||''):'';
+  document.documentElement.classList.toggle('social-context',['social','blogs'].includes(name));
   $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
   $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=u.origin===location.origin&&(home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===(['blogs','social'].includes(name)?'social':name));a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
   $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','bazaar','buy-sell-donate','sign-in','create-account','forgot-password','account-action','account','posts','social','blogs'].includes(name)||page.dataset.routeKey!==location.pathname+location.search||name==='posts'&&page.dataset.postVersion!==postVersion))renderSecondary();if(['social','blogs'].includes(name))window.AuroSocial.update(data?.allContent||[],postsReady);if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
  }
  function go(href,push=true){
-  const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;
+  const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;const socialTarget=/^\/(?:social|blogs)(?:\/|$)/.test(u.pathname),socialApp=!!document.querySelector('meta[name="auronet-app"][content="social"]');if(socialTarget!==socialApp){location.assign(u.href);return;}
   $$('dialog[open]').forEach(d=>d.close());delete page.dataset.routeKey;if(push)history.pushState(null,'',u.pathname+u.search+u.hash);
   $('#main-nav').classList.remove('expanded');$('.nav-toggle').setAttribute('aria-expanded','false');$('.nav-toggle').setAttribute('aria-label','Show navigation');
   const {name}=currentRoute();if(name==='home'||name==='front'){readURL();render();}sync();window.scrollTo({top:0,behavior:'instant'});if(!page.hidden)$('h1',page)?.focus({preventScroll:true});

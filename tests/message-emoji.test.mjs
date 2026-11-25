@@ -14,3 +14,6 @@ test('Emoji insertion respects message length limits and does not lose text when
 test('Edit-post important controls are available only to admins editing public posts',()=>{
  const context={window:{AuroSecurity:{session:{role:'Admin'}}},Event};vm.runInNewContext(fs.readFileSync('web/post-editor.js','utf8'),context);const api=context.window.AuroPostEditor;assert.match(api.importantMarkup({visibility:'Public',priority:'Top story'}),/name="important" checked/);assert.equal(api.importantMarkup({visibility:'Private'}),'');context.window.AuroSecurity.session.role='User';assert.equal(api.importantMarkup({visibility:'Public'}),'');
 });
+test('Popular has thirty choices and support messages insert as readable text with an emoji',()=>{
+ const api=editor();assert.equal(api.emojiGroups.Popular.length,30);for(const label of ['I’m with you','You’ve got this','You have my support']){const choice=api.emojiGroups.Support.find(entry=>entry[1]===label);assert.ok(choice);const input=textarea('Hello ',6);api.insertEmoji(input,choice[3]);assert.equal(input.value,'Hello '+choice[3]);}assert.ok(api.emojiMarkup(true).includes('<svg'));assert.ok(api.emojiMarkup().includes('Support'));
+});

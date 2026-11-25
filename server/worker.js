@@ -172,7 +172,9 @@ const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
-const pwaAssets=new Set(['/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
+const pwaAssets=new Set(['/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
+function socialAppContext(url){if(/^\/(?:social|blogs)(?:\/|$)/.test(url.pathname))return true;try{const target=new URL(url.searchParams.get('return_to')||'/',url.origin);return target.origin===url.origin&&/^\/(?:social|blogs)(?:\/|$)/.test(target.pathname);}catch{return false;}}
+function appShellHtml(html,url){if(!socialAppContext(url))return html;return html.replace('href="/manifest.webmanifest"','href="/social/manifest.webmanifest"').replace('href="/assets/pwa/apple-touch-icon.png"','href="/assets/pwa/social-apple-touch.png"').replace('name="apple-mobile-web-app-title" content="Auronet2"','name="apple-mobile-web-app-title" content="Auronet Social"').replace('name="theme-color" content="#425dd3"','name="theme-color" content="#ffffff"').replace('<title>Home | Auronet2</title>','<title>Auronet Social</title>').replace('</head>','<meta name="auronet-app" content="social"></head>');}
 function publicResource(request,assets,routes){
  const url=new URL(request.url),path=url.pathname;
  if(!['GET','HEAD'].includes(request.method)||url.searchParams.get('scope')==='private')return false;
@@ -197,7 +199,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
-    if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(decoder.decode(bytes).replace(/<script\b/g,`<script nonce="${nonce}"`));}
+    if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(appShellHtml(decoder.decode(bytes),url).replace(/<script\b/g,`<script nonce="${nonce}"`));}
     response=new Response(bytes,{headers:{'content-type':asset.type}});
    }else{
    // Only an explicit read-only resource allowlist can be served without membership.
@@ -323,7 +325,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
-     let html=decoder.decode(bytes);
+     let html=appShellHtml(decoder.decode(bytes),url);
      if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|social(?:\/|$)|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(async items=>withPostActivity(env,await publicPosts(env,items.filter(p=>canReadContent(user,p)),user))):Promise.resolve(null))]);const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
      bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
@@ -344,7 +346,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
   if(emailBrandAssets.has(url.pathname)&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
-  if(url.pathname==='/sw.js'&&response.status===200)response.headers.set('Service-Worker-Allowed','/');
+  if(response.status===200&&['/sw.js','/social/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':'/');
   if(user?.nativeCookie)response.headers.set('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
