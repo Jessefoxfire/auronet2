@@ -1,5 +1,6 @@
+importScripts('/push-worker.js');
 /* Only this public offline screen and branding enter Cache Storage. */
-const CACHE='auronet2-offline-v20261123-1';
+const CACHE='auronet2-offline-v20261125-push-1';
 const FILES=['/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);

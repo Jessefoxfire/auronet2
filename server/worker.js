@@ -1,3 +1,4 @@
+import {createPushNotifications} from './push-notifications.js';
 import {createNotifications} from './notifications.js';
 import {createNotificationPreferences} from './notification-preferences.js';
 import {createNewsletterSearch} from './newsletter-search.js';
@@ -62,7 +63,7 @@ function headers(nonce) {
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
   'Strict-Transport-Security':'max-age=31536000', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
-  'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=()',
+  'Permissions-Policy':'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=()',
   'Cross-Origin-Resource-Policy':'same-origin', 'Cross-Origin-Opener-Policy':'same-origin',
   'Cache-Control':'private, no-store, max-age=0', 'Pragma':'no-cache', 'X-Robots-Tag':'noindex, nofollow, noarchive',
   'Vary':'oai-authenticated-user-id, oai-authenticated-user-email'
@@ -157,8 +158,9 @@ async function listBackups(env,user) {
  const response=await env.BUCKET.list({prefix:`backups/${user.actor}/`,limit:366});
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
+const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
 const notificationService=createNotifications({encrypt,decrypt});
-const memberNotifications=createNotificationPreferences({mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
+const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
@@ -172,7 +174,7 @@ const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
-const pwaAssets=new Set(['/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
+const pwaAssets=new Set(['/push-worker.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
 function socialAppContext(url){if(/^\/(?:social|blogs)(?:\/|$)/.test(url.pathname))return true;try{const target=new URL(url.searchParams.get('return_to')||'/',url.origin);return target.origin===url.origin&&/^\/(?:social|blogs)(?:\/|$)/.test(target.pathname);}catch{return false;}}
 function appShellHtml(html,url){if(!socialAppContext(url))return html;return html.replace('href="/manifest.webmanifest"','href="/social/manifest.webmanifest"').replace('href="/assets/pwa/apple-touch-icon.png"','href="/assets/pwa/social-apple-touch.png"').replace('name="apple-mobile-web-app-title" content="Auronet2"','name="apple-mobile-web-app-title" content="Auronet Social"').replace('name="theme-color" content="#425dd3"','name="theme-color" content="#ffffff"').replace('<title>Home | Auronet2</title>','<title>Auronet Social</title>').replace('</head>','<meta name="auronet-app" content="social"></head>');}
 function publicResource(request,assets,routes){
@@ -221,6 +223,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/'))response=await externalNews.api(request,env,user,path,privateData,ctx);
     else if(path==='/api/suggestions')response=await suggestionApi(request,env,user,ctx,requestId);
+    else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
@@ -238,8 +241,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&['GET','HEAD'].includes(request.method))response=await newsletterPdf(request,env,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,await publicPosts(env,(await records(env,'content')).filter(p=>canReadContent(user,p)),user))});
-    else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}(?:\/delete)?)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId);
-    else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId);
+    else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}(?:\/delete)?)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId,ctx);
+    else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId,ctx);
     else if(path==='/api/content/photo'&&request.method==='POST')response=await postPhotoUpload(request,env,user,requestId);
     else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId,ctx);
     else if(path==='/api/content'&&request.method==='POST'){
@@ -352,7 +355,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
   // Bounded housekeeping is not on the request's critical path. No content is included in logs.
   // A session check can wake the outbox, but cannot choose recipients or create mail.
-  if(request.method==='GET'&&(url.pathname==='/api/session'||bootstrapped)&&ctx?.waitUntil)ctx.waitUntil(notificationService.pump(env).catch(()=>console.error(JSON.stringify({event:'auronet.mail.maintenance.failure',requestId}))));
+  if(request.method==='GET'&&(url.pathname==='/api/session'||bootstrapped)&&ctx?.waitUntil)ctx.waitUntil(Promise.all([notificationService.pump(env),pushService.pump(env)]).catch(()=>console.error(JSON.stringify({event:'auronet.mail.maintenance.failure',requestId}))));
   if(user&&!user.isPublic&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
@@ -486,7 +489,7 @@ async function withPostActivity(env,posts){
  const reactionsById=new Map(reactions.results.map(r=>[r.post_id,Number(r.count)])),commentsById=new Map(comments.results.map(r=>[r.post_id,Number(r.count)]));
  return posts.map(post=>({...post,commentCount:commentsById.get(post.id)||0,reactionCount:reactionsById.get(post.id)||0}));
 }
-async function postCommentsApi(request,env,user,path,requestId){
+async function postCommentsApi(request,env,user,path,requestId,ctx){
  const match=path.match(/^\/api\/posts\/([a-f0-9-]{36})\/comments(?:\/([a-f0-9-]{36})(\/delete)?)?$/),[,id,commentId,remove]=match;recordId(id);
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first(),post=row?await decrypt(env,row.payload,'record:content:'+id):null;
@@ -497,12 +500,12 @@ async function postCommentsApi(request,env,user,path,requestId){
   const comment=await decrypt(env,old.payload,'post-comment:'+commentId),payload=await encrypt(env,{...comment,text:input.text.trim(),editedAt:Date.now()},'post-comment:'+commentId),result=await env.DB.prepare("UPDATE auronet_post_comments SET payload=? WHERE id=? AND post_id=? AND owner_actor=? AND status='Visible'").bind(payload,commentId,id,user.actor).run();if(!result.meta.changes)throw new HttpError(404,'Comment not found.');await audit(env,user,'post.comment.edit','success',requestId);
  }else if(request.method==='POST'&&(!commentId||remove)){
   if(commentId){const input=await readBody(request,64);exactFields(input,['confirm']);if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this comment.');const old=await env.DB.prepare("SELECT owner_actor FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,id).first();if(!old||user.role!=='Admin'&&old.owner_actor!==user.actor)throw new HttpError(404,'Comment not found.');await env.DB.prepare("UPDATE auronet_post_comments SET status='Removed' WHERE id=? AND post_id=?").bind(commentId,id).run();await audit(env,user,'post.comment.remove','success',requestId);}
-  else{await rateLimit(env,user,'post-comment',10,600);const input=await readBody(request,10000);exactFields(input,['text']);if(typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');const cid=crypto.randomUUID(),createdAt=Date.now(),payload=await encrypt(env,{text:input.text.trim(),author:user.name,createdAt},'post-comment:'+cid);await env.DB.prepare("INSERT INTO auronet_post_comments (id,post_id,owner_actor,payload,status,created_at) VALUES (?,?,?,?,'Visible',?)").bind(cid,id,user.actor,payload,createdAt).run();await audit(env,user,'post.comment.add','success',requestId);}
+  else{await rateLimit(env,user,'post-comment',10,600);const input=await readBody(request,10000);exactFields(input,['text']);if(typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');const cid=crypto.randomUUID(),createdAt=Date.now(),payload=await encrypt(env,{text:input.text.trim(),author:user.name,createdAt},'post-comment:'+cid);await env.DB.prepare("INSERT INTO auronet_post_comments (id,post_id,owner_actor,payload,status,created_at) VALUES (?,?,?,?,'Visible',?)").bind(cid,id,user.actor,payload,createdAt).run();await audit(env,user,'post.comment.add','success',requestId);if(post.ownerId&&post.ownerId!==user.id){const work=memberNotifications.emit(env,{id:'comment:'+cid,event:'comments',title:'Someone commented on your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id}).catch(()=>console.error('Comment notification queue needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}}
  }else if(request.method!=='GET'||commentId)throw new HttpError(405,'Use GET, POST or PUT.');
  const [comments,total]=await Promise.all([env.DB.prepare("SELECT * FROM auronet_post_comments WHERE post_id=? AND status='Visible' ORDER BY created_at DESC,id DESC LIMIT 200").bind(id).all(),env.DB.prepare("SELECT COUNT(*) AS count FROM auronet_post_comments WHERE post_id=? AND status='Visible'").bind(id).first()]);
  return json({comments:await Promise.all(comments.results.reverse().map(async row=>({...await decrypt(env,row.payload,'post-comment:'+row.id),id:row.id,canEdit:row.owner_actor===user.actor,canDelete:user.role==='Admin'||row.owner_actor===user.actor}))),total:Number(total.count)});
 }
-async function postReactionsApi(request,env,user,id,requestId){
+async function postReactionsApi(request,env,user,id,requestId,ctx){
  recordId(id);
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();
@@ -516,7 +519,7 @@ async function postReactionsApi(request,env,user,id,requestId){
   if(input.emoji===null)await env.DB.prepare('DELETE FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).run();
   else await env.DB.prepare('INSERT INTO auronet_post_reactions (post_id,actor,emoji,updated_at) VALUES (?,?,?,?) ON CONFLICT(post_id,actor) DO UPDATE SET emoji=excluded.emoji,updated_at=excluded.updated_at').bind(id,user.actor,input.emoji,Date.now()).run();
   await audit(env,user,'post.react','success',requestId);
-  if(input.emoji&&!previous&&post.ownerId&&post.ownerId!==user.id)try{await memberNotifications.emit(env,{id:'reaction:'+id+':'+user.actor,event:'reactions',title:'Someone reacted to your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id});}catch{console.error('Reaction notification queue needs attention.');}
+  if(input.emoji&&!previous&&post.ownerId&&post.ownerId!==user.id){const work=memberNotifications.emit(env,{id:'reaction:'+id+':'+user.actor,event:'reactions',title:'Someone reacted to your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id}).catch(()=>console.error('Reaction notification queue needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
  }else if(request.method!=='GET')throw new HttpError(405,'Use GET or POST.');
  const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count FROM auronet_post_reactions WHERE post_id=? GROUP BY emoji').bind(id).all();
  const own=await env.DB.prepare('SELECT emoji FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).first();
