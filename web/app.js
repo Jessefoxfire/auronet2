@@ -106,6 +106,7 @@ function renderSidebar(){
  $('.good-news .side-more').hidden=!good.length;
  $('.good-news .side-more').style.display=good.length?'':'none';
  const groups=data.workingGroups || [];
+ const addGroup=$('[data-admin-add-group]');if(addGroup){addGroup.hidden=window.AuroSecurity.session?.role!=='Admin';addGroup.onclick=()=>window.AuroGroups.openCreate();}
  $('#working-group-links').innerHTML=groups.length ? groups.map(link=>`<a href="${escapeHTML(link.href)}" ${external}>${escapeHTML(link.text)}</a>`).join('') : '<p>No working groups to display.</p>';
  $('.groups-more').hidden=!groups.length;
  $('.groups-more').style.display=groups.length?'':'none';

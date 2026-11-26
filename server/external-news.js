@@ -13,11 +13,11 @@ export async function parseAurovilleNews(xml){
  }
  return stories.sort((a,b)=>b.publishedAt-a.publishedAt).slice(0,12);
 }
-export function createExternalNews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit}){
+export function createExternalNews({reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit}){
  // Editorial exclusions apply to cached stories as well as refreshed/syndicated headlines.
  const normalizedTitle=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
  const excluded=(story,privateData)=>(privateData.externalNewsSeed?.excludedStories||[]).some(entry=>entry.id===story.id||normalizedTitle(entry.title)===normalizedTitle(story.title));
- const feedUrl='https://news.google.com/rss/search?q=Auroville%20when%3A90d&hl=en-IN&gl=IN&ceid=IN:en',choices=['👍','👍🏻','👍🏼','👍🏽','👍🏾','👍🏿','❤️','🙏','🙏🏻','🙏🏼','🙏🏽','🙏🏾','🙏🏿','😊','🎉','🤔'];
+ const feedUrl='https://news.google.com/rss/search?q=Auroville%20when%3A90d&hl=en-IN&gl=IN&ceid=IN:en',choices=[...reactionEmojis];
  async function readFeed(response,limit=524288){if(!response.ok||!response.body||Number(response.headers.get('content-length'))>limit)throw Error('Feed unavailable');const reader=response.body.getReader(),chunks=[];let size=0;while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw Error('Feed too large');}chunks.push(value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}return new TextDecoder().decode(bytes);}
  async function persist(env,stories){for(const entry of stories){const old=await env.DB.prepare('SELECT payload FROM auronet_news_stories WHERE id=?').bind(entry.id).first(),story={...(old?JSON.parse(old.payload):{}),...entry};await env.DB.prepare('INSERT INTO auronet_news_stories (id,payload,published_at,added_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,published_at=excluded.published_at').bind(story.id,JSON.stringify(story),story.publishedAt,Date.now()).run();}}
  async function feed(env,privateData){

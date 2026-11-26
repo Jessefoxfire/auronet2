@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createWorker,encrypt,decrypt} from '../server/worker.js';
 import {setup} from './support.mjs';
-const application={community:'Test community',country:'India',communityStatus:'Citizen of the universe'};
+const application={survey:{q1:1,q2:2,q3:8},community:'Test community',country:'India',communityStatus:'Citizen of the universe'};
 const base='https://account.example.test',password='A long preview passphrase 123';
 const asset=body=>({type:'text/html',body:Buffer.from(body).toString('base64')});
 const app=createWorker({publicAccess:true,assets:{'/index.html':asset('<h1>App</h1>')},routes:{'/':'/index.html','/account/':'/index.html','/admin/users/':'/index.html','/references/':'/index.html'},privateData:{groups:[],groupPosts:[],issues:[],eventsSeed:{events:[]}}});
@@ -201,5 +201,19 @@ test('Instant join rejects invalid, disabled and reserved identities before crea
 test('Explicit logout blocks automatic sign-in while idle logout allows a fresh sign-in on return',async()=>{
  const h=context();try{await signup(h);let c=await config(h);assert.equal(c.automaticSignInAllowed,true);let response=await h.request('/api/auth/logout',{method:'POST',csrf:c.csrfToken,data:{reason:'idle'}});assert.equal(response.status,200);assert.equal(h.jar.get('__Host-auronet-account'),'idle-signed-out');assert.equal((await config(h)).automaticSignInAllowed,true);assert.equal((await(await h.request('/api/session')).json()).authenticated,false);
  c=await config(h);response=await h.request('/api/auth/logout',{method:'POST',csrf:c.csrfToken,data:{}});assert.equal(response.status,200);assert.equal((await config(h)).automaticSignInAllowed,false);
+ }finally{h.close();}
+});
+
+test('Both survey routes remain pending, are encrypted, and appear only in review and admin results',async()=>{
+ const h=context();try{let c=await config(h);const full={q1:6,q2:5,q3:7,statement:Array(300).fill('community').join(' '),followups:Array(12).fill('I would listen carefully and explain my reasoning.')};
+ for(const [index,survey] of [{q1:1,q2:2,q3:10},full].entries()){const r=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...application,name:'Survey applicant '+index,email:'survey'+index+'@example.test',password,survey}});assert.equal(r.status,200,await r.clone().text());c=await config(h);}
+ assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM auronet_members WHERE status='Pending'").get().n,2);const rows=h.sqlite.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'join-survey:%'").all();assert.equal(rows.length,2);assert.ok(!JSON.stringify(rows).includes('listen carefully'));assert.ok(!JSON.stringify(rows).includes(full.statement));
+ assert.equal((await h.request('/api/admin/survey-results')).status,403);const identity={'oai-authenticated-user-id':'owner-subject','oai-authenticated-user-email':'owner@example.test'},headers={cookie:''};let r=await h.request('/api/admin/survey-results',{headers,identity});assert.equal(r.status,200);const report=await r.json();assert.equal(report.total,2);assert.equal(report.questions[0].counts[0],1);assert.equal(report.questions[0].counts[5],1);assert.equal(report.submissions.find(s=>s.survey.followupRequired).survey.followups.length,12);
+ r=await h.request('/api/moderation/applications',{headers,identity});const applications=(await r.json()).applications;assert.equal(applications.filter(a=>a.survey).length,2);assert.equal(applications.find(a=>a.survey?.followupRequired).survey.wordCount,300);
+ const publicConfig=await(await h.request('/api/auth/join-survey')).json();assert.match(publicConfig.introduction,/participation in this short survey/);assert.equal(publicConfig.questions.length,3);assert.equal(publicConfig.followups.length,12);assert.ok(!JSON.stringify(publicConfig).includes('Survey applicant'));
+ }finally{h.close();}
+});
+test('Survey requirements cannot be bypassed before account creation and instant joining remains separate',async()=>{
+ const h=context();try{const c=await config(h),input={...application,name:'Applicant',email:'invalid-survey@example.test',password};for(const survey of [undefined,{q1:1,q2:2,q3:11},{q1:2,q2:2,q3:8},{q1:2,q2:2,q3:8,statement:Array(299).fill('word').join(' '),followups:Array(12).fill('Thoughtful answer.')},{q1:1,q2:2,q3:8,skipFollowup:true}]){const r=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,survey}});assert.equal(r.status,400,await r.clone().text());}assert.equal(h.accounts.size,0);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_members').get().n,0);
  }finally{h.close();}
 });

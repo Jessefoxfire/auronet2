@@ -5,7 +5,9 @@ import {createNotificationPreferences} from './notification-preferences.js';
 import {createNewsletterSearch} from './newsletter-search.js';
 import {createNewsletterReader} from './newsletter-reader.js';
 import {createProfile} from './profile.js';
+import {reactionEmojis} from './reactions.js';
 import {createExternalNews} from './external-news.js';
+import {createJoinSurvey} from './join-survey.js';
 import {createNativeAuth} from './native-auth.js';
 import {createEventAssistant} from './event-assistant.js';
 import {createModeration} from './moderation.js';
@@ -162,14 +164,15 @@ async function listBackups(env,user) {
 const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
 const notificationService=createNotifications({encrypt,decrypt});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
-const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
+const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({joinSurvey,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
 const newsSyncMcp=createNewsSync({newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
-const moderationService=createModeration({notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
+const moderationService=createModeration({joinSurvey,notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField});
-const externalNews=createExternalNews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit});
+const externalNews=createExternalNews({reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const sourceNewsService=createSourceNews({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
@@ -200,7 +203,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
-   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
+   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(appShellHtml(decoder.decode(bytes),url).replace(/<script\b/g,`<script nonce="${nonce}"`));}
@@ -229,6 +232,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
+    else if(path==='/api/admin/survey-results'&&request.method==='GET'){requireAdmin(user);response=json(await joinSurvey.results(env));}
     else if(path==='/api/my-posts'&&request.method==='GET'){
      const posts=await publicPosts(env,(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published'),user),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }
@@ -392,6 +396,7 @@ async function communityGroupsApi(request,env,user,path,requestId){
  if(path==='/api/community-groups'&&request.method==='GET')return json({groups:(await groupRecords(env)).map(g=>publicGroup(g,user))});
  const creating=path==='/api/community-groups'&&request.method==='POST',match=path.match(/^\/api\/community-groups\/([a-f0-9-]{36})$/);
  if(!creating&&(!match||request.method!=='PUT'))throw new HttpError(404,'Group action not found.');
+ if(creating)requireAdmin(user);
  const id=creating?crypto.randomUUID():recordId(match[1]),old=creating?null:await env.DB.prepare('SELECT * FROM auronet_groups WHERE id=?').bind(id).first();
  if(!creating&&(!old||old.owner_actor!==user.actor&&user.role!=='Admin'))throw new HttpError(404,'Group not found.');
  const input=await readBody(request,8000);exactFields(input,['name','description','version']);const name=textField(input.name,100,true),description=textField(input.description||'',3000),now=Date.now();
@@ -527,7 +532,7 @@ async function postReactionsApi(request,env,user,id,requestId,ctx){
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();
  const post=row?await decrypt(env,row.payload,'record:content:'+id):null;
  if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');
- const choices=['👍','👍🏻','👍🏼','👍🏽','👍🏾','👍🏿','❤️','🙏','🙏🏻','🙏🏼','🙏🏽','🙏🏾','🙏🏿','😊','🎉','🤔'];
+ const choices=[...reactionEmojis];
  if(request.method==='POST'){
   const input=await readBody(request,1024);exactFields(input,['emoji']);
   if(input.emoji!==null&&!choices.includes(input.emoji))throw new HttpError(400,'Choose an available reaction.');
@@ -573,7 +578,9 @@ async function managementBackup(env,user){
  const {results:groups}=await env.DB.prepare('SELECT * FROM auronet_groups ORDER BY created_at LIMIT 100').all();
  const date=new Date().toISOString().slice(0,10),context=`management:${user.id}:${date}`;
  const newsSources=await sourceNewsService.list(env);
- const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,reviews,groups,newsSources},context)});
+ const {results:groupArchives}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'groups-reset:%'").all();
+ const {results:joinSurveys}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'join-survey:%'").all();
+ const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,reviews,groups,newsSources,joinSurveys,groupArchives},context)});
  await env.BUCKET.put(`management-backups/${user.actor}/${date}.json.enc`,body,{httpMetadata:{contentType:'application/octet-stream'}});const previous=await env.BUCKET.list({prefix:`management-backups/${user.actor}/`,limit:1000}),cutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);for(const entry of previous.objects)if(entry.key.split('/').pop().slice(0,10)<cutoff)await env.BUCKET.delete(entry.key);return body;
 }
 async function managementApi(request,env,user,privateData,path,requestId,ctx){

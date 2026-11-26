@@ -1,0 +1,453 @@
+{
+  "Popular": [
+    [
+      "😂",
+      "Laughing"
+    ],
+    [
+      "❤️",
+      "Love"
+    ],
+    [
+      "🥰",
+      "Feeling loved"
+    ],
+    [
+      "😊",
+      "Warm smile"
+    ],
+    [
+      "🙏",
+      "Thank you",
+      true
+    ],
+    [
+      "👍",
+      "Like",
+      true
+    ],
+    [
+      "😍",
+      "Heart eyes"
+    ],
+    [
+      "🤣",
+      "Laughing hard"
+    ],
+    [
+      "🔥",
+      "Amazing"
+    ],
+    [
+      "✨",
+      "Sparkles"
+    ],
+    [
+      "🎉",
+      "Celebrate"
+    ],
+    [
+      "👏",
+      "Well done",
+      true
+    ],
+    [
+      "🙌",
+      "Hooray",
+      true
+    ],
+    [
+      "🫶",
+      "Heart hands",
+      true
+    ],
+    [
+      "🥹",
+      "Touched"
+    ],
+    [
+      "💚",
+      "Green heart"
+    ],
+    [
+      "💪",
+      "Strength",
+      true
+    ],
+    [
+      "🤗",
+      "Hug"
+    ],
+    [
+      "😎",
+      "Cool"
+    ],
+    [
+      "🤩",
+      "Starstruck"
+    ],
+    [
+      "🤔",
+      "Thinking"
+    ],
+    [
+      "😮",
+      "Wow"
+    ],
+    [
+      "🥳",
+      "Party"
+    ],
+    [
+      "😭",
+      "Crying"
+    ],
+    [
+      "😢",
+      "Sad"
+    ],
+    [
+      "😅",
+      "Relieved"
+    ],
+    [
+      "👋",
+      "Hello",
+      true
+    ],
+    [
+      "🌈",
+      "Hope"
+    ],
+    [
+      "🌻",
+      "Sunshine"
+    ],
+    [
+      "🕊️",
+      "Peace"
+    ]
+  ],
+  "Support": [
+    [
+      "🫶",
+      "You have my support",
+      false,
+      "🫶 You have my support"
+    ],
+    [
+      "🤝",
+      "I’m with you",
+      false,
+      "🤝 I’m with you"
+    ],
+    [
+      "💪",
+      "You’ve got this",
+      false,
+      "💪 You’ve got this"
+    ],
+    [
+      "🌱",
+      "Keep growing",
+      false,
+      "🌱 Keep growing — one step at a time"
+    ],
+    [
+      "🕯️",
+      "Holding space",
+      false,
+      "🕯️ Holding space for you"
+    ],
+    [
+      "🤗",
+      "Sending a hug",
+      false,
+      "🤗 Sending you a hug"
+    ],
+    [
+      "🌟",
+      "I believe in you",
+      false,
+      "🌟 I believe in you"
+    ],
+    [
+      "💛",
+      "You’re not alone",
+      false,
+      "💛 You’re not alone"
+    ],
+    [
+      "🙌",
+      "Keep going",
+      false,
+      "🙌 Keep going — you’re doing great"
+    ],
+    [
+      "🌻",
+      "Sending strength",
+      false,
+      "🌻 Sending you strength"
+    ],
+    [
+      "🙏",
+      "Grateful for you",
+      false,
+      "🙏 Grateful for you"
+    ],
+    [
+      "❤️‍🩹",
+      "Here for you",
+      false,
+      "❤️‍🩹 I’m here for you"
+    ]
+  ],
+  "Smileys": [
+    [
+      "🙂",
+      "Smile"
+    ],
+    [
+      "😀",
+      "Happy"
+    ],
+    [
+      "😊",
+      "Warm smile"
+    ],
+    [
+      "😂",
+      "Laughing"
+    ],
+    [
+      "🤣",
+      "Laughing hard"
+    ],
+    [
+      "😍",
+      "Heart eyes"
+    ],
+    [
+      "🥰",
+      "Feeling loved"
+    ],
+    [
+      "😘",
+      "Kiss"
+    ],
+    [
+      "😉",
+      "Wink"
+    ],
+    [
+      "😎",
+      "Cool"
+    ],
+    [
+      "🤗",
+      "Hug"
+    ],
+    [
+      "🤔",
+      "Thinking"
+    ],
+    [
+      "😇",
+      "Angel"
+    ],
+    [
+      "😅",
+      "Relieved"
+    ],
+    [
+      "🥳",
+      "Celebrating"
+    ],
+    [
+      "😢",
+      "Sad"
+    ],
+    [
+      "😭",
+      "Crying"
+    ],
+    [
+      "😮",
+      "Surprised"
+    ],
+    [
+      "🙃",
+      "Upside-down smile"
+    ],
+    [
+      "😴",
+      "Sleepy"
+    ]
+  ],
+  "Hearts": [
+    [
+      "❤️",
+      "Red heart"
+    ],
+    [
+      "🧡",
+      "Orange heart"
+    ],
+    [
+      "💛",
+      "Yellow heart"
+    ],
+    [
+      "💚",
+      "Green heart"
+    ],
+    [
+      "💙",
+      "Blue heart"
+    ],
+    [
+      "💜",
+      "Purple heart"
+    ],
+    [
+      "🤍",
+      "White heart"
+    ],
+    [
+      "💕",
+      "Two hearts"
+    ],
+    [
+      "💖",
+      "Sparkling heart"
+    ],
+    [
+      "💐",
+      "Bouquet"
+    ],
+    [
+      "✨",
+      "Sparkles"
+    ],
+    [
+      "🎉",
+      "Celebration"
+    ],
+    [
+      "🎂",
+      "Birthday cake"
+    ],
+    [
+      "🎁",
+      "Gift"
+    ]
+  ],
+  "Nature": [
+    [
+      "🌸",
+      "Blossom"
+    ],
+    [
+      "🌻",
+      "Sunflower"
+    ],
+    [
+      "🌺",
+      "Hibiscus"
+    ],
+    [
+      "🪷",
+      "Lotus"
+    ],
+    [
+      "🌹",
+      "Rose"
+    ],
+    [
+      "🌿",
+      "Herb"
+    ],
+    [
+      "🌳",
+      "Tree"
+    ],
+    [
+      "🌴",
+      "Palm"
+    ],
+    [
+      "🌈",
+      "Rainbow"
+    ],
+    [
+      "☀️",
+      "Sun"
+    ],
+    [
+      "🌍",
+      "Earth"
+    ],
+    [
+      "🦋",
+      "Butterfly"
+    ],
+    [
+      "🐝",
+      "Bee"
+    ],
+    [
+      "🕊️",
+      "Dove"
+    ],
+    [
+      "🐱",
+      "Cat"
+    ],
+    [
+      "🌊",
+      "Wave"
+    ]
+  ],
+  "Hands": [
+    [
+      "👍",
+      "Thumbs up",
+      true
+    ],
+    [
+      "🙏",
+      "Thanks",
+      true
+    ],
+    [
+      "👏",
+      "Clapping",
+      true
+    ],
+    [
+      "🙌",
+      "Raised hands",
+      true
+    ],
+    [
+      "👋",
+      "Waving",
+      true
+    ],
+    [
+      "🤞",
+      "Fingers crossed",
+      true
+    ],
+    [
+      "✌️",
+      "Peace",
+      true
+    ],
+    [
+      "💪",
+      "Strength",
+      true
+    ]
+  ]
+}
