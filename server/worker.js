@@ -199,7 +199,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   try{
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
-   else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx);
+   else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
@@ -600,6 +600,7 @@ async function managementApi(request,env,user,privateData,path,requestId,ctx){
   await audit(env,user,method==='POST'?'member.create':'member.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;await audit(env,user,'management.backup','failed',requestId);}
   if(loginCreated)await audit(env,user,'member.login.create','success',requestId);
   const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(id).first(),emailNotification=input.sendWelcome?await memberNotifications.notify(env,'welcome',member):!loginCreated&&old?.status==='Pending'&&member.status==='Approved'?await memberNotifications.notify(env,'approved',member):null;
+  if(member.status==='Approved'&&old?.status!=='Approved')await memberNotifications.notify(env,'joined',member,ctx);
   return json({member:publicMember(member),backupSaved,loginCreated,welcomeEmailRequested:input.sendWelcome===true,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
  }
  if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});

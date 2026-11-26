@@ -13,3 +13,5 @@
 @media(prefers-reduced-motion:reduce){.account-form[aria-busy=true] .account-submit::before,.account-progress span{animation:none}.account-progress span{width:100%;opacity:.65}}
 
 .account-resuming{max-width:500px;margin:18vh auto;padding:30px 26px;text-align:center;border:1px solid #dce7e2;border-radius:18px;background:#fff;box-shadow:0 12px 34px #264c4812;color:#3f655a}.account-resuming h1{font:600 25px/1.35 var(--heading);margin:0 0 12px}.account-resuming p{font-size:16px;line-height:1.7;color:#71847e}.account-resuming button{margin:8px}.account-resuming [data-resume-open]{display:inline-block;padding:11px 18px;background:#df715c;color:#fff;border-radius:7px;text-decoration:none}.account-resuming [hidden]{display:none!important}@media(max-width:600px){.account-resuming{margin:15vh 20px;padding:26px 20px}}
+
+@keyframes auronet-autofill{from{opacity:.999}to{opacity:1}}.account-form input:autofill{animation-name:auronet-autofill;animation-duration:.01s}.account-form input:-webkit-autofill{animation-name:auronet-autofill;animation-duration:.01s}

@@ -33,10 +33,10 @@ async function nativeLegacyIdleId(env,saved){const value=Array.from(unb64(native
 async function nativeCreateIdle(env,saved){saved.idleSid ||= crypto.randomUUID();const state={actor:await digest(env,'idle:'+saved.uid),lastActiveAt:Date.now()};await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('idle-session:'+saved.idleSid,JSON.stringify(state)).run();return nativeIdle(env,saved);}
 async function nativeIdle(env,saved){if(!/^[a-f0-9-]{36}$/.test(saved.idleSid||''))throw nativeIdleError();const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('idle-session:'+saved.idleSid).first();if(!row)throw nativeIdleError();const state=JSON.parse(row.value);if(state.revoked||state.actor!==await digest(env,'idle:'+saved.uid)||!Number.isFinite(state.lastActiveAt)||state.lastActiveAt>Date.now()||Date.now()-state.lastActiveAt>=nativeIdleMs)throw nativeIdleError();return state;}
 async function nativeIdleInfo(env,saved,state){return {serverNow:Date.now(),idleTimeoutMs:nativeIdleMs,idleExpiresAt:state.lastActiveAt+nativeIdleMs,idleScope:await digest(env,'idle-scope:'+saved.idleSid)};}
-async function nativeRevoke(request,env){try{const cookie=nativeCookie(request,nativeCookieName);if(!cookie||cookie==='signed-out')return;const saved=await nativeOpen(env,cookie);saved.idleSid ||= await nativeLegacyIdleId(env,saved);const value={actor:await digest(env,'idle:'+saved.uid),lastActiveAt:Date.now(),revoked:true};await env.DB.prepare("INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE json_extract(auronet_settings.value,'$.actor')=json_extract(excluded.value,'$.actor')").bind('idle-session:'+saved.idleSid,JSON.stringify(value)).run();}catch{}}
+async function nativeRevoke(request,env){try{const cookie=nativeCookie(request,nativeCookieName);if(!cookie||['signed-out','idle-signed-out'].includes(cookie))return;const saved=await nativeOpen(env,cookie);saved.idleSid ||= await nativeLegacyIdleId(env,saved);const value={actor:await digest(env,'idle:'+saved.uid),lastActiveAt:Date.now(),revoked:true};await env.DB.prepare("INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE json_extract(auronet_settings.value,'$.actor')=json_extract(excluded.value,'$.actor')").bind('idle-session:'+saved.idleSid,JSON.stringify(value)).run();}catch{}}
 
 async function nativeReadSession(request,env){
- const cookie=nativeCookie(request,nativeCookieName);if(!cookie||cookie==='signed-out'||!nativeConfigured(env))return null;
+ const cookie=nativeCookie(request,nativeCookieName);if(!cookie||['signed-out','idle-signed-out'].includes(cookie)||!nativeConfigured(env))return null;
  let saved;try{saved=await nativeOpen(env,cookie);}catch{console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'cookie_invalid'}));throw new HttpError(401,'Please sign in again.');}
  if(!saved.uid||!saved.email||!Number.isFinite(saved.createdAt)||saved.createdAt>Date.now()||!saved.idleSid&&Date.now()-saved.createdAt>nativeCookieMs){console.warn(JSON.stringify({event:'auronet.auth.rejected',reason:'session_expired'}));throw new HttpError(401,'Please sign in again.');}
  const legacy=!saved.idleSid;if(legacy)saved.idleSid=await nativeLegacyIdleId(env,saved);
@@ -76,7 +76,7 @@ async function nativeMember(env,account){
  return {...member,isOwner};
 }
 async function nativeAuthorize(request,env){
- if(nativeCookie(request,nativeCookieName)==='signed-out')return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[]};
+ if(['signed-out','idle-signed-out'].includes(nativeCookie(request,nativeCookieName)))return {name:'Visitor',role:'Visitor',isOwner:false,isPublic:true,groupIds:[],idleTimedOut:nativeCookie(request,nativeCookieName)==='idle-signed-out'};
  const native=await nativeReadSession(request,env);if(!native)return null;
  const {account}=native,idle={idleTimeoutMs:native.idleTimeoutMs,idleExpiresAt:native.idleExpiresAt,idleScope:native.idleScope};
  const member=await nativeMember(env,account);
@@ -110,14 +110,18 @@ async function nativeStartSession(env,credentials){
  const value=await nativeSeal(env,saved);if(value.length>3800)throw new HttpError(503,'Account sign-in is temporarily unavailable.');
  return {account,cookie:nativeSetCookie(nativeCookieName,value,nativeCookieMs/1000)};
 }
-async function nativeAuthApi(request,env,path,ctx){
+async function nativeInstantJoin(token,invitation){
+ if(!invitation?.enabled||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return false;
+ const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(token)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');return hash===invitation.tokenHash;
+}
+async function nativeAuthApi(request,env,path,ctx,invitation){
  if(!env.DB||!env.BUCKET||!env.OWNER_EMAIL)throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
  const rateUser={id:'auth-ip:'+await digest(env,(request.headers.get('cf-connecting-ip')||'unattributed').slice(0,64))};
  await rateLimit(env,rateUser,'auth-api',60);
- if(path==='/api/auth/config'&&request.method==='GET'){const token=await nativeCsrf(env);return json({configured:nativeConfigured(env),csrfToken:token,minimumPasswordLength:6},200,{'set-cookie':nativeSetCookie(nativeCsrfName,token,1200)});}
+ if(path==='/api/auth/config'&&request.method==='GET'){const token=await nativeCsrf(env);return json({configured:nativeConfigured(env),csrfToken:token,minimumPasswordLength:6,automaticSignInAllowed:nativeCookie(request,nativeCookieName)!=='signed-out'},200,{'set-cookie':nativeSetCookie(nativeCsrfName,token,1200)});}
  if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
  await nativeVerifyCsrf(request,env);
- if(path==='/api/auth/logout'){await nativeRevoke(request,env);return json({ok:true},200,{'set-cookie':nativeSetCookie(nativeCookieName,'signed-out',nativeCookieMs/1000)});}
+ if(path==='/api/auth/logout'){const input=request.body?await readBody(request,100):{};exactFields(input,['reason']);if(input.reason!==undefined&&input.reason!=='idle')throw new HttpError(400,'Invalid sign-out reason.');await nativeRevoke(request,env);return json({ok:true},200,{'set-cookie':nativeSetCookie(nativeCookieName,input.reason==='idle'?'idle-signed-out':'signed-out',nativeCookieMs/1000)});}
  if(!nativeConfigured(env))throw new HttpError(503,'Account sign-in is temporarily unavailable.');
  const input=await readBody(request,8192);
  if(path==='/api/auth/activity'){
@@ -129,9 +133,11 @@ async function nativeAuthApi(request,env,path,ctx){
   return json({ok:true,...await nativeIdleInfo(env,native.saved,JSON.parse(updated.value))},200,{'set-cookie':nativeSetCookie(nativeCookieName,value,nativeCookieMs/1000)});
  }
 
+ if(path==='/api/auth/invite-info'){exactFields(input,['token']);if(!await nativeInstantJoin(input.token,invitation))throw new HttpError(400,'This instant-join link is invalid or no longer active.');return json({instantApproval:true});}
  if(path==='/api/auth/sign-up'||path==='/api/auth/sign-in'){
-  exactFields(input,path.endsWith('sign-up')?['name','email','password','community','country','communityStatus','notifications']:['email','password']);
-  const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up');
+  exactFields(input,path.endsWith('sign-up')?['name','email','password','community','country','communityStatus','notifications','inviteToken']:['email','password']);
+  const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up'),instant=creating&&input.inviteToken!==undefined;
+  if(instant){if(!await nativeInstantJoin(input.inviteToken,invitation))throw new HttpError(400,'This instant-join link is invalid or no longer active.');const existing=await env.DB.prepare('SELECT id FROM auronet_members WHERE email=?').bind(email).first();if(existing||email===env.OWNER_EMAIL.trim().toLowerCase())throw new HttpError(409,'An account record already exists for this email. Please sign in or contact an administrator.');}
   await rateLimit(env,rateUser,creating?'signup':'login',creating?4:12,creating?3600:900);
   await rateLimit(env,{id:'auth-email:'+email},'login',12,900);
   const name=creating?textField(input.name,100,true):'';let application=null;if(creating){application={community:textField(input.community,100,true),country:textField(input.country,100,true),communityStatus:textField(input.communityStatus,50,true)};if(!['Aurovilian','Non-Aurovilian','Citizen of the universe'].includes(application.communityStatus))throw new HttpError(400,'Choose your community status.');}let credentials;
@@ -139,8 +145,9 @@ async function nativeAuthApi(request,env,path,ctx){
   catch(error){if(error.status===503)throw error;throw new HttpError(creating?400:401,creating?'This account could not be created. Try signing in or resetting your password.':'Email or password is incorrect.');}
   if(creating)await nativeFirebase(env,'accounts:update',{idToken:credentials.idToken,displayName:name});
   const started=await nativeStartSession(env,credentials),member=await nativeMember(env,started.account);
-  if(creating){await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();if(member.status==='Pending')await notifications.notify(env,'received',{...member,community:application.community,country:application.country,community_status:application.communityStatus},ctx);}
-  return json({ok:true,applicationSubmitted:creating},200,{'set-cookie':started.cookie});
+  if(instant){const result=await env.DB.prepare("UPDATE auronet_members SET status='Approved',version=version+1,updated_at=? WHERE id=? AND status='Pending' AND role='User' AND provider_user_id=? AND coalesce(is_moderator,0)=0").bind(Date.now(),member.id,'firebase:'+started.account.localId).run();if(!result.meta.changes)throw new HttpError(409,'This account needs administrator review.');Object.assign(member,await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first());}
+  if(creating){await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();if(instant)await notifications.notify(env,'approved',{...member,community:application.community,country:application.country,community_status:application.communityStatus,joinMethod:'Instant-join link'},ctx);else if(member.status==='Pending')await notifications.notify(env,'received',{...member,community:application.community,country:application.country,community_status:application.communityStatus},ctx);}
+  return json({ok:true,applicationSubmitted:creating&&!instant,instantApproved:instant},200,{'set-cookie':started.cookie});
  }
  if(path==='/api/auth/reset-password'){
   exactFields(input,['email']);const email=nativeEmail(input.email);await rateLimit(env,rateUser,'password-reset',5,3600);

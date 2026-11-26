@@ -6,7 +6,9 @@ import {setup} from './support.mjs';
 const owner={'oai-authenticated-user-id':'owner-subject','oai-authenticated-user-email':'owner@example.test'},person={'oai-authenticated-user-id':'member-subject','oai-authenticated-user-email':'member@example.test'},origin='https://test.example';
 function harness(){const h=setup(),app=createWorker({assets:{},routes:{},privateData:{groups:[],eventsSeed:{events:[]}}});return {...h,async request(path,{method='GET',data,token}={},identity=owner){return app.fetch(new Request(origin+path,{method,headers:{...identity,...(method==='GET'?{}:{origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':token||''})},...(data===undefined?{}:{body:JSON.stringify(data)})}),h.env,{});}};}
 async function session(h,identity=owner){const r=await h.request('/api/session',{},identity);assert.equal(r.status,200,await r.clone().text());return r.json();}
-async function addMember(h,admin){const r=await h.request('/api/admin/users',{method:'POST',token:admin.csrfToken,data:{name:'A member',email:person['oai-authenticated-user-email'],role:'User',status:'Approved',groups:[]}});assert.equal(r.status,201);h.env.RESIDENT_ACCESS='enabled';return session(h,person);}
+async function addMember(h,admin){const r=await h.request('/api/admin/users',{method:'POST',token:admin.csrfToken,data:{name:'A member',email:person['oai-authenticated-user-email'],role:'User',status:'Approved',groups:[]}});assert.equal(r.status,201);
+ // Membership alerts are covered separately; this fixture isolates activity notifications.
+ h.sqlite.prepare("DELETE FROM auronet_settings WHERE key LIKE 'mail:joined:%'").run();h.env.RESIDENT_ACCESS='enabled';return session(h,person);}
 async function preferences(h,identity=owner){return (await (await h.request('/api/notification-preferences',{},identity)).json()).preferences;}
 async function save(h,prefs,token,identity=owner){const r=await h.request('/api/notification-preferences',{method:'PUT',token,data:prefs},identity);assert.equal(r.status,200,await r.clone().text());}
 function configured(h,sent){h.env.RESEND_API_KEY='re_test_only_not_real';h.env.NOTIFICATION_FROM_EMAIL='notifications@miraculousmedia.org';h.env.APPLICATION_NOTIFY_EMAIL='jesse@miraculousmedia.org';h.env.EMAIL_FETCH=async(url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'accepted-'+sent.length});};}
@@ -53,5 +55,10 @@ test('New newsletter issues and imported events notify subscribers once with the
   let r=await rpc();assert.equal(r.status,200);assert.ok(!(await r.json()).result.isError);assert.equal(sent.length,1);
   const pages={issueNumber:batch.issueNumber,issueDate:batch.issueDate,pdfUrl:batch.pdfUrl,pages:[{pageNumber:1,title:'News & Notes',text:'A new newsletter issue.'}]};await rpc('sync_news_notes_pages',pages);assert.equal(sent.length,2);assert.ok(sent.some(m=>m.text.includes('/news-notes/?issue=1159')));assert.ok(sent.some(m=>m.text.includes('/events/NN-')));
   await rpc();await rpc('sync_news_notes_pages',pages);assert.equal(sent.length,2);
+ }finally{h.sqlite.close();}
+});
+
+test('The requested all-new-members owner alert remains enabled independently of application alerts',async()=>{
+ const h=harness();try{const admin=await session(h),prefs=await preferences(h);prefs.events.applications.email=false;await save(h,prefs,admin.csrfToken);const sent=[];configured(h,sent);await addMember(h,admin);assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['jesse@miraculousmedia.org']);assert.match(sent[0].subject,/new member/);
  }finally{h.sqlite.close();}
 });
