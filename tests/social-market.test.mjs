@@ -72,3 +72,20 @@ test('Group edits require their creator or admin, enforce version conflicts, and
  }finally{h.close();}});
 test('The group-creation membership trigger rolls back the group when the creator has reached their membership limit',async()=>{const h=harness();try{const admin=await session(h),user=await memberSession(h,admin);h.sqlite.prepare('UPDATE auronet_members SET groups_json=? WHERE email=?').run(JSON.stringify(Array.from({length:20},(_,i)=>'existing-'+i)),'member@example.test');const r=await h.request('/api/community-groups',{method:'POST',token:user.csrfToken,data:{name:'No room'}},member);assert.equal(r.status,409);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_groups').get().n,0);assert.equal(JSON.parse(h.sqlite.prepare('SELECT groups_json FROM auronet_members WHERE email=?').get('member@example.test').groups_json).length,20);
  }finally{h.close();}});
+
+test('A shared listing opens by id for approved members and becomes unavailable when completed',async()=>{
+ const h=harness();try{const admin=await session(h);await memberSession(h,admin);const item=await create(h,admin.csrfToken),path='/api/marketplace/'+item.id;
+  let response=await h.request(path,{},member);assert.equal(response.status,200);const viewed=(await response.json()).listing;assert.equal(viewed.title,listing.title);assert.equal(viewed.canEdit,false);assert.equal(viewed.owner_actor,undefined);
+  assert.equal((await h.request(path,{},{})).status,401);assert.equal((await h.request('/api/marketplace/'+crypto.randomUUID(),{},member)).status,404);
+  response=await h.request('/buy-sell-donate/?listing='+item.id,{},{});assert.equal(response.status,302);assert.equal(new URL(response.headers.get('location'),'https://test.example').searchParams.get('return_to'),'/buy-sell-donate/?listing='+item.id);
+  await h.request(path,{method:'PUT',token:admin.csrfToken,data:{...listing,version:item.version,status:'Completed'}});assert.equal((await h.request(path,{},member)).status,404);
+ }finally{h.close();}
+});
+test('Listing sharing uses the exact member-only destination and a text preview without account or contact fields',()=>{
+ const context={window:{},URL};vm.runInNewContext(fs.readFileSync('web/post-actions.js','utf8'),context);const item={kind:'marketplace',id:crypto.randomUUID(),title:'Community bicycle',listingKind:'Sell',price:'₹1,200.25',body:'A useful bicycle.',location:'Auroville',condition:'Good',email:'private@example.test',phone:'+919999999999',ownerId:'private-account'};
+ assert.equal(context.window.AuroPostActions.shareLink(item),'https://auronet2-private.vercel.app/buy-sell-donate/?listing='+item.id);const text=context.window.AuroPostActions.shareText(item);for(const expected of [item.title,item.body,item.price,item.location])assert.ok(text.includes(expected));for(const privateValue of [item.email,item.phone,item.ownerId])assert.ok(!text.includes(privateValue));
+});
+test('Sign-in retains safe listing links and rejects arbitrary listing redirects',()=>{
+ const context={window:{},document:{querySelector:()=>null},location:{search:''},URLSearchParams};vm.runInNewContext(fs.readFileSync('web/account.js','utf8'),context);const path='/buy-sell-donate/?listing='+crypto.randomUUID();context.location.search='?return_to='+encodeURIComponent(path);assert.equal(context.window.AuroAccount.signInTarget(),path);
+ for(const path of ['https://attacker.test/buy-sell-donate/','//attacker.test/','/buy-sell-donate/?listing=bad','/buy-sell-donate/?listing='+crypto.randomUUID()+'&return_to=https://attacker.test']){context.location.search='?return_to='+encodeURIComponent(path);assert.equal(context.window.AuroAccount.signInTarget(),'/');}
+});

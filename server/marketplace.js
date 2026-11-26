@@ -28,6 +28,7 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
    const stmt=env.DB.prepare(query),{results}=await (mine?stmt.bind(user.actor):stmt).all();return json({listings:await Promise.all(results.map(row=>output(env,row,user)))});
   }
   const match=path.match(/^\/api\/marketplace\/([a-f0-9-]{36})(\/remove)?$/),creating=path==='/api/marketplace'&&request.method==='POST';
+  if(match&&!match[2]&&request.method==='GET'){if(!idPattern.test(match[1]))throw new HttpError(404,'Listing not found.');const row=await env.DB.prepare('SELECT * FROM auronet_market_listings WHERE id=?').bind(match[1]).first();if(!row||row.status!=='Active')throw new HttpError(404,'This listing is no longer available. Browse the other listings.');return json({listing:await output(env,row,user)});}
   if(!creating){
    if(!match||!idPattern.test(match[1]))throw new HttpError(404,'Listing not found.');
    if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
