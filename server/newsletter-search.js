@@ -39,10 +39,10 @@ export function createNewsletterSearch({HttpError,json}) {
  }
  async function sync(args,env,privateData){
   if(!Number.isInteger(args.issueNumber)||args.issueNumber<1||!/^\d{4}-\d{2}-\d{2}$/.test(args.issueDate)||!Number.isFinite(Date.parse(args.issueDate+'T00:00:00Z')))throw new HttpError(400,'A valid issue number and date are required.');
-  const pdfUrl=official(args.pdfUrl);if(!Array.isArray(args.pages)||args.pages.length>10)throw new HttpError(400,'Index at most ten pages per batch.');
+  const pdfUrl=official(args.pdfUrl),mobileUrl=args.mobileUrl===undefined?undefined:official(args.mobileUrl);if(!Array.isArray(args.pages)||args.pages.length>10)throw new HttpError(400,'Index at most ten pages per batch.');
   const pages=args.pages.map(p=>{if(!Number.isInteger(p.pageNumber)||p.pageNumber<1||p.pageNumber>100||typeof p.text!=='string'||!p.text.trim()||p.text.length>30000||typeof p.title!=='string'||p.title.length>200)throw new HttpError(400,'Check the page number, title and extracted text.');return {pageNumber:p.pageNumber,title:p.title.trim(),text:p.text.trim(),headings:[]};});
   const key='news-notes-pages:'+args.issueNumber,row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first(),prior=row?JSON.parse(row.value):null;if(prior&&prior.pdfUrl!==pdfUrl)throw new HttpError(409,'The saved issue uses a different source PDF.');
-  const existing=new Map((prior?.pages||[]).map(p=>[p.pageNumber,p]));for(const p of pages)existing.set(p.pageNumber,p);const saved={issueNumber:args.issueNumber,issueDate:args.issueDate,pdfUrl,pages:[...existing.values()],indexedAt:new Date().toISOString()};if(JSON.stringify(saved).length>1200000)throw new HttpError(413,'This issue contains too much text.');
+  const existing=new Map((prior?.pages||[]).map(p=>[p.pageNumber,p]));for(const p of pages)existing.set(p.pageNumber,p);const saved={issueNumber:args.issueNumber,issueDate:args.issueDate,pdfUrl,pages:[...existing.values()],indexedAt:new Date().toISOString(),...((mobileUrl||prior?.mobileUrl)?{mobileUrl:mobileUrl||prior.mobileUrl}:{})};if(JSON.stringify(saved).length>1200000)throw new HttpError(413,'This issue contains too much text.');
   await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,JSON.stringify(saved)).run();return {issueNumber:args.issueNumber,indexedPages:existing.size};
  }
  return {search,metadata,issue,sync};

@@ -36,5 +36,12 @@
   }catch(e){if(root.isConnected){root.replaceChildren();const p=document.createElement('p');p.setAttribute('role','status');p.textContent=e.message;root.append(p);}}
  }
  function feedRows(issues){return issues.map(issue=>({id:'newsletter-'+issue.issueNumber,title:'News & Notes · Issue '+issue.issueNumber,author:'News & Notes',authorUrl:'',body:'Weekly community newsletter',type:'Newsletter',date:date(issue.issueDate),updatedAt:Date.parse(issue.issueDate+'T12:00:00+05:30'),url:'/news-notes/?issue='+issue.issueNumber}));}
- window.AuroNewsletterSearch={markup,readerMarkup,bindReader,feedRows};
+ function updateCard(issues,root=document.querySelector('.news-card')){
+  if(!root)return;const issue=[...issues].sort((a,b)=>b.issueNumber-a.issueNumber)[0];if(!issue)return;
+  const label=root.querySelector('.issue-label'),read=root.querySelector('.newsletter-read-online'),downloads=root.querySelectorAll('.download-link');
+  if(label)label.innerHTML='ISSUE '+esc(issue.issueNumber)+' <span>'+esc(new Date(issue.issueDate+'T12:00:00+05:30').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Kolkata'}))+'</span>';
+  if(read)read.href='/news-notes/?issue='+encodeURIComponent(issue.issueNumber);
+  for(const [index,key] of ['pdfUrl','mobileUrl'].entries()){const link=downloads[index];if(!link)continue;link.hidden=!issue[key];if(issue[key])link.href=issue[key];else link.removeAttribute('href');}
+ }
+ window.AuroNewsletterSearch={markup,readerMarkup,bindReader,feedRows,updateCard};
 })();

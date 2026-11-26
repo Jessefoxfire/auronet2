@@ -25,3 +25,11 @@ test('Reader checks availability before creating an iframe and offers the origin
 test('News and Notes issues become newsletter rows with exact issue links and dates',()=>{
  const context={URLSearchParams,Date,Map,setTimeout,clearTimeout,location:{pathname:'/',search:''},document:{addEventListener(){}},window:{}};vm.runInNewContext(script,context);const [row]=context.window.AuroNewsletterSearch.feedRows([{issueNumber:1158,issueDate:'2026-11-19'}]);assert.equal(row.title,'News & Notes · Issue 1158');assert.equal(row.type,'Newsletter');assert.equal(row.url,'/news-notes/?issue=1158');assert.equal(row.date,'19 Nov 2026');
 });
+test('The newsletter card follows the latest saved issue and never retains an older mobile edition',()=>{
+ const downloads=[{href:'old desktop',removeAttribute(){delete this.href;}},{href:'old mobile',removeAttribute(){delete this.href;}}],label={},read={},root={querySelector:selector=>selector==='.issue-label'?label:read,querySelectorAll:()=>downloads};
+ const context={URLSearchParams,Date,Map,setTimeout,clearTimeout,encodeURIComponent,document:{addEventListener(){}},window:{}};vm.runInNewContext(script,context);
+ const update=context.window.AuroNewsletterSearch.updateCard;
+ update([{issueNumber:1158,issueDate:'2026-11-19',pdfUrl:'old'},{issueNumber:1159,issueDate:'2026-11-26',pdfUrl:'https://auroville.org/latest.pdf',mobileUrl:'https://auroville.org/mobile.pdf'}],root);
+ assert.match(label.innerHTML,/ISSUE 1159/);assert.match(label.innerHTML,/26 November 2026/);assert.equal(read.href,'/news-notes/?issue=1159');assert.equal(downloads[0].href,'https://auroville.org/latest.pdf');assert.equal(downloads[1].href,'https://auroville.org/mobile.pdf');assert.equal(downloads[1].hidden,false);
+ update([{issueNumber:1160,issueDate:'2026-12-03',pdfUrl:'https://auroville.org/newer.pdf'}],root);assert.equal(downloads[1].hidden,true);assert.equal(downloads[1].href,undefined);assert.equal(read.href,'/news-notes/?issue=1160');
+});

@@ -162,7 +162,7 @@ window.AuroSecurity.ready.then(session=>{
   window.AuroSecurity.request('/api/private-feed').then(value=>{snapshotGroupPosts=value.posts;issues=value.issues;paintManagedPosts();}).catch(()=>{});
  }
  fetch('/assets/radio-episodes.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Radio unavailable');return r.json();}).then(value=>{episodes=value;renderRadio();}).catch(()=>{});
- window.AuroSecurity.request('/api/news-notes/issues').then(value=>{newsletterIssues=value.issues;render();}).catch(()=>{});
+ window.AuroSecurity.request('/api/news-notes/issues').then(value=>{newsletterIssues=value.issues;window.AuroNewsletterSearch?.updateCard(newsletterIssues);render();}).catch(()=>{});
  window.AuroSecurity.request('/api/site-copy').then(window.applySiteCopy).catch(()=>{});
 }).catch(()=>{panel.setAttribute('aria-busy','false');panel.innerHTML=empty('The feed could not load','Please refresh the page and try again.','chat','/front');});
 

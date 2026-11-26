@@ -51,3 +51,10 @@ test('Every seeded newsletter page is indexed and searches return the original i
  const index=JSON.parse(fs.readFileSync('server/news-notes-index.json','utf8')),h=harness(index);try{const all=await (await h.request('/api/news-notes/issues')).json();assert.equal(all.issues.reduce((n,i)=>n+i.indexedPages,0),164);const result=await (await h.request('/api/news-notes/search?q=water')).json();assert.ok(result.total>0);for(const match of result.results){const issue=index.issues.find(i=>i.issueNumber===match.issueNumber);assert.ok(issue.pages.some(p=>p.pageNumber===match.pageNumber&&p.text.toLowerCase().includes('water')));assert.ok(!('text' in match));}
  }finally{h.sqlite.close();}
 });
+test('Automatic imports retain verified mobile edition links across page indexing batches',async()=>{
+ const h=harness();try{const args={issueNumber:1159,issueDate:'2026-11-26',pdfUrl:'https://auroville.org/auroville-org/1159.pdf',mobileUrl:'https://auroville.org/auroville-org/mobile-1159.pdf',pages:[]};h.env.NEWSLETTER_FETCH=async()=>new Response('%PDF-ready');
+ let r=await(await h.rpc('sync_news_notes_pages',args)).json();assert.equal(r.result.structuredContent.reader.editions.length,2);assert.equal(r.result.structuredContent.reader.ready,true);
+ await h.rpc('sync_news_notes_pages',{...args,mobileUrl:undefined,pages:[{pageNumber:1,title:'News',text:'Verified news.'}]});const meta=(await(await h.request('/api/news-notes/issues')).json()).issues[0];assert.equal(meta.mobileUrl,args.mobileUrl);assert.equal(meta.indexedPages,1);
+ r=await(await h.rpc('sync_news_notes_pages',{...args,mobileUrl:'https://attacker.test/mobile.pdf'})).json();assert.equal(r.result.isError,true);assert.equal((await(await h.request('/api/news-notes/issues')).json()).issues[0].mobileUrl,args.mobileUrl);
+ }finally{h.sqlite.close();}
+});
