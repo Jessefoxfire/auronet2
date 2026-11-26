@@ -28,5 +28,5 @@
   form.onsubmit=async event=>{event.preventDefault();if(busy)return;busy=true;button.disabled=true;button.textContent='Publishing…';status.textContent='';try{const fields=await media.values(),result=await window.AuroSecurity.request('/api/admin/source-news',{method:'POST',data:{sourceId:select.value,title:form.elements.title.value.trim(),body:form.elements.body.value.trim(),...fields}});window.applyManagedPost(result.post);button.textContent='Published';button.classList.add('is-saved');status.innerHTML='News published. <a href="/posts/'+encodeURIComponent(result.post.id)+'/">View news</a>';form.querySelectorAll('input,textarea,select').forEach(field=>field.disabled=true);}catch(error){status.textContent=error.message;button.disabled=false;button.textContent='Publish news';}finally{busy=false;}};
   node.addEventListener('cancel',event=>{if(busy)event.preventDefault();});node.querySelector('[data-close]').onclick=()=>{if(!busy)node.close();};
  }
- window.AuroCommunityNews={markup,bind,sourceMarkup};
+ window.AuroCommunityNews={markup,bind,sourceMarkup,openSources};
 })();

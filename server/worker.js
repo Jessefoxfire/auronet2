@@ -459,10 +459,22 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(match[1],'content').first(),old=row?await decrypt(env,row.payload,'record:content:'+match[1]):null;
  if(!old||!canManagePost(old,user)||old.status!=='Published')throw new HttpError(404,'Post not found.');
- const input=await readBody(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','video','link','important']);
+ const input=await readBody(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','video','link','important','type','sourceId']);
  if(!Number.isSafeInteger(input.version)||input.version!==row.version)throw new HttpError(409,'This post changed. Reload before saving.');
  let data;if(match[2]){if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this post.');data={...old,status:'Archived'};}
  else{const media=Object.fromEntries(['image','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));if(input.important!==undefined){requireAdmin(user);if(typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important&&old.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');data.priority=input.important?'Top story':'Normal';}}
+ if(!match[2]){
+  if(input.type!==undefined){
+   if(!['General','Discussion','Question','Announcement','Report','Newsletter','Good news','Blog','News'].includes(input.type))throw new HttpError(400,'Choose a valid section for this post.');
+   if(input.type==='News'){requireAdmin(user);if(old.visibility!=='Public')throw new HttpError(400,'Only public posts can appear in News.');}
+   data.type=input.type;
+  }
+  if(input.sourceId!==undefined){requireAdmin(user);if(data.type!=='News')throw new HttpError(400,'Choose News before selecting a news source.');}
+  if(data.type==='News'&&(input.type!==undefined||input.sourceId!==undefined)){
+   const source=await sourceNewsService.get(env,input.sourceId??old.sourceId);
+   Object.assign(data,{sourceId:source.id,source,author:source.name});
+  }
+ }
  const post=await saveRecord(env,user,'content',match[1],data,input.version);await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
  const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
  if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:await publicPostWithAvatar(env,post,user),backupPending:true});}
