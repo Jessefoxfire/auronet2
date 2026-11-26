@@ -188,7 +188,7 @@ function publicResource(request,assets,routes){
  if(path.startsWith('/api/'))return publicApiPaths.has(path);
  if(/^\/events\/(?:new|[A-Za-z0-9_-]+\/edit)\/?$/.test(path))return false;
  // The copied reference library and all account/group documents remain restricted.
- if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media|news-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
+ if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media|group-media|news-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
  const target=routes[path]||(/^\/(events|posts|groups|news)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path);
@@ -328,6 +328,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(path.startsWith('/news-media/'))response=await externalNews.media(env,path);
     else if(path.startsWith('/profile-media/'))response=await profileService.media(env,path);
     else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);
+    else if(path.startsWith('/group-media/'))response=await groupPhotoMedia(env,path);
     else if(path.startsWith('/post-media/'))response=await postPhotoMedia(env,user,path);
     else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path);
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
@@ -390,24 +391,37 @@ async function ownedRecords(env,user,kind){
 }
 async function groupRecords(env){const {results}=await env.DB.prepare('SELECT * FROM auronet_groups ORDER BY created_at DESC LIMIT 100').all();return Promise.all(results.map(async row=>({...row,...await decrypt(env,row.payload,'group:'+row.id)})));}
 async function availableGroups(env,privateData){return [...(privateData.groups||[]),...(await groupRecords(env)).map(g=>({value:g.id,name:g.name,links:[{label:'Article',url:'/compose/?type=Article&group='+g.id+'&visibility=Private'},{label:'Blog',url:'/compose/?type=Blog&group='+g.id+'&visibility=Private'}]}))];}
-function publicGroup(group,user){return {id:group.id,name:group.name,description:group.description,author:group.author,version:group.version,createdAt:group.created_at,canManage:user.role==='Admin'||group.owner_actor===user.actor,joined:user.groupIds.includes(group.id)};}
+function publicGroup(group,user,detail=false){const canManage=user.role==='Admin'||group.owner_actor===user.actor,joined=user.groupIds.includes(group.id),documents=group.documents||[];return {id:group.id,name:group.name,description:group.description,image:group.image||'',author:group.author,version:group.version,createdAt:group.created_at,canManage,joined,...(canManage||joined?{documentCount:documents.length,...(detail?{documents}:{})}:{})};}
+function validateGroupDocuments(value){
+ if(!Array.isArray(value)||value.length>50)throw new HttpError(400,'Add up to 50 documents to this group.');
+ let size=0;const documents=value.map(item=>{if(!item||typeof item!=='object'||Array.isArray(item))throw new HttpError(400,'Check the document details.');exactFields(item,['title','url','text']);const title=textField(item.title,180,true),url=safeLink(textField(item.url||'',2000)),text=textField(item.text||'',12000);size+=title.length+url.length+text.length;return {title,url,text};});
+ if(size>120000)throw new HttpError(400,'The document list is too long. Please use links for longer documents.');return documents;
+}
+async function groupPhotoMedia(env,path){if(!/^\/group-media\/[a-f0-9]{64}\.jpg$/.test(path)||!(await groupRecords(env)).some(group=>group.image===path))throw new HttpError(404,'Group photo not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Group photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
 async function communityGroupsApi(request,env,user,path,requestId){
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+ if(path==='/api/community-groups/photo'&&request.method==='POST'){
+  requireAdmin(user);await rateLimit(env,user,'group-photo',20,3600);const form=await carouselService.readForm(request),file=form.get('photo');if([...form.keys()].some(k=>k!=='photo')||form.getAll('photo').length!==1||!file||file.type!=='image/jpeg'||typeof file.arrayBuffer!=='function')throw new HttpError(400,'Choose one group profile photo.');
+  const bytes=carouselService.cleanJpeg(new Uint8Array(await file.arrayBuffer())),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join(''),key='group-media/'+hash+'.jpg';await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});return json({image:'/'+key},201);
+ }
  if(path==='/api/community-groups'&&request.method==='GET')return json({groups:(await groupRecords(env)).map(g=>publicGroup(g,user))});
  const creating=path==='/api/community-groups'&&request.method==='POST',match=path.match(/^\/api\/community-groups\/([a-f0-9-]{36})$/);
+ if(match&&request.method==='GET'){const group=(await groupRecords(env)).find(g=>g.id===match[1]);if(!group)throw new HttpError(404,'Group not found.');return json({group:publicGroup(group,user,true)});}
  if(!creating&&(!match||request.method!=='PUT'))throw new HttpError(404,'Group action not found.');
  if(creating)requireAdmin(user);
  const id=creating?crypto.randomUUID():recordId(match[1]),old=creating?null:await env.DB.prepare('SELECT * FROM auronet_groups WHERE id=?').bind(id).first();
  if(!creating&&(!old||old.owner_actor!==user.actor&&user.role!=='Admin'))throw new HttpError(404,'Group not found.');
- const input=await readBody(request,8000);exactFields(input,['name','description','version']);const name=textField(input.name,100,true),description=textField(input.description||'',3000),now=Date.now();
+ const input=await readBody(request,500000);exactFields(input,['name','description','version','image','documents']);const name=textField(input.name,100,true),description=textField(input.description||'',3000),now=Date.now();
  if(!creating&&(!Number.isSafeInteger(input.version)||input.version!==old.version))throw new HttpError(409,'This group changed. Reload before saving.');
- const data={name,description,author:creating?user.name:(await decrypt(env,old.payload,'group:'+id)).author},nameKey=await digest(env,'group-name:'+name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')),payload=await encrypt(env,data,'group:'+id);let result;
+ const prior=old?await decrypt(env,old.payload,'group:'+id):{},image=input.image===undefined?(prior.image||''):textField(input.image,120),documents=input.documents===undefined?(prior.documents||[]):validateGroupDocuments(input.documents);
+ if(image&&(!/^\/group-media\/[a-f0-9]{64}\.jpg$/.test(image)||!await env.BUCKET.head(image.slice(1))))throw new HttpError(400,'Upload a valid group profile photo.');
+ const data={name,description,image,documents,author:creating?user.name:prior.author},nameKey=await digest(env,'group-name:'+name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')),payload=await encrypt(env,data,'group:'+id);let result;
  try{if(creating){await rateLimit(env,user,'group-create-day',5,86400);result=await env.DB.prepare('INSERT INTO auronet_groups (id,owner_member_id,owner_actor,name_key,payload,version,created_at,updated_at) SELECT ?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_groups)<100').bind(id,user.memberId,user.actor,nameKey,payload,now,now).run();}
  else result=await env.DB.prepare('UPDATE auronet_groups SET name_key=?,payload=?,version=version+1,updated_at=? WHERE id=? AND version=?').bind(nameKey,payload,now,id,input.version).run();}
  catch(error){if(String(error.message).includes('UNIQUE constraint'))throw new HttpError(409,'A group with this name already exists.');if(String(error.message).includes('group_membership_limit'))throw new HttpError(409,'Your account has reached its group limit. Ask an admin to review your groups.');throw error;}
  if(!result.meta.changes)throw new HttpError(409,'This group changed or the group limit was reached.');if(creating)user.groupIds.push(id);
  await audit(env,user,creating?'group.create':'group.update','success',requestId);let backupSaved=true;try{await managementBackup(env,user);}catch{backupSaved=false;}
- const row=await env.DB.prepare('SELECT * FROM auronet_groups WHERE id=?').bind(id).first();return json({group:publicGroup({...row,...data},user),backupSaved},creating?201:200);
+ const row=await env.DB.prepare('SELECT * FROM auronet_groups WHERE id=?').bind(id).first();return json({group:publicGroup({...row,...data},user,true),backupSaved},creating?201:200);
 }
 async function eventUpdatedAt(env,privateData){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('news-notes-sync').first();const checked=row?JSON.parse(row.value).checkedAt:privateData.eventsSeed?.newsNotesIssue?.checkedAt;if(checked&&Number.isFinite(Date.parse(checked)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(checked));return privateData.eventsSeed?.updatedAt||new Date().toISOString().slice(0,10);}
 function seedEventAddedAt(event,privateData){const seed=privateData.eventsSeed||{},stamp=event.id.startsWith('NN-')?seed.newsNotesIssue?.checkedAt:seed.updatedAt+'T00:00:00Z';return Date.parse(stamp)||0;}
