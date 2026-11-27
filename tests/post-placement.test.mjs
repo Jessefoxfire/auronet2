@@ -29,7 +29,7 @@ test('Moving into News requires an admin and a valid source, with source attribu
  assert.equal((await h.request(path,'PUT',edit({type:'General'}),stranger.csrfToken,other)).status,404);
  assert.equal((await h.request(path,'PUT',edit({type:'News'}),admin.csrfToken)).status,400);
  assert.equal((await h.request(path,'PUT',edit({type:'News',sourceId:crypto.randomUUID()}),admin.csrfToken)).status,404);
- assert.equal((await h.request(path,'PUT',edit({type:'General',sourceId:identity.id}),admin.csrfToken)).status,400);
+
  assert.equal((await h.request(path,'PUT',edit({type:'Fake'}),admin.csrfToken)).status,400);
  let response=await h.request(path,'PUT',edit({type:'News',sourceId:identity.id}),admin.csrfToken);assert.equal(response.status,200,await response.clone().text());post=(await response.json()).post;assert.equal(post.type,'News');assert.equal(post.author,identity.name);assert.equal(post.sourceId,identity.id);assert.equal(post.authorAvatar.src,identity.image);assert.equal(post.ownerId,undefined);
  response=await h.request(path,'PUT',edit({type:'Announcement'}),admin.csrfToken);assert.equal(response.status,200);post=(await response.json()).post;assert.equal(post.sourceId,identity.id);assert.equal(post.author,identity.name);
@@ -43,10 +43,18 @@ function ui(role='Admin',type='Announcement',visibility='Public'){
  const form={isConnected:true,elements:{type:{value:type},sourceId:{value:''}},querySelector:key=>controls[key]},context={window:{AuroSecurity:{session:{role},request:async path=>{calls.push(path);return {sources:[source]};}},AuroCommunityNews:{openSources:callback=>callback({id:'new-source',name:'New source'})}}};
  vm.runInNewContext(fs.readFileSync('web/post-editor.js','utf8'),context);return {editor:context.window.AuroPostEditor,form,controls,calls,post:{type,visibility},context};
 }
-test('The editor preselects placement, explains destinations, and only requests a source when moving to News',async()=>{
+test('The editor keeps source selection visible independently of the post section',async()=>{
  const h=ui();assert.match(h.editor.placementMarkup(h.post),/value="Announcement" selected/);assert.match(h.editor.placementMarkup(h.post),/value="News"/);
- const binding=h.editor.bindPlacement(h.form,h.post);assert.equal(h.calls.length,0);assert.match(h.controls['[data-placement-hint]'].textContent,/Announcements, reports & newsletters/);assert.equal((await binding.values()).type,'Announcement');
+ const binding=h.editor.bindPlacement(h.form,h.post);assert.equal(h.calls.length,1);assert.equal(h.controls['[data-placement-source]'].hidden,false);assert.match(h.controls['[data-placement-hint]'].textContent,/Announcements, reports & newsletters/);assert.equal((await binding.values()).type,'Announcement');
  h.form.elements.type.value='News';h.form.elements.type.onchange();await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(h.calls,['/api/news-sources']);assert.equal(h.controls['[data-placement-source]'].hidden,false);assert.equal(h.form.elements.sourceId.required,true);await assert.rejects(binding.values(),/Choose a news source/);
- h.controls['[data-placement-create-source]'].onclick();assert.equal((await binding.values()).sourceId,'new-source');h.form.elements.type.value='General';h.form.elements.type.onchange();assert.equal(h.controls['[data-placement-source]'].hidden,true);assert.equal(h.form.elements.sourceId.required,false);assert.equal((await binding.values()).type,'General');assert.equal((await binding.values()).sourceId,undefined);
+ h.controls['[data-placement-create-source]'].onclick();assert.equal((await binding.values()).sourceId,'new-source');h.form.elements.type.value='General';h.form.elements.type.onchange();assert.equal(h.controls['[data-placement-source]'].hidden,false);assert.equal(h.form.elements.sourceId.required,false);assert.equal((await binding.values()).type,'General');assert.equal((await binding.values()).sourceId,'new-source');
  const user=ui('User');assert.ok(!user.editor.placementMarkup(user.post).includes('value="News"'));const group=ui('Admin','General','Private');assert.ok(!group.editor.placementMarkup(group.post).includes('value="News"'));group.editor.bindPlacement(group.form,group.post);assert.match(group.controls['[data-placement-hint]'].textContent,/Access stays restricted/);
+});
+test('Admins can choose and change a source on a community conversation without moving it to News',async()=>{
+ const h=harness();try{const {admin,user}=await prepare(h),identity=await source(h,admin.csrfToken);let post=await create(h,user.csrfToken,member,{type:'Article'});const path='/api/content/'+post.id;
+ let response=await h.request(path,'PUT',{title:post.title,body:post.body,type:'General',sourceId:identity.id,version:post.version},admin.csrfToken);assert.equal(response.status,200,await response.clone().text());post=(await response.json()).post;assert.equal(post.type,'General');assert.equal(post.sourceId,identity.id);assert.equal(post.author,identity.name);assert.equal(post.isAuthor,false);assert.equal(post.authorAvatar.src,identity.image);
+ response=await h.request(path,'PUT',{title:post.title,body:post.body,type:'Announcement',sourceId:identity.id,version:post.version},admin.csrfToken);assert.equal(response.status,200);post=(await response.json()).post;assert.equal(post.type,'Announcement');assert.equal(post.sourceId,identity.id);
+ assert.equal((await h.request(path,'PUT',{title:post.title,body:post.body,type:'General',sourceId:identity.id,version:post.version},user.csrfToken,member)).status,403);
+ const plain=await create(h,user.csrfToken,member,{type:'Article'});response=await h.request('/api/content/'+plain.id,'PUT',{title:plain.title,body:plain.body,type:'General',version:plain.version},admin.csrfToken);assert.equal((await response.json()).post.author,'Member');
+ }finally{h.sqlite.close();}
 });

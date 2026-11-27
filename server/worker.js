@@ -491,8 +491,8 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
    if(input.type==='News'){requireAdmin(user);if(old.visibility!=='Public')throw new HttpError(400,'Only public posts can appear in News.');}
    data.type=input.type;
   }
-  if(input.sourceId!==undefined){requireAdmin(user);if(data.type!=='News')throw new HttpError(400,'Choose News before selecting a news source.');}
-  if(data.type==='News'&&(input.type!==undefined||input.sourceId!==undefined)){
+  if(input.sourceId!==undefined)requireAdmin(user);
+  if(input.sourceId!==undefined||data.type==='News'&&input.type!==undefined){
    const source=await sourceNewsService.get(env,input.sourceId??old.sourceId);
    Object.assign(data,{sourceId:source.id,source,author:source.name});
   }
