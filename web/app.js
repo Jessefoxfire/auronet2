@@ -46,6 +46,7 @@ function row(post) {
  return `<article class="post-row${thumbnail?' has-post-thumbnail':''}"><${post.authorUrl?'a':'div'} class="post-author" ${post.authorUrl?`href="${escapeHTML(post.authorUrl)}" ${external}`:''}>${postAuthorAvatar(post)}<span>${escapeHTML(post.author)}</span></${post.authorUrl?'a':'div'}><div class="post-info"><div class="post-info-copy"><a class="post-title" href="${escapeHTML(post.url)}" ${external}>${escapeHTML(post.title)}</a><div class="post-row-meta"><span class="post-date">${escapeHTML(post.date)}</span><span class="post-activity" data-post-activity="${escapeHTML(post.id||'')}">${postActivityMarkup(post)}</span></div></div></div>${thumbnail}${publishHere?'<div class="post-row-publish">':''}<span class="post-badge ${escapeHTML(post.type.toLowerCase())}">${escapeHTML(post.type==='Blog'?'Social':post.type)}</span>${publishHere?`<a class="post-publish-here" href="${escapeHTML(publishHere)}">Publish</a></div>`:''}</article>`;
 }
 function publicationPlacement(type,privateGroup=false){
+ if(type==='Paste & publish')return 'Review multiple stories, then publish posts or save ordered group documents.';
  if(privateGroup)return 'Appears in your group’s private feed, visible only to its members.';
  if(type==='Good news & thank you notes'||type==='Good news')return 'Appears in Good news & thank you, and on the Good news page.';
  if(type==='Blog'||type==='AuroSocial')return 'Appears only in AuroSocial. Use Share to community to add a separate post to Community conversations.';
@@ -144,6 +145,7 @@ $$('[name="publish-as"]').forEach(radio=>radio.addEventListener('change',()=>{
   });
  }else{
   const types=[['Good news & thank you notes','Celebrate good things happening in the community.','/node/add/thank-you?format=lightbox2'],['Article','Announcements, discussions, reports, newsletters & general posts.','/node/add/article?gids%5B%5D=134&format=lightbox2'],['AuroSocial','Share a moment, photo, thought, or story.','/aurosocial/']];
+  if(window.AuroSecurity.session?.role==='Admin')types.push(['Paste & publish','Break long text into stories, review, then post or save group documents.','/admin/paste-publish/']);
   $('#publish-options').innerHTML='<div class="publish-types">'+types.map(type=>`<a href="${escapeHTML(type[2])}" ${external}><span><strong>${escapeHTML(type[0])}</strong><small>${escapeHTML(type[1])}</small><small class="publish-placement">${escapeHTML(publicationPlacement(type[0]))}</small></span>${icon('chevron')}</a>`).join('')+'</div>';
  }
 }));

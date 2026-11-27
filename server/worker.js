@@ -1,3 +1,4 @@
+import {createStoryImport} from './story-import.js';
 import {createSourceNews} from './source-news.js';
 import {createPushNotifications} from './push-notifications.js';
 import {createNotifications} from './notifications.js';
@@ -176,6 +177,7 @@ const externalNews=createExternalNews({reactionEmojis,HttpError,json,readBody,ex
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const sourceNewsService=createSourceNews({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
+const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
@@ -233,6 +235,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/survey-results'&&request.method==='GET'){requireAdmin(user);response=json(await joinSurvey.results(env));}
+    else if(path==='/api/admin/story-import')response=await storyImportService.api(request,env,user,requestId,ctx);
     else if(path==='/api/my-posts'&&request.method==='GET'){
      const posts=await publicPosts(env,(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published'),user),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }
@@ -415,7 +418,7 @@ async function communityGroupsApi(request,env,user,path,requestId){
  if(!creating&&(!Number.isSafeInteger(input.version)||input.version!==old.version))throw new HttpError(409,'This group changed. Reload before saving.');
  const prior=old?await decrypt(env,old.payload,'group:'+id):{},image=input.image===undefined?(prior.image||''):textField(input.image,120),documents=input.documents===undefined?(prior.documents||[]):validateGroupDocuments(input.documents);
  if(image&&(!/^\/group-media\/[a-f0-9]{64}\.jpg$/.test(image)||!await env.BUCKET.head(image.slice(1))))throw new HttpError(400,'Upload a valid group profile photo.');
- const data={name,description,image,documents,author:creating?user.name:prior.author},nameKey=await digest(env,'group-name:'+name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')),payload=await encrypt(env,data,'group:'+id);let result;
+ const data={name,description,image,documents,author:creating?user.name:prior.author,...(prior.documentImports?{documentImports:prior.documentImports}:{})},nameKey=await digest(env,'group-name:'+name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')),payload=await encrypt(env,data,'group:'+id);let result;
  try{if(creating){await rateLimit(env,user,'group-create-day',5,86400);result=await env.DB.prepare('INSERT INTO auronet_groups (id,owner_member_id,owner_actor,name_key,payload,version,created_at,updated_at) SELECT ?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_groups)<100').bind(id,user.memberId,user.actor,nameKey,payload,now,now).run();}
  else result=await env.DB.prepare('UPDATE auronet_groups SET name_key=?,payload=?,version=version+1,updated_at=? WHERE id=? AND version=?').bind(nameKey,payload,now,id,input.version).run();}
  catch(error){if(String(error.message).includes('UNIQUE constraint'))throw new HttpError(409,'A group with this name already exists.');if(String(error.message).includes('group_membership_limit'))throw new HttpError(409,'Your account has reached its group limit. Ask an admin to review your groups.');throw error;}
@@ -448,7 +451,7 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}
-function publicPost(record,user){const {ownerId,...post}=record;return {...post,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
+function publicPost(record,user){const {ownerId,bulkImportHash,...post}=record;return {...post,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
 async function publicPosts(env,records,user){
  const owners=[...new Set(records.map(post=>post.ownerId).filter(Boolean))],actors=new Map(await Promise.all(owners.map(async id=>[id,await digest(env,id)]))),avatars=await profileService.readMany(env,[...actors.values()]);
  const sources=records.some(record=>record.sourceId)?new Map((await sourceNewsService.list(env)).map(source=>[source.id,source])):new Map();
