@@ -18,7 +18,7 @@ export function createSourceNews({HttpError,json,readBody,exactFields,textField,
   await rateLimit(env,user,'news-source-save',30,3600);const input=await readBody(request,6000);exactFields(input,['name','website','description','image','version']);
   const id=creating?crypto.randomUUID():match[1],key=prefix+id,old=creating?null:await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first(),prior=old?await decrypt(env,old.value,key):null;
   if(!creating&&(!prior||input.version!==prior.version))throw new HttpError(409,'This source changed. Reload before saving.');
-  const website=safeLink(textField(input.website,2000,true)),image=textField(input.image||'',120,true);
+  const website=safeLink(textField(input.website??'',2000)),image=textField(input.image||'',120,true);
   if(!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image)||!await env.BUCKET.head(image.slice(1)))throw new HttpError(400,'Upload a source profile image.');
   const source={name:textField(input.name,100,true),website,description:textField(input.description,2000,true),image,version:(prior?.version||0)+1},value=await encrypt(env,source,key);
   const result=creating?await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) SELECT ?,? WHERE (SELECT COUNT(*) FROM auronet_settings WHERE key LIKE ?)<100').bind(key,value,prefix+'%').run():await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,key,old.value).run();

@@ -27,3 +27,7 @@ test('News sources validate image, links and publisher fields, and anonymous req
   assert.equal((await h.request('/api/admin/source-news',{method:'POST',token,body:{sourceId:crypto.randomUUID(),title:'No source',body:'Text'}})).status,404);
  }finally{h.sqlite.close();}
 });
+test('Source website is optional when creating, editing and publishing a source',async()=>{
+ const h=harness();try{const {token,fields}=await prepare(h);const {website,...withoutWebsite}=fields;let response=await h.request('/api/news-sources',{method:'POST',token,body:withoutWebsite});assert.equal(response.status,201,await response.clone().text());let source=(await response.json()).source;assert.equal(source.website,'');response=await h.request('/api/news-sources/'+source.id,{method:'PUT',token,body:{...fields,website:'',version:source.version}});assert.equal(response.status,200);source=(await response.json()).source;assert.equal(source.website,'');response=await h.request('/api/admin/source-news',{method:'POST',token,body:{sourceId:source.id,title:'A source without a website',body:'The complete community update.'}});assert.equal(response.status,201,await response.clone().text());const post=(await response.json()).post;assert.equal(post.source.website,'');assert.equal(post.author,fields.name);
+ }finally{h.sqlite.close();}
+});
