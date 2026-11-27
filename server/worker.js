@@ -1,3 +1,4 @@
+import {createSuggestionSummaries} from './suggestion-summaries.js';
 import {createStoryImport} from './story-import.js';
 import {createSourceNews} from './source-news.js';
 import {createPushNotifications} from './push-notifications.js';
@@ -164,6 +165,7 @@ async function listBackups(env,user) {
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
 const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
+const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decrypt,rateLimit,readBody,exactFields});
 const notificationService=createNotifications({encrypt,decrypt});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
@@ -231,6 +233,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx);if(request.method==='POST'&&response.status<400)env.__activityActions.push(path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):'post.react');}
+    else if(path==='/api/suggestions/community')response=await suggestionSummaries.community(request,env,user,ctx);
+    else if(/^\/api\/suggestions\/[a-f0-9-]{36}\/summary$/.test(path))response=await suggestionSummaries.edit(request,env,user,path);
     else if(path==='/api/suggestions')response=await suggestionApi(request,env,user,ctx,requestId);
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
     else if(path==='/api/community-stats'&&request.method==='GET'){const row=await env.DB.prepare("SELECT COUNT(*) AS total FROM auronet_members WHERE status='Approved'").first();response=json({totalUsers:Number(row.total)});}
@@ -511,7 +515,7 @@ async function suggestionApi(request,env,user,ctx,requestId){
  if(request.method==='GET'){
   if(!user.isOwner)throw new HttpError(403,'Only the site owner can read suggestions.');
   const {results}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'suggestion:%' ORDER BY json_extract(value,'$.createdAt') DESC LIMIT 200").all();
-  const suggestions=await Promise.all(results.map(async row=>{const {actor,memberId,...item}=await decrypt(env,JSON.parse(row.value).payload,row.key);return item;}));return json({suggestions,emailConfigured:notificationService.configured(env)});
+  const suggestions=await Promise.all(results.map(async row=>{const {actor,memberId,...item}=await decrypt(env,JSON.parse(row.value).payload,row.key);return {...item,summary:await suggestionSummaries.read(env,item.id)};}));return json({suggestions,emailConfigured:notificationService.configured(env)});
  }
  if(request.method!=='POST')throw new HttpError(405,'Use GET or POST.');
  const input=await readBody(request,12000);exactFields(input,['id','category','text']);recordId(input.id);
