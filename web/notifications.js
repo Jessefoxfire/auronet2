@@ -15,15 +15,18 @@
  }
  async function offerAfterLogin(session){
   if(!session?.authenticated||!['Admin','Moderator','User'].includes(session.role)||/^\/(?:sign-in|create-account|forgot-password|account|account-action|notifications)(?:\/|$)/.test(location.pathname))return;
+  // A prior browser permission choice is already an answer, even in a new sign-in session.
+  if(['granted','denied'].includes(window.Notification?.permission))return;
   try{if(sessionStorage.getItem('auronet:push-invited'))return;}catch{}
   try{
    const config=await window.AuroSecurity.request('/api/push'),social=!!document.querySelector('meta[name="auronet-app"][content="social"]');
-   if(navigator.serviceWorker?.getRegistration){for(const scope of social?['/aurosocial/','/social/']:['/']){const registration=await navigator.serviceWorker.getRegistration(scope),subscription=await registration?.pushManager.getSubscription();if(subscription&&config.devices.some(device=>device.endpoint===subscription.endpoint))return;}}
+   if(window.AuroPush.invitationHandled?.(config))return;
+   if(navigator.serviceWorker?.getRegistration){for(const scope of social?['/aurosocial/','/social/']:['/']){const registration=await navigator.serviceWorker.getRegistration(scope),subscription=await registration?.pushManager.getSubscription();if(subscription&&config.devices.some(device=>device.endpoint===subscription.endpoint)){window.AuroPush.rememberInvitation?.(config);return;}}}
    if(document.querySelector('.push-welcome-dialog')||document.querySelector('dialog[open]'))return;
    const dialog=document.createElement('dialog');dialog.className='push-welcome-dialog';dialog.setAttribute('aria-labelledby','push-welcome-title');
    dialog.innerHTML='<header><span class="push-welcome-symbol" aria-hidden="true">'+(social?'◎':'◉')+'</span><span>YOUR COMMUNITY, WITH YOU</span></header><h2 id="push-welcome-title">Stay in the conversation.</h2><p>Get replies, reactions and important community updates on this device. You choose what you receive, and you can turn them off any time.</p>'+window.AuroPush.markup()+'<footer><button type="button" data-push-later>Not now</button><a href="/notifications/" data-push-choices>Choose what I receive</a></footer>';
-   document.body.append(dialog);dialog.querySelector('[data-push-later]').onclick=()=>dialog.close();dialog.querySelector('[data-push-choices]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-   await window.AuroPush.bind(dialog.querySelector('[data-push-device]'),async()=>{const value=await window.AuroSecurity.request('/api/notification-preferences'),events=value.preferences.events;if(!Object.values(events).some(event=>event.push)){for(const event of ['reactions','comments','bulletins',...(value.owner?['applications','activity']:[])])events[event].push=true;await window.AuroSecurity.request('/api/notification-preferences',{method:'PUT',data:{events}});}dialog.querySelector('[data-push-later]').textContent='Done';});
+   document.body.append(dialog);let enabled=false;dialog.querySelector('[data-push-later]').onclick=()=>dialog.close();dialog.querySelector('[data-push-choices]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{window.AuroPush.rememberInvitation?.(config,enabled?'handled':'later');dialog.remove();},{once:true});
+   await window.AuroPush.bind(dialog.querySelector('[data-push-device]'),async()=>{const value=await window.AuroSecurity.request('/api/notification-preferences'),events=value.preferences.events;if(!Object.values(events).some(event=>event.push)){for(const event of ['reactions','comments','bulletins',...(value.owner?['applications','activity']:[])])events[event].push=true;await window.AuroSecurity.request('/api/notification-preferences',{method:'PUT',data:{events}});}enabled=true;window.AuroPush.rememberInvitation?.(config);dialog.querySelector('[data-push-later]').textContent='Done';});
    if(document.querySelector('dialog[open]')){dialog.remove();return;}
    dialog.showModal();try{sessionStorage.setItem('auronet:push-invited','1');}catch{}
   }catch{} // An unavailable notification service must never prevent sign-in or browsing.
