@@ -237,7 +237,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(/^\/api\/suggestions\/[a-f0-9-]{36}\/summary$/.test(path))response=await suggestionSummaries.edit(request,env,user,path);
     else if(path==='/api/suggestions')response=await suggestionApi(request,env,user,ctx,requestId);
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
-    else if(path==='/api/community-stats'&&request.method==='GET'){const row=await env.DB.prepare("SELECT COUNT(*) AS total FROM auronet_members WHERE status='Approved'").first();response=json({totalUsers:Number(row.total)});}
+    else if(path==='/api/community-stats'&&request.method==='GET'||path==='/api/community-presence'&&request.method==='POST')response=await communityStats(request,env,user);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
@@ -509,6 +509,18 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
  if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:await publicPostWithAvatar(env,post,user),backupPending:true});}
  return json({post:await publicPostWithAvatar(env,post,user),backupSaved:await followUp()});
+}
+// Presence is a short-lived member timestamp, independent of the authentication idle clock.
+async function communityStats(request,env,user){
+ if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+ const now=Date.now();
+ if(request.method==='POST'){
+  const input=await readBody(request,64);exactFields(input,[]);await rateLimit(env,user,'community-presence',6,60);
+  await env.DB.prepare('INSERT INTO auronet_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('presence:'+user.memberId,String(now)).run();
+  await env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'presence:%' AND CAST(value AS INTEGER)<?").bind(now-600000).run();
+ }
+ const row=await env.DB.prepare("SELECT COUNT(*) AS total,coalesce(SUM(CASE WHEN CAST(p.value AS INTEGER)>? AND CAST(p.value AS INTEGER)<=? THEN 1 ELSE 0 END),0) AS online FROM auronet_members m LEFT JOIN auronet_settings p ON p.key='presence:'||m.id WHERE m.status='Approved'").bind(now-120000,now).first();
+ return json({totalUsers:Number(row.total),onlineUsers:Number(row.online)});
 }
 async function suggestionApi(request,env,user,ctx,requestId){
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');

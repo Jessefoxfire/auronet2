@@ -217,3 +217,10 @@ test('Survey requirements cannot be bypassed before account creation and instant
  const h=context();try{const c=await config(h),input={...application,name:'Applicant',email:'invalid-survey@example.test',password};for(const survey of [undefined,{q1:1,q2:2,q3:11},{q1:2,q2:2,q3:8},{q1:2,q2:2,q3:8,statement:Array(299).fill('word').join(' '),followups:Array(12).fill('Thoughtful answer.')},{q1:1,q2:2,q3:8,skipFollowup:true}]){const r=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...input,survey}});assert.equal(r.status,400,await r.clone().text());}assert.equal(h.accounts.size,0);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_members').get().n,0);
  }finally{h.close();}
 });
+
+test('The online-count heartbeat does not renew the one-hour authentication idle clock',async()=>{
+ const h=context();try{await signup(h);h.env.RESIDENT_ACCESS='enabled';h.sqlite.prepare("UPDATE auronet_members SET status='Approved'").run();const session=await(await h.request('/api/session')).json(),saved=await openSessionCookie(h),key='idle-session:'+saved.idleSid,state=JSON.parse(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(key).value);state.lastActiveAt=Date.now()-10000;h.sqlite.prepare('UPDATE auronet_settings SET value=? WHERE key=?').run(JSON.stringify(state),key);
+  const ping=await h.request('/api/community-presence',{method:'POST',csrf:session.csrfToken,data:{}});assert.equal(ping.status,200,await ping.clone().text());assert.equal((await ping.json()).onlineUsers,1);assert.equal(JSON.parse(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(key).value).lastActiveAt,state.lastActiveAt);
+  state.lastActiveAt=Date.now()-3600001;h.sqlite.prepare('UPDATE auronet_settings SET value=? WHERE key=?').run(JSON.stringify(state),key);assert.equal((await h.request('/api/community-presence',{method:'POST',csrf:session.csrfToken,data:{}})).status,401);
+ }finally{h.close();}
+});

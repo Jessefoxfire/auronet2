@@ -75,6 +75,6 @@ test('Owner-wide activity alerts cover other authors and private posts, respect 
 });
 test('Total users is an authenticated aggregate of approved accounts, never an online list or pending applications',async()=>{
  const h=harness();try{const admin=await session(h);await addMember(h,admin);h.sqlite.prepare("INSERT INTO auronet_members (id,email,name,role,status,groups_json,version,created_at,updated_at) VALUES ('pending','pending@example.test','Applicant','User','Pending','[]',1,1,1)").run();
-  const response=await h.request('/api/community-stats');assert.equal(response.status,200);assert.deepEqual(await response.json(),{totalUsers:2});assert.equal((await h.request('/api/community-stats',{},{})).status,401);
+  const response=await h.request('/api/community-stats');assert.equal(response.status,200);assert.deepEqual(await response.json(),{totalUsers:2,onlineUsers:0});assert.equal((await h.request('/api/community-stats',{},{})).status,401);
  }finally{h.sqlite.close();}
 });
