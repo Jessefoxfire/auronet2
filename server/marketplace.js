@@ -18,10 +18,11 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
   allowed(user);
   if(path==='/api/marketplace/photo'&&request.method==='POST'){
    await rateLimit(env,user,'market-photo-hour',30,3600);await rateLimit(env,{id:'market-photos'},'market-photo-day',150,86400);
-   const form=await photos.readForm(request);if([...form.keys()].some(k=>k!=='photo')||form.getAll('photo').length!==1)throw new HttpError(400,'Choose one photo.');
+   const form=await photos.readForm(request);if([...form.keys()].some(k=>!['photo','thumbnail'].includes(k))||form.getAll('photo').length!==1||form.getAll('thumbnail').length>1)throw new HttpError(400,'Choose one photo.');
    const file=form.get('photo');if(!file||file.type!=='image/jpeg'||typeof file.arrayBuffer!=='function'||file.size>1572864)throw new HttpError(400,'Choose a JPEG photo under 1.5 MB.');
    const image=photos.cleanJpeg(new Uint8Array(await file.arrayBuffer())),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',image))].map(n=>n.toString(16).padStart(2,'0')).join(''),key='market-media/'+hash+'.jpg';
-   await env.BUCKET.put(key,image,{httpMetadata:{contentType:'image/jpeg'}});return json({image:'/'+key},201);
+   const thumbnail=form.get('thumbnail');let preview;if(thumbnail){if(thumbnail.type!=='image/jpeg'||typeof thumbnail.arrayBuffer!=='function'||thumbnail.size>80*1024)throw new HttpError(400,'The listing preview is too large. Please select your photo again.');preview=photos.cleanJpeg(new Uint8Array(await thumbnail.arrayBuffer()));}
+   await env.BUCKET.put(key,image,{httpMetadata:{contentType:'image/jpeg'}});if(preview)await env.BUCKET.put('market-thumbs/'+hash+'.jpg',preview,{httpMetadata:{contentType:'image/jpeg'}});return json({image:'/'+key},201);
   }
   if(path==='/api/marketplace'&&request.method==='GET'){
    const mine=new URL(request.url).searchParams.get('mine')==='1',query=mine?'SELECT * FROM auronet_market_listings WHERE owner_actor=? ORDER BY updated_at DESC LIMIT 500':"SELECT * FROM auronet_market_listings WHERE status='Active' ORDER BY updated_at DESC LIMIT 500";
@@ -45,11 +46,11 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
   if(!result.meta.changes)throw new HttpError(409,'The listing changed or the listing limit was reached.');await audit(env,user,creating?'market.create':status==='Removed'?'market.remove':'market.update','success',requestId);
   return json({listing:await output(env,await env.DB.prepare('SELECT * FROM auronet_market_listings WHERE id=?').bind(id).first(),user)},creating?201:200);
  }
- async function media(env,user,path){
+ async function media(env,user,path,{card=false}={}){
   allowed(user);if(!imagePattern.test(path))throw new HttpError(404,'Photo not found.');
   let visible=await env.DB.prepare("SELECT id FROM auronet_market_listings WHERE image_key=? AND (status='Active' OR owner_actor=?) LIMIT 1").bind(path,user.actor).first();
   if(!visible){const {results}=await env.DB.prepare("SELECT id,payload FROM auronet_market_listings WHERE status='Active' OR owner_actor=? LIMIT 1000").bind(user.actor).all();for(const row of results){const item=await decrypt(env,row.payload,'market:'+row.id);if(item.images?.includes(path)){visible=true;break;}}}
-  if(!visible)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg','content-disposition':'inline; filename="listing-photo.jpg"'}});
+  if(!visible)throw new HttpError(404,'Photo not found.');const object=card?await env.BUCKET.get(path.slice(1).replace('market-media/','market-thumbs/'))||await env.BUCKET.get(path.slice(1)):await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg','content-disposition':'inline; filename="listing-photo.jpg"'}});
  }
  return {api,media};
 }

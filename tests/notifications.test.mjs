@@ -44,3 +44,9 @@ test('Approval HTML uses Auronet2 branding and a safe personalized sign-in link,
  const html=approvalEmailHtml('A & B <script>bad</script>');
  assert.match(html,/A &amp; B &lt;script&gt;bad&lt;\/script&gt;/);assert.ok(!html.includes('<script>'));assert.match(html,/assets\/email\/auronet2-wordmark-white\.png/);assert.ok(!html.includes("assets/pwa/icon-192.png"));assert.match(html,/#425dd3/);assert.match(html,/#df715c/);assert.match(html,/https:\/\/auronet2-private.vercel.app\/sign-in\//);assert.match(html,/Sign in to Auronet2/);assert.ok(!html.includes(alertTo));assert.match(html,/role="presentation"/);assert.ok(Buffer.byteLength(html)<20000);
 });
+
+test('The joined-email relay repair recovers the existing rejected queue once without duplicating sent mail',async()=>{
+ const h=setup();try{config(h.env);h.sqlite.prepare("INSERT INTO auronet_members (id,email,name,role,status,groups_json,version,created_at,updated_at) VALUES (?,?,?,'User','Approved','[]',2,1,1)").run(member.id,member.email,member.name);const key=await mail.enqueue(h.env,'joined',member),row=JSON.parse(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(key).value);h.sqlite.prepare('UPDATE auronet_settings SET value=? WHERE key=?').run(JSON.stringify({...row,state:'Failed',attempts:5,errorCode:'provider_400',nextAt:0}),key);let sent=0;h.env.EMAIL_FETCH=async()=>{sent++;return Response.json({id:'accepted-repaired'});};
+  await mail.pump(h.env);assert.equal(sent,1);assert.equal(JSON.parse(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(key).value).state,'Sent');assert.ok(h.sqlite.prepare("SELECT key FROM auronet_settings WHERE key='mail-relay-repair:joined-v1'").get());h.sqlite.prepare("UPDATE auronet_settings SET value='0' WHERE key='notification-dispatch-after'").run();await mail.pump(h.env);assert.equal(sent,1);
+ }finally{h.sqlite.close();}
+});

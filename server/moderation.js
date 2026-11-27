@@ -2,7 +2,7 @@ export function createModeration({joinSurvey,notifications,HttpError,json,readBo
  function allowed(user){if(!['Admin','Moderator'].includes(user.role)||user.isPublic)throw new HttpError(403,'Moderator access is required.');}
  async function api(request,env,user,path,requestId,ctx){
   allowed(user);
-  if(path==='/api/moderation/email-notifications'&&request.method==='GET'){const state=await notifications.status(env);return json({configured:state.configured,pending:state.pending});}
+  if(path==='/api/moderation/email-notifications'&&request.method==='GET'){const state=await notifications.status(env);return json({configured:state.configured,pending:state.pending,failed:state.entries.filter(e=>e.state==='Failed').length,waiting:state.entries.filter(e=>e.state!=='Failed').length,reason:state.entries.some(e=>e.errorCode==='provider_400')?'Some emails were rejected by the sending relay. Retry after the connection is repaired.':''});}
   if(path==='/api/moderation/email-notifications/retry'&&request.method==='POST'){const input=await readBody(request,32);exactFields(input,[]);return json(await notifications.retry(env));}
   if(path==='/api/moderation/applications'&&request.method==='GET'){
    const {results}=await env.DB.prepare("SELECT m.id,m.name,m.email,m.status,m.version,m.created_at,m.email_verified,m.community,m.country,m.community_status,r.decision,r.note,r.reviewed_at FROM auronet_members m LEFT JOIN auronet_join_reviews r ON r.member_id=m.id WHERE m.role='User' AND m.is_moderator=0 ORDER BY CASE WHEN m.status='Pending' THEN 0 ELSE 1 END,m.created_at LIMIT 500").all();

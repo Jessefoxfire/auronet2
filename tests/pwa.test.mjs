@@ -73,12 +73,12 @@ test('Install guidance detects mobile browsers, iPad desktop mode and embedded b
 });
 
 test('Renaming Social reuses an existing device subscription without registering a duplicate',async()=>{
- const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/existing'},nodes=Object.fromEntries(['state','feedback','enable','disable','test'].map(key=>[key,{}]));
+ const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/existing'},nodes=Object.fromEntries(['state','feedback','enable','disable','test'].map(key=>[key,{setAttribute(){}}]));
  const root={isConnected:true,querySelector(selector){return nodes[selector.includes('state')?'state':selector.includes('feedback')?'feedback':selector.includes('enable')?'enable':selector.includes('disable')?'disable':'test'];}};
  let registrations=0,permissions=0;const registration={scope:'https://app.test/social/',pushManager:{getSubscription:async()=>subscription}};
  const context={window:{isSecureContext:true,Notification:{},PushManager:{},AuroSecurity:{request:async()=>({devices:[subscription],publicKey:'test'})}},Notification:{permission:'granted',requestPermission(){permissions++;}},document:{querySelector:()=>({})},navigator:{serviceWorker:{getRegistration:async()=>registration,register(){registrations++;throw Error('Unexpected duplicate registration');}}},URL};
  vm.runInNewContext(fs.readFileSync('web/push-client.js','utf8'),context);await context.window.AuroPush.bind(root);
- assert.equal(registrations,0);assert.equal(permissions,0);assert.equal(nodes.enable.hidden,true);assert.equal(nodes.test.hidden,false);assert.match(nodes.state.textContent,/Connected/);
+ assert.equal(registrations,0);assert.equal(permissions,0);assert.equal(nodes.enable.hidden,false);assert.equal(nodes.enable.textContent,'Notifications Enabled!');assert.equal(nodes.enable.disabled,true);assert.equal(nodes.test.hidden,false);assert.match(nodes.state.textContent,/Connected/);
 });
 
 test('The dedicated Social installer is public without exposing community content',async()=>{

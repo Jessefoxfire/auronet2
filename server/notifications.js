@@ -95,7 +95,7 @@ export function createNotifications({encrypt,decrypt}){
  async function pump(env){
   if(!configured(env))return;
   const now=Date.now(),claim=await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(auronet_settings.value AS INTEGER)<? RETURNING key').bind('notification-dispatch-after',String(now+30000),now).first();
-  if(claim)return retry(env,false);
+  if(claim){await env.DB.batch([env.DB.prepare("UPDATE auronet_settings SET value=json_set(value,'$.state','Queued','$.attempts',0,'$.nextAt',0,'$.leaseUntil',0,'$.relayRepair','joined-v1') WHERE key LIKE 'mail:joined:%' AND json_extract(value,'$.errorCode')='provider_400' AND json_extract(value,'$.state') IN ('Failed','Queued') AND json_extract(value,'$.relayRepair') IS NULL AND NOT EXISTS (SELECT 1 FROM auronet_settings WHERE key='mail-relay-repair:joined-v1')"),env.DB.prepare("INSERT OR IGNORE INTO auronet_settings(key,value) VALUES ('mail-relay-repair:joined-v1','done')")]);return retry(env,false);}
  }
  return {configured,notify,enqueue,deliver,status,retry,pump};
 }

@@ -336,7 +336,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);
     else if(path.startsWith('/group-media/'))response=await groupPhotoMedia(env,path);
     else if(path.startsWith('/post-media/'))response=await postPhotoMedia(env,user,path);
-    else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path);
+    else if(path.startsWith('/market-media/'))response=await marketplaceService.media(env,user,path,{card:url.searchParams.get('size')==='card'});
     else if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path)){if(user.role!=='Admin'&&!(await eventRecords(env,privateData)).some(e=>e.status==='Published'&&e.image===path))throw new HttpError(404,'Not found.');const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Not found.');response=new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
     else{const target=routes[path]||(/^\/(events|posts|groups|news)\/[A-Za-z0-9_-]+(?:\/edit)?\/?$/.test(path)?'/index.html':path),asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');
     let bytes=unb64(asset.body);
