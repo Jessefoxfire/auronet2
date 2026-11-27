@@ -1,8 +1,10 @@
 /* Source identities are admin-managed; the publishing account remains private. */
-export function createSourceNews({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications}){
+export function createSourceNews({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications,groupRecords}){
  const prefix='news-source:';
- async function list(env){const {results}=await env.DB.prepare('SELECT key,value FROM auronet_settings WHERE key LIKE ? ORDER BY key LIMIT 100').bind(prefix+'%').all();return Promise.all(results.map(async row=>({id:row.key.slice(prefix.length),...await decrypt(env,row.value,row.key)})));}
- async function get(env,id){if(!/^[a-f0-9-]{36}$/.test(id||''))throw new HttpError(400,'Choose a news source.');const key=prefix+id,row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();if(!row)throw new HttpError(404,'This news source is unavailable.');return {id,...await decrypt(env,row.value,key)};}
+ const nameKey=value=>value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+ const groupSource=group=>({id:group.id,kind:'group',groupId:group.id,name:group.name,description:group.description||'',website:'',image:group.image||'',version:group.version});
+ async function list(env){const {results}=await env.DB.prepare('SELECT key,value FROM auronet_settings WHERE key LIKE ? ORDER BY key LIMIT 100').bind(prefix+'%').all(),saved=await Promise.all(results.map(async row=>({id:row.key.slice(prefix.length),...await decrypt(env,row.value,row.key)}))),names=new Set(saved.map(source=>nameKey(source.name))),ids=new Set(saved.map(source=>source.id));return [...saved,...(await groupRecords(env)).filter(group=>!names.has(nameKey(group.name))&&!ids.has(group.id)).map(groupSource)].sort((a,b)=>a.name.localeCompare(b.name));}
+ async function get(env,id){if(!/^[a-f0-9-]{36}$/.test(id||''))throw new HttpError(400,'Choose a news source.');const key=prefix+id,row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();if(!row){const group=(await groupRecords(env)).find(group=>group.id===id);if(group)return groupSource(group);throw new HttpError(404,'This news source is unavailable.');}return {id,...await decrypt(env,row.value,key)};}
  async function api(request,env,user,path,requestId,ctx){
   if(user.isPublic)throw new HttpError(403,'An approved account is required.');
   if(path==='/api/news-sources'&&request.method==='GET')return json({sources:await list(env)});

@@ -176,7 +176,7 @@ const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField})
 const externalNews=createExternalNews({reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
-const sourceNewsService=createSourceNews({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
+const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
@@ -455,7 +455,7 @@ function publicPost(record,user){const {ownerId,bulkImportHash,...post}=record;r
 async function publicPosts(env,records,user){
  const owners=[...new Set(records.map(post=>post.ownerId).filter(Boolean))],actors=new Map(await Promise.all(owners.map(async id=>[id,await digest(env,id)]))),avatars=await profileService.readMany(env,[...actors.values()]);
  const sources=records.some(record=>record.sourceId)?new Map((await sourceNewsService.list(env)).map(source=>[source.id,source])):new Map();
- return records.map(record=>{const source=sources.get(record.sourceId)||record.source;return {...publicPost(record,user),...(source?{author:source.name,source,authorAvatar:{kind:'upload',src:source.image}}:{authorAvatar:avatars.get(actors.get(record.ownerId))||{kind:'initial'}})};});
+ return records.map(record=>{const source=sources.get(record.sourceId)||record.source;return {...publicPost(record,user),...(source?{author:source.name,source,authorAvatar:source.image?{kind:'upload',src:source.image}:{kind:'initial'}}:{authorAvatar:avatars.get(actors.get(record.ownerId))||{kind:'initial'}})};});
 }
 async function publicPostWithAvatar(env,record,user){return (await publicPosts(env,[record],user))[0];}
 function validatePostMedia(input){
