@@ -100,6 +100,7 @@ async function authorize(request, env) {
 async function audit(env,user,action,result,requestId) {
  await env.DB.prepare('INSERT OR IGNORE INTO auronet_audit (id,actor,action,result,request_id,created_at) VALUES (?,?,?,?,?,?)')
   .bind(action==='request.reject'?`${user.actor}:${Math.floor(Date.now()/60000)}:${result}`:crypto.randomUUID(),user.actor,action,result,requestId,Date.now()).run();
+ if(result==='success'&&/^(?:content\.(?:publish|create|update|remove)|source-news\.publish|post\.(?:comment\.(?:add|edit|remove)|react)|event\.(?:create|update|remove)|market\.(?:create|update|remove)|group\.(?:create|update)|carousel\.(?:publish|remove)|news-source\.(?:create|update)|stories\.(?:posts|documents)\.import|suggestion\.submit)$/.test(action))env.__activityActions?.push(action);
 }
 async function rateLimit(env,user,bucket,limit,seconds=60) {
  const now=Math.floor(Date.now()/1000),window=Math.floor(now/seconds);
@@ -181,7 +182,7 @@ const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
-const pwaAssets=new Set(['/push-worker.js','/aurosocial/install.html','/aurosocial/install.css','/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
+const pwaAssets=new Set(['/install.html','/push-worker.js','/aurosocial/install.html','/aurosocial/install.css','/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
 function socialAppContext(url){if(/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(url.pathname))return true;try{const target=new URL(url.searchParams.get('return_to')||'/',url.origin);return target.origin===url.origin&&/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(target.pathname);}catch{return false;}}
 function appShellHtml(html,url){if(!socialAppContext(url))return html;return html.replace('href="/manifest.webmanifest"','href="/aurosocial/manifest.webmanifest"').replace('href="/assets/pwa/apple-touch-icon.png"','href="/assets/pwa/social-apple-touch.png"').replace('name="apple-mobile-web-app-title" content="Auronet2"','name="apple-mobile-web-app-title" content="AuroSocial"').replace('name="theme-color" content="#425dd3"','name="theme-color" content="#ffffff"').replace('<title>Home | Auronet2</title>','<title>AuroSocial</title>').replace('</head>','<meta name="auronet-app" content="social"></head>');}
 function publicResource(request,assets,routes){
@@ -199,6 +200,7 @@ function publicResource(request,assets,routes){
 async function sessionInfo(env,user,origin){return user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})};}
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
  return {async fetch(request,env,ctx) {
+  env={...env,__activityActions:[]};
   const requestId=crypto.randomUUID();let user,nonce;const url=new URL(request.url);
   let response,bootstrapped=false;
   try{
@@ -228,9 +230,10 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
-    else if(path==='/api/external-news'||path.startsWith('/api/external-news/'))response=await externalNews.api(request,env,user,path,privateData,ctx);
+    else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx);if(request.method==='POST'&&response.status<400)env.__activityActions.push(path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):'post.react');}
     else if(path==='/api/suggestions')response=await suggestionApi(request,env,user,ctx,requestId);
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
+    else if(path==='/api/community-stats'&&request.method==='GET'){const row=await env.DB.prepare("SELECT COUNT(*) AS total FROM auronet_members WHERE status='Approved'").first();response=json({totalUsers:Number(row.total)});}
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
@@ -372,6 +375,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
    env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'idle-session:%' AND json_extract(value,'$.lastActiveAt')<?").bind(Date.now()-86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
+  if(response.status<400&&env.__activityActions.length&&user&&!user.isPublic){const work=(async()=>{let path=url.pathname;try{const data=await response.clone().json();if(data.post?.id&&idPattern.test(data.post.id))path='/api/posts/'+data.post.id;else if(data.groupId&&idPattern.test(data.groupId))path='/api/community-groups/'+data.groupId;}catch{}return memberNotifications.activity(env,{id:requestId,user,actions:[...new Set(env.__activityActions)],path});})().catch(()=>console.error('Owner activity notification needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
   return response;
  }};
 }

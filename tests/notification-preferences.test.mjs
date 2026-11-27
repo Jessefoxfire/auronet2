@@ -62,3 +62,19 @@ test('The requested all-new-members owner alert remains enabled independently of
  const h=harness();try{const admin=await session(h),prefs=await preferences(h);prefs.events.applications.email=false;await save(h,prefs,admin.csrfToken);const sent=[];configured(h,sent);await addMember(h,admin);assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['jesse@miraculousmedia.org']);assert.match(sent[0].subject,/new member/);
  }finally{h.sqlite.close();}
 });
+
+test('Owner-wide activity alerts cover other authors and private posts, respect opt-out and stay owner-only',async()=>{
+ const h=harness();try{h.env.OWNER_ACTIVITY_ALERTS='enabled';const admin=await session(h),member=await addMember(h,admin),prefs=await preferences(h);assert.deepEqual(prefs.events.activity,{email:true,push:true});const sent=[];configured(h,sent);
+  // Publish with the member identity, so this is not a story owned by the administrator.
+  const created=await h.request('/api/content',{method:'POST',token:member.csrfToken,data:{title:'Another member’s post',body:'Private text stays off notifications.',type:'Article',visibility:'Public',group:''}},person);assert.equal(created.status,201,await created.clone().text());const story=(await created.json()).post;
+  assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['jesse@miraculousmedia.org']);assert.match(sent[0].text,/A member published a post/);assert.ok(!sent[0].text.includes('Private text'));
+  const comment=await h.request('/api/posts/'+story.id+'/comments',{method:'POST',token:member.csrfToken,data:{text:'A comment on my own post'}},person);assert.equal(comment.status,200);assert.equal(sent.length,2);assert.match(sent[1].text,/A member added a comment/);assert.ok(sent[1].text.includes('/posts/'+story.id+'/'));
+  const own=await preferences(h,person);own.events.activity={email:true,push:true};assert.equal((await h.request('/api/notification-preferences',{method:'PUT',token:member.csrfToken,data:own},person)).status,403);
+  prefs.events.activity={email:false,push:false};await save(h,prefs,admin.csrfToken);await h.request('/api/posts/'+story.id+'/comments',{method:'POST',token:member.csrfToken,data:{text:'No alert after opt-out'}},person);assert.equal(sent.length,2);
+ }finally{h.sqlite.close();}
+});
+test('Total users is an authenticated aggregate of approved accounts, never an online list or pending applications',async()=>{
+ const h=harness();try{const admin=await session(h);await addMember(h,admin);h.sqlite.prepare("INSERT INTO auronet_members (id,email,name,role,status,groups_json,version,created_at,updated_at) VALUES ('pending','pending@example.test','Applicant','User','Pending','[]',1,1,1)").run();
+  const response=await h.request('/api/community-stats');assert.equal(response.status,200);assert.deepEqual(await response.json(),{totalUsers:2});assert.equal((await h.request('/api/community-stats',{},{})).status,401);
+ }finally{h.sqlite.close();}
+});

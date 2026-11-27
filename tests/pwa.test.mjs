@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {createWorker} from '../server/worker.js';
 import {setup} from './support.mjs';
 
-const publicFiles=['/assets/email/auronet2-wordmark-white.png','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png'];
+const publicFiles=['/install.html','/assets/email/auronet2-wordmark-white.png','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png'];
 publicFiles.push('/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg');
 const assets=Object.fromEntries([...publicFiles,'/auth-shell.html','/index.html'].map(path=>[path,{type:path.endsWith('.webmanifest')?'application/manifest+json':path.endsWith('.html')?'text/html':path.endsWith('.js')?'text/javascript':path.endsWith('.png')?'image/png':'text/css',body:fs.readFileSync('web'+path).toString('base64')}]));
 test('Installation files are public with correct worker scope and CSP while community access remains protected',async()=>{
@@ -49,8 +49,27 @@ test('Social offline storage stays separate from the main app and never saves me
  const self={location:{origin:'https://app.test'},addEventListener(name,fn){handlers[name]=fn;},async skipWaiting(){},clients:{async claim(){}}};vm.runInNewContext(fs.readFileSync('web/social/sw.js','utf8'),{self,URL,Response,importScripts(){},caches:{open:async()=>cache,keys:async()=>['auronet2-offline-current','auronet-social-offline-old'],delete:async name=>removed.push(name)},fetch:async request=>{if(offline)throw Error('Offline');return new Response(typeof request==='string'?'Public Social offline screen':'Private social feed');}});
  let work;handlers.install({waitUntil:p=>work=p});await work;assert.equal(stored.size,7);handlers.activate({waitUntil:p=>work=p});await work;assert.deepEqual(removed,['auronet-social-offline-old']);assert.ok(stored.has('/social/offline.html'));let response;handlers.fetch({request:{url:'https://app.test/social/',method:'GET',mode:'navigate'},respondWith:p=>response=p});assert.equal(await(await response).text(),'Private social feed');assert.equal(stored.size,7);offline=true;handlers.fetch({request:{url:'https://app.test/social/',method:'GET',mode:'navigate'},respondWith:p=>response=p});assert.equal(await(await response).text(),'Public Social offline screen');for(const path of ['/api/content','/api/session','/post-media/private.jpg','/profile-media/private.jpg']){let intercepted=false;handlers.fetch({request:{url:'https://app.test'+path,method:'GET',mode:'cors'},respondWith(){intercepted=true;}});assert.equal(intercepted,false,path);}
 });
-test('The install control selects the Social service worker and name only for its app context',()=>{
- for(const social of [false,true]){const registrations=[],nodes=[],parent={append(){}},element=()=>({setAttribute(){},querySelector:()=>({focus(){}}),addEventListener(){},showModal(){}}),document={documentElement:{classList:{toggle(){}}},readyState:'complete',querySelector:selector=>selector.startsWith('meta[')?social?{}:null:parent,querySelectorAll:()=>[],createElement(){const node=element();nodes.push(node);return node;},body:parent,addEventListener(){}};vm.runInNewContext(fs.readFileSync('web/pwa.js','utf8'),{document,window:{isSecureContext:true,addEventListener(){}},navigator:{serviceWorker:{register(path,options){registrations.push({path,scope:options.scope});return Promise.resolve();}}},matchMedia:()=>({matches:false,addEventListener(){}})});assert.equal(nodes[0].textContent,social?'Install Social':'Install app');assert.equal(registrations[0].path,social?'/aurosocial/sw.js':'/sw.js');assert.equal(registrations[0].scope,social?'/aurosocial/':'/');assert.ok(nodes[1].innerHTML.includes(social?'Install AuroSocial':'Install Auronet2'));}
+function installHarness({social=false,hostname=social?'aurosocial.vercel.app':'auronet2-private.vercel.app',nav={},standalone=false}={}){
+ const nodes=[],listeners={},registrations=[],parent={append(){}},element=()=>({innerHTML:'',setAttribute(){},querySelector(selector){if(selector.startsWith('[data-')&&!this.innerHTML.includes(selector.slice(1,-1)))return null;return this.controls[selector]??={focus(){},select(){},value:'https://example.test'};},controls:{},querySelectorAll(){return[];},addEventListener(name,fn){this[name]=fn;},showModal(){this.open=true;},close(){this.open=false;this.closeEvent?.();},focus(){}});
+ const document={documentElement:{classList:{toggle(){},add(){}}},readyState:'complete',querySelector:selector=>selector.startsWith('meta[')?social?{}:null:parent,querySelectorAll:()=>[],createElement(){const node=element();nodes.push(node);return node;},body:parent,addEventListener(){}};
+ const window={location:{hostname,search:''},isSecureContext:true,addEventListener:(name,fn)=>listeners[name]=fn},navigator={...nav,serviceWorker:{register(path,options){registrations.push({path,scope:options.scope});return Promise.resolve();}}};
+ vm.runInNewContext(fs.readFileSync('web/pwa.js','utf8'),{document,window,navigator,URLSearchParams,matchMedia:()=>({matches:standalone,addEventListener(){}})});return {nodes,listeners,registrations,model:window.AuroInstallGuide};
+}
+test('Each install control opens its visual guide and registers the matching worker',()=>{
+ for(const social of [false,true]){const h=installHarness({social});assert.equal(h.nodes[0].textContent,social?'Install Social':'Install app');assert.equal(h.registrations[0].path,social?'/aurosocial/sw.js':'/sw.js');h.nodes[0].onclick();assert.equal(h.nodes[1].open,true);assert.ok(h.nodes[1].innerHTML.includes(social?'Install AuroSocial':'Install Auronet2'));assert.match(h.nodes[1].innerHTML,/install-illustration/);}
+});
+test('Install guidance detects mobile browsers, iPad desktop mode and embedded browsers',()=>{
+ const {detectDevice,guideModel}=installHarness().model;
+ for(const [nav,os,browser,inApp] of [
+ [{userAgent:'iPhone Version/26.0 Mobile Safari/605.1'},'ios','Safari',false],
+ [{userAgent:'iPhone CriOS/140 Mobile Safari/604.1'},'ios','another browser',false],
+ [{userAgent:'Macintosh Version/26 Safari/605',platform:'MacIntel',maxTouchPoints:5},'ios','Safari',false],
+ [{userAgent:'Android 16 Chrome/140 Mobile Safari/537'},'android','Chrome',false],
+ [{userAgent:'Android Chrome/140 SamsungBrowser/28'},'android','another browser',false],
+ [{userAgent:'Android; wv Chrome/140 WhatsApp'},'android','Chrome',true],
+ [{userAgent:'iPhone AppleWebKit/605 Mobile'},'ios','another browser',true]]){
+ const device=detectDevice(nav);assert.equal(device.os,os);assert.equal(device.browser,browser);assert.equal(device.inApp,inApp);const model=guideModel(device),text=JSON.stringify(model.steps);if(os==='ios'){assert.match(text,/Add to Home Screen/);assert.ok(!text.includes('three dots'));}else{assert.match(text,/Install and create shortcut/);assert.ok(!text.includes('Safari'));assert.ok(!text.includes('Open as Web App'));}if(inApp||browser==='another browser')assert.equal(model.steps[0].kind,'browser');
+ }
 });
 
 test('Renaming Social reuses an existing device subscription without registering a duplicate',async()=>{
@@ -65,12 +84,11 @@ test('Renaming Social reuses an existing device subscription without registering
 test('The dedicated Social installer is public without exposing community content',async()=>{
  const h=setup();try{const {default:app}=await import('../dist/server/index.js');for(const path of ['/aurosocial/install.html','/aurosocial/install.css']){const response=await app.fetch(new Request('https://app.test'+path),h.env,{});assert.equal(response.status,200);if(path.endsWith('html')){const html=await response.text();assert.match(html,/href="\/aurosocial\/manifest.webmanifest"/);assert.match(html,/data-social-install/);assert.ok(!html.includes('id="auronet-bootstrap"'));}}assert.equal((await app.fetch(new Request('https://app.test/aurosocial/'),h.env,{})).status,302);}finally{h.sqlite.close();}
 });
-test('Social install from the main origin changes origin before offering installation',async()=>{
- for(const hostname of ['auronet2-private.vercel.app','aurosocial.vercel.app']){
-  const nodes=[],parent={append(){}},listeners={},assigned=[];let prompts=0;
-  const document={documentElement:{classList:{toggle(){}}},readyState:'complete',querySelector:selector=>selector.startsWith('meta[')?{}:parent,querySelectorAll:()=>[],createElement(){const node={setAttribute(){},querySelector:()=>({focus(){}}),addEventListener(){},showModal(){}};nodes.push(node);return node;},body:parent,addEventListener(){}};
-  const context={document,window:{location:{hostname,assign:url=>assigned.push(url)},isSecureContext:true,addEventListener:(name,fn)=>listeners[name]=fn},navigator:{serviceWorker:{register:async()=>({})}},matchMedia:()=>({matches:false,addEventListener(){}})};vm.runInNewContext(fs.readFileSync('web/pwa.js','utf8'),context);
-  listeners.beforeinstallprompt({preventDefault(){},prompt:async()=>prompts++,userChoice:Promise.resolve({outcome:'accepted'})});await nodes[0].onclick();
-  assert.equal(prompts,hostname==='aurosocial.vercel.app'?1:0);assert.deepEqual(assigned,hostname==='aurosocial.vercel.app'?[]:['https://aurosocial.vercel.app/aurosocial/install.html']);
+test('A guide precedes native installation and wrong-origin Social installs stay gated',async()=>{
+ for(const hostname of ['auronet2-private.vercel.app','aurosocial.vercel.app']){const h=installHarness({social:true,hostname,nav:{userAgent:'Android Chrome/140'}});let prompts=0;
+ h.listeners.beforeinstallprompt({preventDefault(){},prompt:async()=>prompts++,userChoice:Promise.resolve({outcome:'accepted'})});h.nodes[0].onclick();assert.equal(prompts,0);const dialog=h.nodes[1],native=dialog.querySelector('[data-guide-native]');
+ if(hostname==='auronet2-private.vercel.app'){assert.equal(native,null);assert.match(dialog.innerHTML,/href="https:\/\/aurosocial.vercel.app\/aurosocial\/install.html\?guide=1"/);}
+ else{assert.ok(native);await native.onclick();assert.equal(prompts,1);assert.equal(dialog.open,true);assert.match(dialog.querySelector('[role=status]').textContent,/confirmation/);}
  }
 });
+test('The matching installed app hides install controls while the other origin remains installable',()=>{assert.equal(installHarness({standalone:true}).nodes[0].hidden,true);assert.equal(installHarness({social:true,standalone:true,hostname:'auronet2-private.vercel.app'}).nodes[0].hidden,false);});

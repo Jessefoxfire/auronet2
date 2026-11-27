@@ -7,7 +7,7 @@ self.addEventListener('push',event=>{
 self.addEventListener('notificationclick',event=>{
  event.notification.close();event.waitUntil((async()=>{
   const data=event.notification.data||{};let url;try{url=new URL(data.url,self.location.origin);}catch{url=new URL(data.app==='social'?'/aurosocial/':'/',self.location.origin);}
-  if(url.origin!==self.location.origin||!(/^\/(?:$|(?:aurosocial|social)\/$|notifications\/$|moderation\/$|news-notes\/$)|^\/(?:posts|news)\/[a-f0-9-]{36}\/$|^\/events\/[A-Za-z0-9_-]+\/$/.test(url.pathname)))url=new URL(data.app==='social'?'/aurosocial/':'/',self.location.origin);
+  if(url.origin!==self.location.origin||!(/^\/(?:$|(?:aurosocial|social)\/$|notifications\/$|moderation\/$|news-notes\/$|buy-sell-donate\/$|groups\/$|admin\/suggestions\/$)|^\/(?:posts|news|groups)\/[a-f0-9-]{36}\/$|^\/events\/[A-Za-z0-9_-]+\/$/.test(url.pathname)))url=new URL(data.app==='social'?'/aurosocial/':'/',self.location.origin);
   const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true}),existing=windows.find(client=>{try{return new URL(client.url).origin===url.origin&&(data.app!=='social'||/^\/(?:aurosocial|social)(?:\/|$)/.test(new URL(client.url).pathname));}catch{return false;}});
   if(existing){if(existing.url!==url.href&&existing.navigate)await existing.navigate(url.href);await existing.focus();}else await self.clients.openWindow(url.href);
  })());

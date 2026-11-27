@@ -66,6 +66,7 @@
      form.reset();location.assign(value.instantApproved?'/?welcome=1':'/account/?request=submitted');
     }else if(name==='sign-in'){
      await send('sign-in',{email:String(data.get('username')||data.get('email')).trim(),password:String(data.get('password'))},configuration);
+     try{sessionStorage.removeItem('auronet:push-invited');}catch{}
      setAutomaticSignIn(data.get('rememberDevice')==='on');
      if(data.get('rememberDevice')==='on'&&window.PasswordCredential&&navigator.credentials?.store){try{await navigator.credentials.store(new PasswordCredential(form));}catch{}}
      status.textContent='Signed in. Opening Auronet2…';navigating=true;location.replace(signInTarget());
