@@ -1663,8 +1663,10 @@ function createMarketplace({HttpError,json,readBody,exactFields,textField,encryp
    await rateLimit(env,user,'market-photo-hour',30,3600);await rateLimit(env,{id:'market-photos'},'market-photo-day',150,86400);
    const form=await photos.readForm(request);if([...form.keys()].some(k=>!['photo','thumbnail'].includes(k))||form.getAll('photo').length!==1||form.getAll('thumbnail').length>1)throw new HttpError(400,'Choose one photo.');
    const file=form.get('photo');if(!file||file.type!=='image/jpeg'||typeof file.arrayBuffer!=='function'||file.size>1572864)throw new HttpError(400,'Choose a JPEG photo under 1.5 MB.');
-   const image=photos.cleanJpeg(new Uint8Array(await file.arrayBuffer())),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',image))].map(n=>n.toString(16).padStart(2,'0')).join(''),key='market-media/'+hash+'.jpg';
+   const image=photos.cleanJpeg(new Uint8Array(await file.arrayBuffer()));
    const thumbnail=form.get('thumbnail');let preview;if(thumbnail){if(thumbnail.type!=='image/jpeg'||typeof thumbnail.arrayBuffer!=='function'||thumbnail.size>80*1024)throw new HttpError(400,'The listing preview is too large. Please select your photo again.');preview=photos.cleanJpeg(new Uint8Array(await thumbnail.arrayBuffer()));}
+   // Address the photo/preview pair together so a different upload cannot replace another listing’s preview.
+   const bytes=preview?new Uint8Array(image.length+preview.length):image;if(preview){bytes.set(image);bytes.set(preview,image.length);}const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join(''),key='market-media/'+hash+'.jpg';
    await env.BUCKET.put(key,image,{httpMetadata:{contentType:'image/jpeg'}});if(preview)await env.BUCKET.put('market-thumbs/'+hash+'.jpg',preview,{httpMetadata:{contentType:'image/jpeg'}});return json({image:'/'+key},201);
   }
   if(path==='/api/marketplace'&&request.method==='GET'){
