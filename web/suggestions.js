@@ -3,11 +3,22 @@
  let dialog,browseDialog,busy=false;
  function add(){
   if(dialog?.isConnected){dialog.showModal();return;}
-  const id=crypto.randomUUID();dialog=document.createElement('dialog');dialog.className='suggestion-dialog';dialog.setAttribute('aria-labelledby','suggestion-title');
+  let id=crypto.randomUUID();dialog=document.createElement('dialog');dialog.className='suggestion-dialog';dialog.setAttribute('aria-labelledby','suggestion-title');
   dialog.innerHTML=`<form class="local-form"><header><div><span class="eyebrow">HELP SHAPE AURONET2</span><h2 id="suggestion-title">Make a suggestion</h2></div><button type="button" data-close aria-label="Close suggestion box">Close</button></header><p>Suggest changes, improvements or additions. We’d love to hear your ideas.</p><label>What kind of suggestion?<select name="category"><option value="Improvement">Improvement</option><option value="Change">Change</option><option value="Addition">Addition</option><option value="Other">Other</option></select></label><label>Your suggestion<textarea name="text" rows="6" maxlength="2000" required placeholder="What would make Auronet2 better for you?"></textarea></label><p class="suggestion-privacy">Your name and email are visible only to the site owner. A paraphrased version of your idea may appear in the suggestion box without names.</p><footer><button class="local-action" type="submit">Send suggestion</button><p role="status" aria-live="polite"></p></footer></form>`;
   document.body.append(dialog);const form=dialog.querySelector('form'),submit=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
   dialog.querySelector('[data-close]').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});const currentDialog=dialog;dialog.addEventListener('close',()=>{currentDialog.remove();if(dialog===currentDialog)dialog=null;},{once:true});
-  form.onsubmit=async event=>{event.preventDefault();if(busy)return;busy=true;submit.disabled=true;submit.textContent='Sending…';status.textContent='';try{await window.AuroSecurity.request('/api/suggestions',{method:'POST',data:{id,category:form.elements.category.value,text:form.elements.text.value}});for(const field of form.querySelectorAll('textarea,select'))field.disabled=true;submit.textContent='Sent';submit.classList.add('is-saved');status.textContent='Thank you! Your suggestion has been received.';const view=document.createElement('button');view.type='button';view.className='suggestion-return';view.textContent='View suggestions';view.onclick=()=>{dialog.close();open();};form.querySelector('footer').append(view);}catch(error){status.textContent=error.message;submit.disabled=false;submit.textContent='Send suggestion';}finally{busy=false;}};
+  form.addEventListener('input',()=>{if(!busy&&submit.classList.contains('is-saved')){submit.classList.remove('is-saved');submit.textContent='Send suggestion';status.textContent='';}});
+  form.onsubmit=async event=>{
+   event.preventDefault();if(busy)return;
+   const data={id,category:form.elements.category.value,text:form.elements.text.value},fields=[...form.querySelectorAll('textarea,select')];let sent=false;
+   busy=true;submit.disabled=true;fields.forEach(field=>field.disabled=true);submit.classList.remove('is-saved');submit.textContent='Sending…';status.textContent='';
+   try{
+    await window.AuroSecurity.request('/api/suggestions',{method:'POST',data});
+    id=crypto.randomUUID();sent=true;form.elements.text.value='';form.elements.text.placeholder='Share another idea…';currentDialog.querySelector('#suggestion-title').textContent='Got any more suggestions?';submit.textContent='Suggestion sent!';submit.classList.add('is-saved');status.textContent='Suggestion sent!';
+    if(!form.querySelector('.suggestion-return')){const view=document.createElement('button');view.type='button';view.className='suggestion-return';view.textContent='View suggestions';view.onclick=()=>{currentDialog.close();open();};form.querySelector('footer').append(view);}
+   }catch(error){status.textContent=error.message;submit.textContent='Send suggestion';}
+   finally{busy=false;submit.disabled=false;fields.forEach(field=>field.disabled=false);if(sent)form.elements.text.focus();}
+  };
   dialog.showModal();form.elements.text.focus();
  }
  function open(){
