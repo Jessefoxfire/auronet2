@@ -583,9 +583,8 @@ async function postReactionsApi(request,env,user,id,requestId,ctx){
   await audit(env,user,'post.react','success',requestId);
   if(input.emoji&&!previous&&post.ownerId&&post.ownerId!==user.id){const work=memberNotifications.emit(env,{id:'reaction:'+id+':'+user.actor,event:'reactions',title:'Someone reacted to your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id}).catch(()=>console.error('Reaction notification queue needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
  }else if(request.method!=='GET')throw new HttpError(405,'Use GET or POST.');
- const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count FROM auronet_post_reactions WHERE post_id=? GROUP BY emoji').bind(id).all();
- const own=await env.DB.prepare('SELECT emoji FROM auronet_post_reactions WHERE post_id=? AND actor=?').bind(id,user.actor).first();
- return json({counts:Object.fromEntries(results.map(r=>[r.emoji,r.count])),mine:own?.emoji||null});
+ const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count,MAX(CASE WHEN actor=? THEN 1 ELSE 0 END) AS mine FROM auronet_post_reactions WHERE post_id=? GROUP BY emoji').bind(user.actor,id).all();
+ return json({counts:Object.fromEntries(results.map(r=>[r.emoji,r.count])),mine:results.find(r=>r.mine)?.emoji||null});
 }
 function validateEvent(input){
  exactFields(input,['title','category','startsAt','endsAt','repeated','recurrence','schedule','location','email','phone','description','image','links','sourceUrl','status','version']);

@@ -6,3 +6,8 @@
 .community-metric-visits{padding-left:14px;border-left:1px solid #d1e1dc20}.community-metric-visits .community-ring-accent{stroke:#accacb}.community-metric-visits strong{color:#d9e9e7}
 @media(max-width:700px){.community-metrics{gap:10px}.community-metric-online,.community-metric-visits{padding-left:10px}.community-metric{gap:5px}.community-metric-copy>span{max-width:44px;white-space:normal;line-height:1.15;font-size:10px;letter-spacing:0}}
 @media(max-width:380px){.community-live-inner{padding-left:10px;padding-right:8px;column-gap:4px}.community-metrics{gap:7px}.community-metric-online,.community-metric-visits{padding-left:7px}.community-metric-dial{width:24px;height:24px}.community-metric-copy>span{max-width:39px;font-size:9px}.community-metric{gap:4px}}
+
+/* Quieter labels in the live ticker. */
+.community-metric-copy>span{font-size:9px;letter-spacing:.02em}
+@media(max-width:700px){.community-metric-copy>span{font-size:9px;letter-spacing:0}}
+@media(max-width:380px){.community-metric-copy>span{font-size:8px}}
