@@ -513,14 +513,18 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
 // Presence is a short-lived member timestamp, independent of the authentication idle clock.
 async function communityStats(request,env,user){
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
- const now=Date.now();
+ const now=Date.now(),day=new Date(now+19800000).toISOString().slice(0,10),visitPrefix='visits:'+day+':';
  if(request.method==='POST'){
   const input=await readBody(request,64);exactFields(input,[]);await rateLimit(env,user,'community-presence',6,60);
+  // One visit per member until a 30-minute absence; atomic upsert deduplicates tabs/devices.
+  await env.DB.prepare("INSERT INTO auronet_settings(key,value) VALUES (?,json_object('count',1,'seen',?)) ON CONFLICT(key) DO UPDATE SET value=json_object('count',json_extract(value,'$.count')+CASE WHEN json_extract(value,'$.seen')<=? THEN 1 ELSE 0 END,'seen',MAX(json_extract(value,'$.seen'),?))").bind(visitPrefix+user.memberId,now,now-1800000,now).run();
+  await env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'visits:%' AND key<?").bind(visitPrefix).run();
   await env.DB.prepare('INSERT INTO auronet_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('presence:'+user.memberId,String(now)).run();
   await env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'presence:%' AND CAST(value AS INTEGER)<?").bind(now-600000).run();
  }
  const row=await env.DB.prepare("SELECT COUNT(*) AS total,coalesce(SUM(CASE WHEN CAST(p.value AS INTEGER)>? AND CAST(p.value AS INTEGER)<=? THEN 1 ELSE 0 END),0) AS online FROM auronet_members m LEFT JOIN auronet_settings p ON p.key='presence:'||m.id WHERE m.status='Approved'").bind(now-120000,now).first();
- return json({totalUsers:Number(row.total),onlineUsers:Number(row.online)});
+ const visits=await env.DB.prepare("SELECT coalesce(SUM(json_extract(value,'$.count')),0) AS total FROM auronet_settings WHERE key LIKE ?").bind(visitPrefix+'%').first();
+ return json({totalUsers:Number(row.total),onlineUsers:Number(row.online),visitsToday:Number(visits.total)});
 }
 async function suggestionApi(request,env,user,ctx,requestId){
  if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
