@@ -234,6 +234,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx);if(request.method==='POST'&&response.status<400)env.__activityActions.push(path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):'post.react');}
     else if(path==='/api/suggestions/community')response=await suggestionSummaries.community(request,env,user,ctx);
+    else if(path==='/api/suggestions/mine')response=await suggestionSummaries.mine(request,env,user);
     else if(/^\/api\/suggestions\/[a-f0-9-]{36}\/summary$/.test(path))response=await suggestionSummaries.edit(request,env,user,path);
     else if(path==='/api/suggestions')response=await suggestionApi(request,env,user,ctx,requestId);
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
