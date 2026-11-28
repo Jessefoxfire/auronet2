@@ -31,7 +31,12 @@
  }
  function signInTarget(){const requested=new URLSearchParams(location.search).get('return_to')||'';return /^\/buy-sell-donate\/\?listing=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requested)?requested:/^\/(?:aurosocial|social)\/\?post=[a-f0-9-]{36}(?:&conversation=1)?$/.test(requested)?requested:['/buy-sell-donate/','/aurosocial/','/aurosocial/?feed=media','/aurosocial/?feed=mine','/aurosocial/?compose=1','/notifications/','/social/','/blogs/','/social/?feed=media','/social/?feed=mine','/social/?compose=1'].includes(requested)?requested:/^\/(?:posts|news)\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\/$/.test(requested)?requested:'/';}
  async function config(){const r=await fetch('/api/auth/config',{credentials:'same-origin',cache:'no-store',mode:'same-origin',referrerPolicy:'same-origin',redirect:'error'});const v=await r.json();if(!r.ok)throw Error(v.error||'Account sign-in is temporarily unavailable.');return v;}
- async function send(path,data,configuration){configuration=await config();const r=await fetch('/api/auth/'+path,{method:'POST',credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':configuration.csrfToken},body:JSON.stringify(data)});const value=await r.json();if(!r.ok)throw Error(value.error||'Please try again.');return value;}
+ async function send(path,data,configuration){
+  if(!configuration?.csrfToken||Number(configuration.csrfToken.split('.')[0])<=Date.now()+60000)configuration=await config();
+  const submit=async()=>{const r=await fetch('/api/auth/'+path,{method:'POST',credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':configuration.csrfToken},body:JSON.stringify(data)});return {response:r,value:await r.json()};};
+  let result=await submit();if(result.response.status===403&&result.value.error==='Please refresh this page and try again.'){configuration=await config();result=await submit();}
+  if(!result.response.ok)throw Error(result.value.error||'Please try again.');return result.value;
+ }
  async function bind(name){
   const root=document.querySelector('.account-card');if(!root)return;
   let configuration;try{configuration=await config();}catch(error){const status=root.querySelector('#account-status,#account-state');if(status)status.textContent=error.message;return;}

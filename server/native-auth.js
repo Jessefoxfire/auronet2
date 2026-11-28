@@ -64,9 +64,10 @@ async function nativeMember(env,account){
  }
  if(!member)throw new HttpError(403,'Your account needs administrator review.');
  if(isOwner&&account.emailVerified!==true)throw new HttpError(403,'The site owner identity needs administrator verification.');
- if(account.emailVerified===true)await env.DB.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').bind(member.id).run();
+ if(account.emailVerified===true&&!member.email_verified)await env.DB.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').bind(member.id).run();
  if(isOwner&&member.id!=='owner')throw new HttpError(403,'Owner identity needs administrator review.');
- const existingBinding=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-member:'+member.id).first();
+ const [existingBinding,existingReverse]=await Promise.all([env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-member:'+member.id).first(),env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('firebase-uid:'+uid).first()]);
+ if(existingBinding?.value===uid&&existingReverse?.value===member.id&&member.provider_user_id)return {...member,isOwner};
  if(!isOwner&&!existingBinding&&account.emailVerified!==true&&member.status==='Approved'){await env.DB.prepare("UPDATE auronet_members SET status='Pending',version=version+1 WHERE id=? AND status='Approved'").bind(member.id).run();member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first();}
  // Pin both directions without replacing a previous identity or its draft keys.
  await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-member:'+member.id,uid),env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind('firebase-uid:'+uid,member.id)]);

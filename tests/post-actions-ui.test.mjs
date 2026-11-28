@@ -43,3 +43,6 @@ test('Failed saves restore confirmed counts and selection and allow another atte
 test('A newer choice is still saved after an older request fails',async()=>{
  const h=pendingUi();h.post.kind='external-news';await h.context.window.AuroPostActions.bind(h.post,h.root,{counts:{},mine:null});const work=reaction(h,1).onclick();reaction(h,3).onclick();h.pending[0].reject(Error('Temporary failure'));await turn();assert.equal(h.pending.length,2);assert.equal(reaction(h,3).attributes['aria-pressed'],'true');h.pending[1].resolve({counts:{'😊':1},mine:'😊'});await work;assert.equal(h.status.textContent,'Reaction added.');assert.equal(h.updates.length,0);
 });
+test('Comment reactions use their own endpoint and do not alter the parent post activity count',async()=>{
+ const h=pendingUi();h.post.kind='comment';h.post.postId='301dd1bc-29f9-4a5f-84fd-e54c8861b5db';await h.context.window.AuroPostActions.bind(h.post,h.root,{counts:{},mine:null});const work=reaction(h,1).onclick();assert.match(h.pending[0].path,/\/posts\/301dd1bc-29f9-4a5f-84fd-e54c8861b5db\/comments\/30ef1286-29f9-4a5f-84fd-e54c8861b5db\/reactions$/);assert.ok(!h.context.window.AuroPostActions.markup(h.post).includes('post-share-button'));h.pending[0].resolve({counts:{'❤️':1},mine:'❤️'});await work;assert.equal(h.updates.length,0);
+});

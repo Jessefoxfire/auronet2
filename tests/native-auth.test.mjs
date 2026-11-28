@@ -224,3 +224,9 @@ test('The online-count heartbeat does not renew the one-hour authentication idle
   state.lastActiveAt=Date.now()-3600001;h.sqlite.prepare('UPDATE auronet_settings SET value=? WHERE key=?').run(JSON.stringify(state),key);assert.equal((await h.request('/api/community-presence',{method:'POST',csrf:session.csrfToken,data:{}})).status,401);
  }finally{h.close();}
 });
+test('Pinned native accounts skip repeat binding writes but still check Firebase and fresh member status',async()=>{
+ const h=context();try{await signup(h);const account=h.accounts.get('native-1');account.emailVerified=true;h.env.RESIDENT_ACCESS='enabled';h.sqlite.prepare("UPDATE auronet_members SET status='Approved'").run();await h.request('/api/session');const statements=[],prepare=h.env.DB.prepare.bind(h.env.DB);h.env.DB.prepare=sql=>{statements.push(sql);return prepare(sql);};let calls=h.requests.filter(r=>r.action==='accounts:lookup').length;
+  assert.equal((await(await h.request('/api/session')).json()).role,'User');assert.ok(h.requests.filter(r=>r.action==='accounts:lookup').length>calls);assert.ok(!statements.some(sql=>sql.startsWith('UPDATE auronet_members SET email_verified')||sql.startsWith('INSERT OR IGNORE INTO auronet_settings')));
+  h.sqlite.prepare("UPDATE auronet_members SET status='Suspended'").run();assert.equal((await(await h.request('/api/session')).json()).mode,'suspended');account.disabled=true;assert.equal((await h.request('/api/drafts')).status,401);
+ }finally{h.close();}
+});
