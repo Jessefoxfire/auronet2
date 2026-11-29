@@ -4,15 +4,18 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
  function allowed(user){if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');}
  const canEdit=(row,user)=>row.owner_actor===user.actor||user.role==='Admin';
  async function output(env,row,user){return {...await decrypt(env,row.payload,'market:'+row.id),id:row.id,status:row.status,version:row.version,createdAt:row.created_at,updatedAt:row.updated_at,canEdit:canEdit(row,user)};}
- function validate(input){
-  exactFields(input,['title','description','kind','price','location','condition','email','phone','image','images','status','version']);
+ function validate(input,user){
+  exactFields(input,['title','description','kind','price','location','condition','email','phone','image','images','status','version','sellerName']);
+  if(input.sellerName!==undefined&&user.role!=='Admin')throw new HttpError(403,'Only administrators can set a seller name.');
+  const sellerName=input.sellerName===undefined?undefined:textField(input.sellerName,120,false);
   const title=textField(input.title,120,true),description=textField(input.description,5000,true),location=textField(input.location||'',120,false),email=textField(input.email||'',254,false).toLowerCase(),phone=textField(input.phone||'',35,false),condition=textField(input.condition||'',30,false);
   if(!['Buy','Sell','Donate'].includes(input.kind)||!['','New','Like new','Good','Used'].includes(condition)||!['Active','Completed'].includes(input.status||'Active'))throw new HttpError(400,'Check the listing details.');
   if(email&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)||phone&&!/^\+?[0-9 ()-]{6,35}$/.test(phone)||!email&&!phone)throw new HttpError(400,'Add a contact email address or phone number.');
+  if(sellerName&&!phone)throw new HttpError(400,'Add the seller’s contact number.');
   if(input.price!==null&&input.price!==undefined&&(typeof input.price!=='number'||!Number.isFinite(input.price)||input.price<0||input.price>10000000))throw new HttpError(400,'Enter a valid price in rupees.');
   const images=input.images===undefined?(input.image?[input.image]:[]):input.images;
   if(!Array.isArray(images)||images.length>6||images.some(p=>typeof p!=='string'||!imagePattern.test(p))||input.image!==undefined&&(typeof input.image!=='string'||input.image&&!imagePattern.test(input.image)))throw new HttpError(400,'Choose up to six uploaded listing photos.');
-  return {title,description,kind:input.kind,pricePaise:input.kind==='Donate'?0:input.price==null?null:Math.round(input.price*100),location,condition,email,phone,images:[...new Set(images)],image:images[0]||''};
+  return {...(sellerName===undefined?{}:{sellerName}),title,description,kind:input.kind,pricePaise:input.kind==='Donate'?0:input.price==null?null:Math.round(input.price*100),location,condition,email,phone,images:[...new Set(images)],image:images[0]||''};
  }
  async function api(request,env,user,path,requestId){
   allowed(user);
@@ -40,7 +43,7 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
   if(!creating&&(!old||!canEdit(old,user)))throw new HttpError(404,'Listing not found.');
   const input=await readBody(request,16000);let data,status;
   if(match?.[2]){exactFields(input,['version','confirm']);if(input.confirm!==true)throw new HttpError(400,'Confirm removing this listing.');data=await decrypt(env,old.payload,'market:'+id);status='Removed';}
-  else{data=validate(input);data.author=old?(await decrypt(env,old.payload,'market:'+id)).author:user.name;status=input.status||'Active';}
+  else{const previous=old?await decrypt(env,old.payload,'market:'+id):null;data=validate(input,user);if(input.sellerName===undefined&&previous?.sellerName)data.sellerName=previous.sellerName;if(data.sellerName&&!data.phone)throw new HttpError(400,'Add the seller’s contact number.');data.author=previous?previous.author:user.name;status=input.status||'Active';}
   if(old&&(!Number.isSafeInteger(input.version)||input.version!==old.version))throw new HttpError(409,'This listing changed. Reload before saving.');
   const now=Date.now(),payload=await encrypt(env,data,'market:'+id);let result;
   if(creating){await rateLimit(env,user,'market-create-day',20,86400);result=await env.DB.prepare('INSERT INTO auronet_market_listings (id,owner_actor,payload,image_key,status,version,created_at,updated_at) SELECT ?,?,?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_market_listings)<1000').bind(id,user.actor,payload,data.image||'',status,now,now).run();}

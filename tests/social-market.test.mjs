@@ -41,6 +41,20 @@ test('Marketplace rejects cross-account changes, missing contacts, arbitrary ima
  assert.equal((await h.request('/api/marketplace/'+own.id+'/remove',{method:'POST',token:admin.csrfToken,data:{version:1,confirm:false}})).status,400);assert.equal((await h.request('/api/marketplace/'+own.id,{method:'POST',token:admin.csrfToken,data:listing})).status,405);assert.equal((await h.request('/api/marketplace/photo')).status,404);
  const free=await create(h,admin.csrfToken,{...listing,kind:'Donate',price:42});assert.equal(free.pricePaise,0);
  }finally{h.close();}});
+test('Admins list a seller name and contact number without changing the accountable author',async()=>{
+ const h=harness();try{
+  const admin=await session(h),user=await memberSession(h,admin),sellerName='Community Seller',phone='+91 90000 12345';
+  const item=await create(h,admin.csrfToken,{...listing,sellerName,phone,email:''});
+  assert.equal(item.sellerName,sellerName);assert.equal(item.phone,phone);assert.equal(item.author,admin.displayName);
+  const visible=(await(await h.request('/api/marketplace/'+item.id,{},member)).json()).listing;
+  assert.equal(visible.sellerName,sellerName);assert.equal(visible.phone,phone);assert.equal(visible.canEdit,false);
+  assert.ok(!h.sqlite.prepare('SELECT payload FROM auronet_market_listings WHERE id=?').get(item.id).payload.includes(sellerName));
+  const updated=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,sellerName:'Updated Seller',phone,version:1}});
+  assert.equal(updated.status,200);assert.equal((await updated.json()).listing.sellerName,'Updated Seller');
+  assert.equal((await h.request('/api/marketplace',{method:'POST',token:admin.csrfToken,data:{...listing,sellerName,phone:''}})).status,400);
+  assert.equal((await h.request('/api/marketplace',{method:'POST',token:user.csrfToken,data:{...listing,sellerName,phone}},member)).status,403);
+ }finally{h.close();}
+});
 test('Marketplace photos strip metadata and are available only to approved members with a visible listing',async()=>{const h=harness();try{const admin=await session(h),user=await memberSession(h,admin),jpeg=fs.readFileSync('web/assets/community-together.jpg'),secret=Buffer.from('PRIVATE GPS METADATA'),tagged=Buffer.concat([jpeg.subarray(0,2),Buffer.from([255,225,0,secret.length+2]),secret,jpeg.subarray(2)]),form=new FormData();form.set('photo',new Blob([tagged],{type:'image/jpeg'}),'private-name.jpg');
  let r=await h.request('/api/marketplace/photo',{method:'POST',token:admin.csrfToken,form});assert.equal(r.status,201,await r.clone().text());const {image}=await r.json();assert.match(image,/^\/market-media\/[a-f0-9]{64}\.jpg$/);assert.equal((await h.request(image)).status,404);const own=await create(h,admin.csrfToken,{...listing,image});r=await h.request(image,{},member);assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'private, no-store, max-age=0');assert.ok(!Buffer.from(await r.arrayBuffer()).includes(secret));assert.equal((await h.request(image,{},{})).status,401);
  await h.request('/api/marketplace/'+own.id+'/remove',{method:'POST',token:admin.csrfToken,data:{confirm:true,version:1}});assert.equal((await h.request(image,{},member)).status,404);assert.equal((await h.request(image)).status,200);

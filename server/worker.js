@@ -253,7 +253,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/event-image'&&request.method==='POST')response=await carouselService.eventUpload(request,env,user,requestId);
     else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
     else if(path==='/api/news-sources'||path.startsWith('/api/news-sources/')||path==='/api/admin/source-news')response=await sourceNewsService.api(request,env,user,path,requestId,ctx);
-    else if(path==='/api/admin/carousel'&&request.method==='GET'){requireAdmin(user);response=json({slides:await carouselService.adminSlides(env)});}
+    else if(path==='/api/admin/carousel'&&request.method==='GET'){requireAdmin(user);response=json({slides:(await carouselService.adminSlides(env)).map(({src,caption})=>({src,caption}))});}
     else if(path==='/api/admin/carousel'&&request.method==='PUT'){requireAdmin(user);response=await carouselService.saveAdminSlides(env,user,await readBody(request),requestId);}
     else if(path==='/api/admin/carousel/photo'&&request.method==='POST'){requireAdmin(user);response=await carouselService.adminUpload(request,env,user,requestId);}
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId,ctx);

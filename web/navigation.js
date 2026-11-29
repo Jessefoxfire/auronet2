@@ -46,7 +46,7 @@
    }
   });
  }
- const titleMap={news:'Auroville in the news',notifications:'Notification preferences',moderation:'Join applications','news-notes':'News & Notes',library:'Library','privacy-security':'Privacy & Security',references:'References',about:'About Auroville',groups:'Groups',blogs:'AuroSocial',social:'AuroSocial',aurosocial:'AuroSocial',bazaar:'Buy / Sell / Donate','buy-sell-donate':'Buy / Sell / Donate',directory:'Directory',events:'Events',admin:'Administration',guidelines:'Community guidelines',help:'Help',profile:'My profile',security:'Security & backups',drafts:'My drafts',compose:'Create a post','good-news':'Good news & thank you',issues:'Group issues',posts:'Community post',resources:'Resources'};
+ const titleMap={news:'Auroville in the news',notifications:'Notification preferences',moderation:'Join applications','news-notes':'News & Notes',library:'Library','privacy-security':'Privacy & Security',references:'References',about:'About Auroville',groups:'Groups',blogs:'AuroSocial',social:'AuroSocial',aurosocial:'AuroSocial',bazaar:'MarketPlace','buy-sell-donate':'MarketPlace',directory:'Directory',events:'Events',admin:'Administration',guidelines:'Community guidelines',help:'Help',profile:'My profile',security:'Security & backups',drafts:'My drafts',compose:'Create a post','good-news':'Good news & thank you',issues:'Group issues',posts:'Community post',resources:'Resources'};
  function currentRoute(){const bits=location.pathname.split('/').filter(Boolean);return {name:bits[0]||'home',slug:bits[1]||''};}
  function header(title,description,parent=''){
   return `<nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span>${parent?'<a href="/references/">References</a><span>/</span>':''}<span>${escapeHTML(title)}</span></nav><div class="local-page-heading"><div><span class="eyebrow">AUROVILLE COLLECTIVE</span><h1 tabindex="-1">${escapeHTML(title)}</h1><p>${escapeHTML(description)}</p></div>${icon('file')}</div>`;
@@ -102,7 +102,7 @@
    const text={groups:['No working groups to display.','The copied working-group list has been cleared.'],directory:['No directory entries yet.','Member details have not been added to Auronet2.'],'good-news':['No posts yet.','There are no good news or thank-you posts to display.']}[name];
    html=header(titleMap[name],{groups:'Connect around what matters to you.',directory:'The people and places of our community.','good-news':'Small moments that make our community brighter.'}[name])+emptyPage(...text,name==='groups'?'users':'chat');
   }else if(['bazaar','buy-sell-donate'].includes(name)){
-   html=header('Buy / Sell / Donate','Pass things on, find what you need, and share within our community.')+window.AuroMarketplace.markup();
+   html=header('MarketPlace','Pass things on, find what you need, and share within our community.')+window.AuroMarketplace.markup();
   }else if(name==='issues'){
    const selected=issues.find(i=>i.url.split('/').filter(Boolean).pop()===slug);
    html=header(selected?.title||'Group issues','Updates and discussions in your groups.')+(selected?`<article class="reference-document"><p>${escapeHTML(selected.group)} · ${escapeHTML(selected.date)}</p><p>The full text of this issue has not been added to Auronet2.</p></article>`:`<div class="reference-document">${issues.map(i=>`<div class="issue-row"><span>${escapeHTML(i.group)} · ${escapeHTML(i.date)}</span><a href="${escapeHTML(localHref(i.url))}">${escapeHTML(i.title)}</a></div>`).join('')}</div>`);
