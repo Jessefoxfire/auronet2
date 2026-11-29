@@ -134,3 +134,19 @@ test('Marketplace upload preparation preserves proportions and enforces separate
  vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),context);const {blob,thumbnail}=await context.window.AuroMarketplace.preparePhoto({type:'image/png',size:3000000});assert.ok(blob.size<=300*1024);assert.ok(thumbnail.size<=80*1024);assert.ok(encoded.every(e=>e.width<=1280&&e.height<=1280&&Math.abs(e.width/e.height-width/height)<.01));assert.ok(encoded.some(e=>e.width<=640&&e.height<=640));assert.ok(encoded.every(e=>e.width<=width&&e.height<=height));
  }
 });
+
+test('Per-photo crop positions persist across editing, legacy status updates, and photo removal',async()=>{const h=harness();try{
+ const admin=await session(h),images=['a','b'].map(c=>'/market-media/'+c.repeat(64)+'.jpg'),imagePositions={[images[0]]:{x:25,y:80},[images[1]]:{x:75,y:15}};
+ let item=await create(h,admin.csrfToken,{...listing,image:images[0],images,imagePositions});assert.deepEqual(item.imagePositions,imagePositions);
+ const viewed=(await(await h.request('/api/marketplace/'+item.id)).json()).listing;assert.deepEqual(viewed.imagePositions,imagePositions);
+ let r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,image:images[0],images,status:'Completed',version:1}});assert.equal(r.status,200);item=(await r.json()).listing;assert.deepEqual(item.imagePositions,imagePositions);
+ r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,image:images[1],images:[images[1]],version:2}});assert.equal(r.status,200);item=(await r.json()).listing;assert.deepEqual(item.imagePositions,{[images[1]]:imagePositions[images[1]]});
+ r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,image:images[1],images:[images[1]],imagePositions:{[images[1]]:{x:50,y:50}},version:3}});assert.equal(r.status,200);assert.deepEqual((await r.json()).listing.imagePositions,{[images[1]]:{x:50,y:50}});
+ for(const invalid of [null,[],{[images[0]]:{x:101,y:50}},{[images[0]]:{x:20,y:-1}},{[images[0]]:{x:'50',y:50}},{[images[0]]:{x:50}},{[images[0]]:{x:50,y:50,style:'forged'}},{['/market-media/'+ 'c'.repeat(64)+'.jpg']:{x:50,y:50}}])assert.equal((await h.request('/api/marketplace',{method:'POST',token:admin.csrfToken,data:{...listing,image:images[0],images,imagePositions:invalid}})).status,400);
+ }finally{h.close();}});
+
+test('Existing listing photos default to a centered crop and each gallery photo uses its own position',()=>{
+ const context={window:{}};vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),context);const position=context.window.AuroMarketplace.photoPosition;
+ assert.equal(JSON.stringify(position({},'photo')),JSON.stringify({x:50,y:50}));
+ const item={imagePositions:{first:{x:10,y:90},second:{x:80,y:20}}};assert.equal(JSON.stringify(position(item,'first')),JSON.stringify({x:10,y:90}));assert.equal(JSON.stringify(position(item,'second')),JSON.stringify({x:80,y:20}));
+});
