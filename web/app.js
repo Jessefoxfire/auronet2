@@ -34,7 +34,7 @@ function matches(post) {return (state.filter === 'all' || state.filter === post.
 function postActivityMarkup(post){
  if(!/^[a-f0-9-]{36}$/.test(post.id||''))return '';
  const comments=Math.max(0,Number(post.commentCount)||0),reactions=Math.max(0,Number(post.reactionCount)||0),url=post.url||'/posts/'+post.id+'/';
- return `<a class="conversation-count ${comments?'has-activity':''}" href="${escapeHTML(url)}#comments" aria-label="${comments} ${comments===1?'comment':'comments'}">${icon('chat')}<span>${comments}</span><span class="conversation-count-label">${comments===1?'comment':'comments'}</span></a>${reactions?`<a class="conversation-count has-reactions" href="${escapeHTML(url)}#reactions" aria-label="${reactions} ${reactions===1?'reaction':'reactions'}"><span aria-hidden="true">♡</span><span>${reactions}</span><span class="conversation-count-label">${reactions===1?'reaction':'reactions'}</span></a>`:''}`;
+ return `<a class="conversation-count ${comments?'has-activity':''}" href="${escapeHTML(url)}#comments" aria-label="${comments} ${comments===1?'comment':'comments'}"${comments?` data-comment-preview="${escapeHTML(post.id)}"`:''}>${icon('chat')}<span>${comments}</span><span class="conversation-count-label">${comments===1?'comment':'comments'}</span>${comments?'<span class="comment-hover-preview" role="tooltip" hidden></span>':''}</a>${reactions?`<a class="conversation-count has-reactions" href="${escapeHTML(url)}#reactions" aria-label="${reactions} ${reactions===1?'reaction':'reactions'}"><span aria-hidden="true">♡</span><span>${reactions}</span><span class="conversation-count-label">${reactions===1?'reaction':'reactions'}</span></a>`:''}`;
 }
 function postAuthorAvatar(post){
  const initials=(post.author||'Member').split(/\s+/).filter(Boolean).slice(0,2).map(s=>s[0]).join(''),avatar=post.authorAvatar;
@@ -212,6 +212,23 @@ window.applyManagedPost=post=>{if(!data||!post)return;const previous=managedPost
 window.refreshPublishingGroups=async()=>{publishingGroups=await window.AuroSecurity.request('/api/groups');if(data){data.workingGroups=publishingGroups.map(g=>({href:'/groups/'+encodeURIComponent(g.value)+'/',text:g.name}));renderSidebar();}};
 
 window.updatePostActivity=(id,activity)=>{let selected;for(const posts of [managedPosts,data?.allContent||[],groupPosts])for(const post of posts)if(post.id===id){Object.assign(post,activity);selected=post;}if(selected)document.querySelectorAll('[data-post-activity]').forEach(node=>{if(node.dataset.postActivity===id)node.innerHTML=postActivityMarkup(selected);});window.dispatchEvent(new CustomEvent('auronet:activity',{detail:{id,activity}}));};
+
+async function showCommentPreview(link){
+ const preview=link.querySelector('.comment-hover-preview');if(!preview||preview.dataset.loaded==='true'||preview.dataset.loading==='true')return;
+ preview.dataset.loading='true';preview.textContent='Loading comments…';preview.hidden=false;
+ try{
+  const result=await window.AuroSecurity.request('/api/posts/'+encodeURIComponent(link.dataset.commentPreview)+'/comments?preview=1');
+  if(!link.isConnected)return;
+  preview.replaceChildren();
+  if(!result.comments?.length){preview.textContent='No comments yet.';}else for(const comment of result.comments){
+   const item=document.createElement('span'),author=document.createElement('strong'),body=document.createElement('span');item.className='comment-hover-item';author.textContent=comment.author||'Community member';body.textContent=comment.text||'Photo comment';item.append(author,body);preview.append(item);
+  }
+  preview.dataset.loaded='true';
+ }catch{if(link.isConnected)preview.textContent='Comments unavailable.';}
+ finally{delete preview.dataset.loading;}
+}
+document.addEventListener('pointerover',event=>{if(event.pointerType!=='mouse')return;const link=event.target.closest?.('[data-comment-preview]');if(link&&!link.contains(event.relatedTarget))showCommentPreview(link);});
+document.addEventListener('focusin',event=>{const link=event.target.closest?.('[data-comment-preview]');if(link)showCommentPreview(link);});
 
 document.addEventListener('error',event=>{const image=event.target;if(image.matches?.('img[data-author-avatar]'))image.parentElement.textContent=image.dataset.initials;},true);
 window.addEventListener('auronet:profile-updated',event=>{managedPosts=managedPosts.map(post=>post.isAuthor&&!post.sourceId?{...post,authorAvatar:event.detail.avatar}:post);paintManagedPosts();});

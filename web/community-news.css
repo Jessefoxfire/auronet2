@@ -10,7 +10,7 @@
 .community-news-list .post-author{display:flex;align-items:center;gap:9px;flex:0 0 145px;min-width:0;max-width:145px;margin:0;font-size:13px;line-height:1.3}
 .community-news-list .post-author>span:last-child{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;-webkit-line-clamp:unset}
 .community-news-list .post-author .group-initial{display:grid;flex:0 0 28px;width:28px;height:28px;min-width:28px;border-radius:7px}
-.community-news-list .post-author-avatar img{width:100%;height:100%;object-fit:cover}
+.community-news-list .post-author-avatar img{width:100%;height:100%;object-fit:contain;background:#fff}
 .community-news-list .post-info{flex:1;min-width:0}
 .community-news-list .post-info-copy{display:flex;align-items:center;gap:12px;min-width:0}
 .community-news-list .post-title{display:block;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;-webkit-line-clamp:unset;font-size:15px;line-height:1.4}
