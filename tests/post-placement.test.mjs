@@ -58,3 +58,28 @@ test('Admins can choose and change a source on a community conversation without 
  const plain=await create(h,user.csrfToken,member,{type:'Article'});response=await h.request('/api/content/'+plain.id,'PUT',{title:plain.title,body:plain.body,type:'General',version:plain.version},admin.csrfToken);assert.equal((await response.json()).post.author,'Member');
  }finally{h.sqlite.close();}
 });
+test('Every member post type stores a gallery, retains its cover, and supports safe edit/removal',async()=>{
+ const h=harness();try{const {user}=await prepare(h),images=['c','d','e'].map(value=>'/post-media/'+value.repeat(64)+'.jpg');for(const image of images)await h.env.BUCKET.put(image.slice(1),'photo');
+  for(const type of ['Article','Announcement','Report','Newsletter','Blog','Good news']){const post=await create(h,user.csrfToken,member,{type,images});assert.deepEqual(post.images,images);assert.equal(post.image,images[0]);}
+  let post=await create(h,user.csrfToken,member,{images}),path='/api/content/'+post.id;
+  let response=await h.request(path,'PUT',{title:post.title,body:'Updated text',version:post.version},user.csrfToken,member);post=(await response.json()).post;assert.deepEqual(post.images,images);
+  response=await h.request(path,'PUT',{title:post.title,body:post.body,image:images[0],version:post.version},user.csrfToken,member);post=(await response.json()).post;assert.deepEqual(post.images,images);
+  response=await h.request(path,'PUT',{title:post.title,body:post.body,images:images.slice(1),version:post.version},user.csrfToken,member);post=(await response.json()).post;assert.equal(post.image,images[1]);assert.deepEqual(post.images,images.slice(1));
+  response=await h.request(path,'PUT',{title:post.title,body:post.body,images:[],image:'',version:post.version},user.csrfToken,member);post=(await response.json()).post;assert.equal(post.image,undefined);assert.equal(post.images,undefined);
+ }finally{h.sqlite.close();}
+});
+test('Gallery media authorization covers every image in private posts and drafts',async()=>{
+ const h=harness();try{const {user}=await prepare(h),images=['c','d'].map(value=>'/post-media/'+value.repeat(64)+'.jpg');for(const image of images)await h.env.BUCKET.put(image.slice(1),'photo');
+  const post=await create(h,user.csrfToken,member,{visibility:'Private',images});for(const image of images){assert.equal((await h.request(image,'GET',undefined,undefined,member)).status,200);assert.equal((await h.request(image,'GET',undefined,undefined,other)).status,404);assert.equal((await h.request(image,'GET',undefined,undefined,{})).status,401);}
+  const third='/post-media/'+'e'.repeat(64)+'.jpg';await h.env.BUCKET.put(third.slice(1),'draft');const response=await h.request('/api/drafts','POST',{...fields,type:'Article',images:[third]},user.csrfToken,member);assert.equal(response.status,201);assert.equal((await h.request(third,'GET',undefined,undefined,member)).status,200);assert.equal((await h.request(third,'GET',undefined,undefined,other)).status,404);
+  const draft=(await response.json()).draft;assert.deepEqual(draft.images,[third]);assert.ok(!h.sqlite.prepare('SELECT ciphertext FROM auronet_drafts WHERE id=?').get(draft.id).ciphertext.includes(third));
+ }finally{h.sqlite.close();}
+});
+test('Admin post editing replaces galleries while legacy text-only edits retain them',async()=>{
+ const h=harness();try{const {admin}=await prepare(h),images=['c','d'].map(value=>'/post-media/'+value.repeat(64)+'.jpg'),data={title:'An admin gallery',body:'Community story.',type:'Announcement',visibility:'Public',group:'',status:'Published',priority:'Normal',images};
+  let response=await h.request('/api/admin/content','POST',data,admin.csrfToken);assert.equal(response.status,201);let record=(await response.json()).record;assert.deepEqual(record.images,images);const path='/api/admin/content/'+record.id;
+  const {images:skip,...plain}=data;response=await h.request(path,'PUT',{...plain,version:record.version},admin.csrfToken);record=(await response.json()).record;assert.deepEqual(record.images,images);
+  response=await h.request(path,'PUT',{...data,images:[images[1]],version:record.version},admin.csrfToken);record=(await response.json()).record;assert.deepEqual(record.images,[images[1]]);assert.equal(record.image,images[1]);
+  response=await h.request(path,'PUT',{...data,images:[],version:record.version},admin.csrfToken);record=(await response.json()).record;assert.equal(record.images,undefined);assert.equal(record.image,undefined);
+ }finally{h.sqlite.close();}
+});

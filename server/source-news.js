@@ -10,8 +10,8 @@ export function createSourceNews({HttpError,json,readBody,exactFields,textField,
   if(path==='/api/news-sources'&&request.method==='GET')return json({sources:await list(env)});
   requireAdmin(user);
   if(path==='/api/admin/source-news'&&request.method==='POST'){
-   await rateLimit(env,user,'publish-source-news',20,3600);const input=await readBody(request);exactFields(input,['sourceId','title','body','image','video','link']);const source=await get(env,input.sourceId);
-   const fields=validateDraft({title:input.title,body:input.body,type:'Article',visibility:'Public',group:'',image:input.image||'',video:input.video||'',link:input.link||''},[]),id=crypto.randomUUID();
+   await rateLimit(env,user,'publish-source-news',20,3600);const input=await readBody(request);exactFields(input,['sourceId','title','body','image','images','video','link']);const source=await get(env,input.sourceId);
+   const fields=validateDraft({title:input.title,body:input.body,type:'Article',visibility:'Public',group:'',image:input.image||'',images:input.images,video:input.video||'',link:input.link||''},[]),id=crypto.randomUUID();
    const post=await saveRecord(env,user,'content',id,{...fields,type:'News',status:'Published',priority:'Normal',author:source.name,sourceId:source.id,source,ownerId:user.id},0);
    await audit(env,user,'source-news.publish','success',requestId);const work=async()=>{try{await memberNotifications.emit(env,{id:'post:'+id,event:'news',title:post.title,path:'/posts/'+id+'/',sourceId:id});await managementBackup(env,user);}catch{console.error('News follow-up needs attention.');}};if(ctx?.waitUntil)ctx.waitUntil(work());else await work();return json({post:await publicPostWithAvatar(env,post,user)},201);
   }
