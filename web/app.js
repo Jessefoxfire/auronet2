@@ -51,8 +51,8 @@ function publicationPlacement(type,privateGroup=false){
  if(type==='Good news & thank you notes'||type==='Good news')return 'Appears in Good news & thank you, and on the Good news page.';
  if(type==='Blog'||type==='AuroSocial')return 'Appears only in AuroSocial. Use Share to community to add a separate post to Community conversations.';
  if(['News','Announcement'].includes(type))return 'Appears in News & Announcements.';
- if(['Report','Newsletter'].includes(type))return 'Appears in Reports and newsletters.';
- return 'Choose a post type to publish in News & Announcements, Community conversations, or Reports and newsletters.';
+ if(['Report','Newsletter'].includes(type))return 'Appears in Reports & Newsletters.';
+ return 'Choose a post type to publish in News & Announcements, Community conversations, or Reports & Newsletters.';
 }
 function section(title,posts,id,showEmpty=false) {
  const add=id==='announcements'&&['Admin','Moderator','User'].includes(window.AuroSecurity.session?.role)?'<a class="section-add-post" href="/compose/?type=Report">Add post</a>':'';
@@ -92,7 +92,7 @@ function render() {
   const announcements=[...data.announcements,...newsletters].filter(matches).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)),discussions=data.discussions.filter(matches);
   const news=(data.news||[]).filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
-  panel.innerHTML=(window.AuroCommunityNews?.markup(news)||'')+section('Community conversations',discussions,'discussions',showEmptySections)+section('Reports and newsletters',announcements,'announcements',showEmptySections);
+  panel.innerHTML=(window.AuroCommunityNews?.markup(news)||'')+section('Community conversations',discussions,'discussions',showEmptySections)+section('Reports & Newsletters',announcements,'announcements',showEmptySections);
   const newsletter=state.query&&['all','Newsletter'].includes(state.filter)?window.AuroNewsletterSearch?.markup(state.query)||'':'';
   if(!news.length&&!announcements.length&&!discussions.length&&!showEmptySections&&!newsletter)panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
   panel.innerHTML+=newsletter;
