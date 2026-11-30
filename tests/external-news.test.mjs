@@ -22,6 +22,13 @@ test('News reactions persist per member with skin tones and preserve CSRF and me
   let r=await h.request(path,{method:'POST',token:user.csrfToken,data:{emoji:'👍🏽'}},member);assert.equal(r.status,200);assert.equal((await r.json()).counts['👍🏽'],1);assert.equal((await h.request(path,{method:'POST',token:admin.csrfToken,data:{emoji:'👍🏿'}})).status,200);let state=await (await h.request(path,{},member)).json();assert.equal(state.mine,'👍🏽');assert.equal(Object.values(state.counts).reduce((a,b)=>a+b,0),2);await h.request(path,{method:'POST',token:user.csrfToken,data:{emoji:null}},member);state=await (await h.request(path,{},member)).json();assert.equal(state.mine,null);assert.equal(state.counts['👍🏽'],undefined);assert.equal((await h.request(path,{method:'POST',token:user.csrfToken,data:{emoji:'invalid'}},member)).status,400);
  }finally{h.sqlite.close();}
 });
+test('The angry reaction is accepted, persists and can be removed',async()=>{
+ const h=harness();try{const {user}=await sessions(h),story=(await(await h.request('/api/external-news')).json()).stories[0],path='/api/external-news/'+story.id+'/reactions';
+  const response=await h.request(path,{method:'POST',token:user.csrfToken,data:{emoji:'😠'}},member);assert.equal(response.status,200);assert.equal((await response.json()).counts['😠'],1);
+  assert.equal((await(await h.request(path,{},member)).json()).mine,'😠');assert.equal((await h.request(path,{method:'POST',token:user.csrfToken,data:{emoji:null}},member)).status,200);
+  assert.equal((await(await h.request(path,{},member)).json()).counts['😠'],undefined);
+ }finally{h.sqlite.close();}
+});
 test('Community comments are encrypted, bounded, private and removable only by their author or an admin',async()=>{
  const h=harness();try{const {admin,user}=await sessions(h),stories=(await (await h.request('/api/external-news')).json()).stories,path='/api/external-news/'+stories[0].id+'/comments';let r=await h.request(path,{method:'POST',token:user.csrfToken,data:{text:'PRIVATE COMMENT <script>example</script>'}},member);assert.equal(r.status,200);const comment=(await r.json()).comments[0];assert.equal(comment.author,'A member');assert.equal(comment.canDelete,true);assert.equal(comment.owner_actor,undefined);assert.ok(!h.sqlite.prepare('SELECT payload FROM auronet_news_comments').get().payload.includes('PRIVATE COMMENT'));assert.equal((await h.request(path,{},{})).status,401);
   for(const data of [{text:''},{text:'a'.repeat(2001)},{text:'Spoof',author:'Forged'}])assert.equal((await h.request(path,{method:'POST',token:user.csrfToken,data},member)).status,400);

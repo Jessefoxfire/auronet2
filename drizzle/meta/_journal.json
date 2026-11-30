@@ -78,6 +78,13 @@
       "when": 1795699000000,
       "tag": "0011_expanded_reactions",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796014518534,
+      "tag": "0013_angry_reaction",
+      "breakpoints": true
     }
   ]
 }
