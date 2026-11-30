@@ -50,8 +50,8 @@ function publicationPlacement(type,privateGroup=false){
  if(privateGroup)return 'Appears in your group’s private feed, visible only to its members.';
  if(type==='Good news & thank you notes'||type==='Good news')return 'Appears in Good news & thank you, and on the Good news page.';
  if(type==='Blog'||type==='AuroSocial')return 'Appears only in AuroSocial. Use Share to community to add a separate post to Community conversations.';
- if(['Announcement','Report','Newsletter'].includes(type))return 'Appears in Announcements, reports & newsletters.';
- return 'Appears in Community conversations, or in Announcements, reports & newsletters when you choose one of those post types.';
+ if(['Announcement','Report','Newsletter'].includes(type))return 'Appears in Reports and newsletters.';
+ return 'Appears in Community conversations, or in Reports and newsletters when you choose one of those post types.';
 }
 function section(title,posts,id,showEmpty=false) {
  const add=id==='announcements'&&['Admin','Moderator','User'].includes(window.AuroSecurity.session?.role)?'<a class="section-add-post" href="/compose/?type=Announcement">Add post</a>':'';
@@ -90,7 +90,7 @@ function render() {
   const newsletters=window.AuroNewsletterSearch?.feedRows(newsletterIssues)||[];
   const announcements=[...data.announcements,...newsletters].filter(matches).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)),discussions=data.discussions.filter(matches);
   const showEmptySections=state.filter==='all'&&!state.query;
-  panel.innerHTML=(window.AuroCommunityNews?.markup((data.news||[]).filter(matches))||'')+section('Community conversations',discussions,'discussions',showEmptySections)+section('Announcements, reports & newsletters',announcements,'announcements',showEmptySections);
+  panel.innerHTML=(window.AuroCommunityNews?.markup((data.news||[]).filter(matches))||'')+section('Community conversations',discussions,'discussions',showEmptySections)+section('Reports and newsletters',announcements,'announcements',showEmptySections);
   const newsletter=state.query&&['all','Newsletter'].includes(state.filter)?window.AuroNewsletterSearch?.markup(state.query)||'':'';
   if(!announcements.length&&!discussions.length&&!showEmptySections&&!newsletter)panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
   panel.innerHTML+=newsletter;

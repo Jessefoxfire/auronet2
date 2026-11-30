@@ -35,15 +35,15 @@ export function createExternalNews({reactionEmojis,HttpError,json,readBody,exact
  }
  async function enrich(env,stories){
   if(!env.EVENT_AI_BRIDGE_SECRET)return;
-  const due=stories.filter(s=>!s.previewCheckedAt||Date.now()-s.previewCheckedAt>86400000).slice(0,2);
+  const due=stories.filter(s=>s.summaryVersion!==1||!s.previewCheckedAt||Date.now()-s.previewCheckedAt>86400000).slice(0,2);
   await Promise.all(due.map(async story=>{
    const now=Date.now(),lease=await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(auronet_settings.value AS INTEGER)<? RETURNING key').bind('news-preview:'+story.id,String(now+60000),now).first();if(!lease)return;
-   let update={previewCheckedAt:now};
+   let update={previewCheckedAt:now,summaryVersion:1};
    try{
     const response=await (env.EXTERNAL_NEWS_STORY_FETCH||fetch)('https://auronet2-private.vercel.app/api/news-story',{method:'POST',headers:{Authorization:'Bearer '+env.EVENT_AI_BRIDGE_SECRET,'Content-Type':'application/json'},body:JSON.stringify({url:story.url,title:story.title}),redirect:'manual',signal:AbortSignal.timeout(25000)});
     if(!response.ok)throw Error('Preview unavailable');const input=JSON.parse(await readFeed(response,900000));
     const original=new URL(input.originalUrl);if(original.protocol!=='https:'||original.username||original.password)throw Error('Invalid original link');
-    update={...update,relevant:input.relevant!==false,originalUrl:original.href,mention:typeof input.mention==='string'&&/\bauroville\b/i.test(input.mention)?input.mention.slice(0,350):story.mention||null,mentionSource:['article','description'].includes(input.mentionSource)?input.mentionSource:story.mentionSource||null};
+    update={...update,summary:typeof input.summary==='string'&&['article','description'].includes(input.summarySource)?input.summary.replace(/\s+/g,' ').trim().slice(0,300)||null:story.summary||null,summarySource:typeof input.summary==='string'&&['article','description'].includes(input.summarySource)?input.summarySource:story.summarySource||null,relevant:input.relevant!==false,originalUrl:original.href,mention:typeof input.mention==='string'&&/\bauroville\b/i.test(input.mention)?input.mention.slice(0,350):story.mention||null,mentionSource:['article','description'].includes(input.mentionSource)?input.mentionSource:story.mentionSource||null};
     if(input.image&&['image/jpeg','image/png','image/webp'].includes(input.image.mime)&&typeof input.image.base64==='string'&&input.image.base64.length<=900000){const raw=Uint8Array.from(atob(input.image.base64),c=>c.charCodeAt(0)),mime=input.image.mime,valid=mime==='image/jpeg'?raw[0]===255&&raw[1]===216&&raw[2]===255:mime==='image/png'?raw.slice(0,8).join(',')==='137,80,78,71,13,10,26,10':new TextDecoder().decode(raw.slice(0,4))==='RIFF'&&new TextDecoder().decode(raw.slice(8,12))==='WEBP';if(valid&&raw.length<=650000){await env.BUCKET.put('news-images/'+story.id,raw,{httpMetadata:{contentType:mime}});update.image='/news-media/'+story.id;update.imageMime=mime;}}
    }catch{} // The article link and community discussion remain usable when a publisher blocks previews.
    const old=await env.DB.prepare('SELECT payload FROM auronet_news_stories WHERE id=?').bind(story.id).first();if(old)await persist(env,[{...JSON.parse(old.payload),...update}]);
