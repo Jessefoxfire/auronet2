@@ -15,3 +15,11 @@ test('Paste button and keyboard image pasting use the same attachment flow, pres
 test('Clipboard errors explain the upload or keyboard-paste fallback',async()=>{
  await assert.rejects(harness().readClipboardImage(),/Ctrl\+V/);await assert.rejects(harness({read:async()=>{throw Error('NotAllowedError');}}).readClipboardImage(),/blocked/);await assert.rejects(harness({read:async()=>[{types:['text/plain']}]}).readClipboardImage(),/Copy an image/);
 });
+test('Keyboard paste accepts clipboard file items and preserves accompanying text',async()=>{
+ const editor=harness(),listeners={},attached=[],status={},file=new File(['photo'],'pasted.png',{type:'image/png'});
+ editor.bindClipboard({querySelector:()=>null,addEventListener:(name,fn)=>listeners[name]=fn},async image=>attached.push(image),status);
+ let prevented=false;const data={files:[],items:[{kind:'file',type:'image/png',getAsFile:()=>null},{kind:'file',type:'image/png',getAsFile:()=>file}],getData:()=>''};
+ listeners.paste({clipboardData:data,preventDefault(){prevented=true;}});assert.deepEqual(attached,[file]);assert.equal(prevented,true);
+ prevented=false;listeners.paste({clipboardData:{...data,getData:()=> 'Photo caption'},preventDefault(){prevented=true;}});assert.equal(attached.length,2);assert.equal(prevented,false);
+ listeners.paste({clipboardData:{files:[],items:[{kind:'file',type:'application/pdf',getAsFile(){throw Error('Do not read non-image files');}}],getData:()=>''},preventDefault(){throw Error('Do not intercept other pastes');}});assert.equal(attached.length,2);
+});
