@@ -17,3 +17,12 @@ test('Edit-post important controls are available only to admins editing public p
 test('Popular has thirty choices and support messages insert as readable text with an emoji',()=>{
  const api=editor();assert.equal(api.emojiGroups.Popular.length,30);for(const label of ['I’m with you','You’ve got this','You have my support']){const choice=api.emojiGroups.Support.find(entry=>entry[1]===label);assert.ok(choice);const input=textarea('Hello ',6);api.insertEmoji(input,choice[3]);assert.equal(input.value,'Hello '+choice[3]);}assert.ok(api.emojiMarkup(true).includes('<svg'));assert.ok(api.emojiMarkup().includes('Support'));
 });
+test('Comment favourites open immediately, category buttons populate choices, and emoji insertion keeps the panel open',()=>{
+ const api=editor(),input=textarea('Hello ',6),status={},grid={classList:{toggle(){}},innerHTML:''},buttons=Object.keys(api.emojiGroups).map(name=>({dataset:{emojiCategory:name},setAttribute(name,value){this[name]=value;}}));
+ const tools={dataset:{},open:false,querySelector:selector=>selector==='.message-emoji-grid'?grid:status,querySelectorAll:()=>buttons,addEventListener(){}},form={querySelector:selector=>selector==='[data-message-emojis]'?tools:selector==='textarea[name="text"]'?input:null};
+ api.bindEmoji(form);assert.equal(tools.open,true);assert.match(grid.innerHTML,/Laughing/);assert.equal(buttons[0]['aria-pressed'],'true');
+ buttons.find(button=>button.dataset.emojiCategory==='Nature').onclick();assert.match(grid.innerHTML,/Lotus/);
+ grid.onclick({target:{closest:()=>({dataset:{messageEmoji:'🪷'},hasAttribute:()=>false})}});assert.equal(input.value,'Hello 🪷');assert.equal(tools.open,true);
+ buttons.find(button=>button.dataset.emojiCategory==='Support').onclick();assert.match(grid.innerHTML,/You have my support/);
+ assert.match(api.emojiMarkup(),/data-message-emojis open/);assert.match(api.emojiMarkup(),/>Favourites<\/button>/);assert.doesNotMatch(api.emojiMarkup(true),/data-message-emojis open/);
+});
