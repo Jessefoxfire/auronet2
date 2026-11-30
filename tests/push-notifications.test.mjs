@@ -20,6 +20,16 @@ test('Push configuration and subscriptions are encrypted, stable, validated and 
   const rows=h.sqlite.prepare("SELECT value FROM auronet_settings WHERE key LIKE 'push-sub:%' OR key='push-vapid-keys'").all();assert.ok(rows.every(row=>!row.value.includes('fcm.googleapis.com')&&!row.value.includes('privateKey')));assert.equal((await h.request('/api/push',{},{})).status,401);
  }finally{h.sqlite.close();}
 });
+test('Device registration and ownership transfer respect D1’s 50-byte LIKE pattern limit',async()=>{
+ const h=harness(),database=h.env.DB;
+ h.env.DB={...database,prepare(sql){const statement=database.prepare(sql);if(!/\bLIKE\s+\?/i.test(sql))return statement;return {...statement,bind(...values){if(values.some(value=>typeof value==='string'&&Buffer.byteLength(value)>50))throw Error('D1_ERROR: LIKE or GLOB pattern too complex');statement.bind(...values);return this;}};}};
+ try{const {a,b}=await members(h),device=await subscription('shared-browser'),register=(session,who)=>h.request('/api/push/subscribe',{method:'POST',token:session.csrfToken,data:{subscription:device,app:'main'}},who);
+  let response=await register(a,owner);assert.equal(response.status,200,await response.clone().text());
+  response=await register(b,other);assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await(await h.request('/api/push')).json()).devices.length,0);
+  const mine=(await(await h.request('/api/push',{},other)).json()).devices;assert.equal(mine.length,1);assert.equal(mine[0].endpoint,device.endpoint);
+ }finally{h.sqlite.close();}
+});
 test('A test push is encrypted and uses modern VAPID; expired subscriptions are removed',async()=>{
  const h=harness();try{const {a}=await members(h),device=await enable(h,a),sent=[];h.env.PUSH_FETCH=async(url,options)=>{sent.push({url,options});return new Response('',{status:201});};let response=await h.request('/api/push/test',{method:'POST',token:a.csrfToken,data:{endpoint:device.endpoint}});assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).state,'Sent');assert.equal(sent.length,1);assert.equal(sent[0].url,device.endpoint);assert.equal(sent[0].options.redirect,'manual');const headers=new Headers(sent[0].options.headers);assert.equal(headers.get('content-encoding'),'aes128gcm');assert.match(headers.get('authorization'),/^vapid t=/);assert.ok(new Uint8Array(sent[0].options.body).length>1000);assert.ok(!Buffer.from(sent[0].options.body).toString().includes('Phone notifications are working'));const message=await decodePush(device,sent[0].options.body);assert.equal(message.app,'social');assert.equal(message.url,'/aurosocial/');assert.equal(message.body,'Phone notifications are working on this device.');
   h.env.PUSH_FETCH=async()=>new Response('',{status:410});response=await h.request('/api/push/test',{method:'POST',token:a.csrfToken,data:{endpoint:device.endpoint}});assert.equal(response.status,503);assert.equal((await(await h.request('/api/push')).json()).devices.length,0);

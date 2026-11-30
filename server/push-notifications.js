@@ -33,7 +33,8 @@ export function createPushNotifications({HttpError,json,readBody,exactFields,enc
     exactFields(input,['subscription','app']);if(!['main','social'].includes(input.app))throw new HttpError(400,'Choose the Auronet app for this device.');
     const value=subscription(input.subscription);stage='identify-device';const hash=await digest(env,value.endpoint),key='push-sub:'+member.id+':'+hash;
     stage='read-devices';const prior=await devices(env,member.id);if(prior.length>=6&&!prior.some(device=>device.key===key))throw new HttpError(400,'Six devices are already connected. Turn off notifications on an older device first.');
-    stage='check-ownership';const duplicates=await env.DB.prepare('SELECT key FROM auronet_settings WHERE key LIKE ?').bind('push-sub:%:'+hash).all();
+    // D1 limits LIKE patterns to 50 bytes; compare the full endpoint hash literally.
+    stage='check-ownership';const duplicates=await env.DB.prepare("SELECT key FROM auronet_settings WHERE key >= 'push-sub:' AND key < 'push-sub;' AND substr(key,-?)=?").bind(hash.length+1,':'+hash).all();
     for(const row of duplicates.results)if(row.key!==key)await env.DB.prepare('DELETE FROM auronet_settings WHERE key=?').bind(row.key).run();
     stage='encrypt-device';const payload=await encrypt(env,{memberId:member.id,app:input.app,subscription:value,createdAt:Date.now()},key);
     stage='save-device';await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,payload).run();
