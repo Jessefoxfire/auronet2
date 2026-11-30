@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 test('The announcements section keeps a compact heading when empty and offers Add post in its top-right controls',()=>{
- const source=fs.readFileSync('web/app.js','utf8').split('function empty(')[0],context={document:{querySelector(){return {};},querySelectorAll(){return [];}},window:{AuroSecurity:{session:{role:'User'}}}};vm.runInNewContext(source+';globalThis.sectionForTest=section;',context);const empty=context.sectionForTest('Reports and newsletters',[],'announcements',true);assert.match(empty,/section-add-post/);assert.match(empty,/\/compose\/\?type=Announcement/);assert.ok(!empty.includes('empty-state'));assert.ok(!empty.includes('No posts yet'));
+ const source=fs.readFileSync('web/app.js','utf8').split('function empty(')[0],context={document:{querySelector(){return {};},querySelectorAll(){return [];}},window:{AuroSecurity:{session:{role:'User'}}}};vm.runInNewContext(source+';globalThis.sectionForTest=section;',context);const empty=context.sectionForTest('Reports and newsletters',[],'announcements',true);assert.match(empty,/section-add-post/);assert.match(empty,/\/compose\/\?type=Report/);assert.ok(!empty.includes('empty-state'));assert.ok(!empty.includes('No posts yet'));
  const row=context.sectionForTest('Reports and newsletters',[{id:'issue-1158',title:'News & Notes · Issue 1158',author:'News & Notes',type:'Newsletter',date:'19 Nov 2026',url:'/news-notes/?issue=1158'}],'announcements',true);assert.match(row,/News &amp; Notes · Issue 1158/);assert.match(row,/href="\/news-notes\/\?issue=1158"/);assert.match(row,/1 posts/);
 });
 test('General posts show a contextual Publish button and attached-image thumbnails',()=>{
@@ -12,9 +12,9 @@ test('General posts show a contextual Publish button and attached-image thumbnai
 
 test('Main-board conversations exclude social and source news while retaining both in their own sections',()=>{
  const source=fs.readFileSync('web/app.js','utf8').split('function paintManagedPosts(){')[1].split('window.refreshManagedContent=')[0];
- const posts=[{id:'social',type:'Blog',visibility:'Public'},{id:'news',type:'News',visibility:'Public'},{id:'conversation',type:'General',visibility:'Public'},{id:'private',type:'General',visibility:'Private'}].map(post=>({...post,updatedAt:Date.now()}));
+ const posts=[{id:'social',type:'Blog',visibility:'Public'},{id:'news',type:'News',visibility:'Public'},{id:'announcement',type:'Announcement',visibility:'Public'},{id:'report',type:'Report',visibility:'Public'},{id:'newsletter',type:'Newsletter',visibility:'Public'},{id:'conversation',type:'General',visibility:'Public'},{id:'private',type:'General',visibility:'Private'}].map(post=>({...post,updatedAt:Date.now()}));
  const context={data:{},postsReady:true,managedPosts:posts,snapshotGroupPosts:[],renderSidebar(){},render(){},window:{dispatchEvent(){}},CustomEvent:class{},Intl,Date};vm.runInNewContext('(function(){'+source+')();',context);
- assert.deepEqual(Array.from(context.data.discussions,post=>post.id),['conversation']);assert.deepEqual(Array.from(context.data.news,post=>post.id),['news']);assert.equal(context.data.allContent.length,4);
+ assert.deepEqual(Array.from(context.data.discussions,post=>post.id),['conversation']);assert.deepEqual(Array.from(context.data.news,post=>post.id),['news','announcement']);assert.deepEqual(Array.from(context.data.announcements,post=>post.id),['report','newsletter']);assert.equal(context.data.allContent.length,7);
 });
 
 test('News uses compact source-attributed rows with thumbnails and no full-story preview',()=>{
