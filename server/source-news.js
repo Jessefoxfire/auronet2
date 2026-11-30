@@ -3,8 +3,16 @@ export function createSourceNews({HttpError,json,readBody,exactFields,textField,
  const prefix='news-source:';
  const nameKey=value=>value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
  const groupSource=group=>({id:group.id,kind:'group',groupId:group.id,name:group.name,description:group.description||'',website:'',image:group.image||'',version:group.version});
- async function list(env){const {results}=await env.DB.prepare('SELECT key,value FROM auronet_settings WHERE key LIKE ? ORDER BY key LIMIT 100').bind(prefix+'%').all(),saved=await Promise.all(results.map(async row=>({id:row.key.slice(prefix.length),...await decrypt(env,row.value,row.key)}))),names=new Set(saved.map(source=>nameKey(source.name))),ids=new Set(saved.map(source=>source.id));return [...saved,...(await groupRecords(env)).filter(group=>!names.has(nameKey(group.name))&&!ids.has(group.id)).map(groupSource)].sort((a,b)=>a.name.localeCompare(b.name));}
- async function get(env,id){if(!/^[a-f0-9-]{36}$/.test(id||''))throw new HttpError(400,'Choose a news source.');const key=prefix+id,row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();if(!row){const group=(await groupRecords(env)).find(group=>group.id===id);if(group)return groupSource(group);throw new HttpError(404,'This news source is unavailable.');}return {id,...await decrypt(env,row.value,key)};}
+ async function catalog(env){
+  const {results}=await env.DB.prepare('SELECT key,value FROM auronet_settings WHERE key LIKE ? ORDER BY key LIMIT 100').bind(prefix+'%').all(),saved=await Promise.all(results.map(async row=>({id:row.key.slice(prefix.length),...await decrypt(env,row.value,row.key)}))),byName=new Map(saved.map(source=>[nameKey(source.name),source])),identities=new Map(saved.map(source=>[source.id,source])),sources=[...saved];
+  // Older posts may still reference a group hidden by a matching saved source.
+  // Keep those IDs resolvable to the current publisher instead of its old snapshot.
+  for(const group of await groupRecords(env)){if(identities.has(group.id))continue;const source=byName.get(nameKey(group.name));identities.set(group.id,source||groupSource(group));if(!source)sources.push(identities.get(group.id));}
+  return {sources:sources.sort((a,b)=>a.name.localeCompare(b.name)),identities};
+ }
+ async function list(env){return (await catalog(env)).sources;}
+ async function resolve(env){return (await catalog(env)).identities;}
+ async function get(env,id){if(!/^[a-f0-9-]{36}$/.test(id||''))throw new HttpError(400,'Choose a news source.');const source=(await resolve(env)).get(id);if(!source)throw new HttpError(404,'This news source is unavailable.');return source;}
  async function api(request,env,user,path,requestId,ctx){
   if(user.isPublic)throw new HttpError(403,'An approved account is required.');
   if(path==='/api/news-sources'&&request.method==='GET')return json({sources:await list(env)});
@@ -28,5 +36,5 @@ export function createSourceNews({HttpError,json,readBody,exactFields,textField,
   if(ctx?.waitUntil)ctx.waitUntil(managementBackup(env,user).catch(()=>console.error('Source backup needs attention.')));else await managementBackup(env,user);
   return json({source:{id,...source}},creating?201:200);
  }
- return {api,list,get};
+ return {api,list,get,resolve};
 }

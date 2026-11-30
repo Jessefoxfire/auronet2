@@ -472,7 +472,7 @@ function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'|
 function publicPost(record,user){const {ownerId,bulkImportHash,...post}=record;return {...post,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
 async function publicPosts(env,records,user){
  const owners=[...new Set(records.map(post=>post.ownerId).filter(Boolean))],actors=new Map(await Promise.all(owners.map(async id=>[id,await digest(env,id)]))),avatars=await profileService.readMany(env,[...actors.values()]);
- const sources=records.some(record=>record.sourceId)?new Map((await sourceNewsService.list(env)).map(source=>[source.id,source])):new Map();
+ const sources=records.some(record=>record.sourceId)?await sourceNewsService.resolve(env):new Map();
  return records.map(record=>{const source=sources.get(record.sourceId)||record.source;return {...publicPost(record,user),...(source?{author:source.name,source,authorAvatar:source.image?{kind:'upload',src:source.image}:{kind:'initial'}}:{authorAvatar:avatars.get(actors.get(record.ownerId))||{kind:'initial'}})};});
 }
 async function publicPostWithAvatar(env,record,user){return (await publicPosts(env,[record],user))[0];}
