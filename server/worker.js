@@ -1,3 +1,4 @@
+import {createTranslation} from './translation.js';
 import {createSuggestionSummaries} from './suggestion-summaries.js';
 import {createStoryImport} from './story-import.js';
 import {createSourceNews} from './source-news.js';
@@ -179,6 +180,7 @@ const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField,m
 const externalNews=createExternalNews({reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
+const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
@@ -233,6 +235,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
+    else if(path==='/api/translate')response=await translationService.api(request,env,user);
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx);if(request.method==='POST'&&response.status<400)env.__activityActions.push(path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):'post.react');}
     else if(path==='/api/suggestions/community')response=await suggestionSummaries.community(request,env,user,ctx);
     else if(path==='/api/suggestions/mine')response=await suggestionSummaries.mine(request,env,user);
