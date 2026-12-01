@@ -104,6 +104,24 @@ test('Applications require community, country and a recognised community status 
 const creatingAdmin={'oai-authenticated-user-id':'creating-admin','oai-authenticated-user-email':'owner@example.test'};
 async function creatingAdminSession(h){h.env.RESIDENT_ACCESS='enabled';return (await h.request('/api/session',{identity:creatingAdmin})).json();}
 const managedUser={name:'Amy',email:'amy@example.test',role:'User',status:'Approved',groups:[],password:'A simple shared password'};
+test('Admin password reset emails the stored member address without exposing passwords, changing access or replacing the admin session',async()=>{
+ const h=context();try{const admin=await creatingAdminSession(h),added=await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:managedUser}),member=(await added.json()).member,before=h.sqlite.prepare('SELECT * FROM auronet_members WHERE id=?').get(member.id),cookie=h.jar.get('__Host-auronet-account');
+ const response=await h.request('/api/admin/users/'+member.id+'/reset-password',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{version:member.version,confirm:true}});assert.equal(response.status,200,await response.clone().text());const result=await response.json();assert.equal(result.ok,true);assert.match(result.message,/amy@example\.test/);assert.deepEqual(h.requests.filter(r=>r.action==='accounts:sendOobCode').map(r=>r.data),[{requestType:'PASSWORD_RESET',email:managedUser.email}]);assert.equal(h.requests.filter(r=>r.action==='accounts:resetPassword').length,0);assert.equal(h.jar.get('__Host-auronet-account'),cookie);assert.deepEqual(h.sqlite.prepare('SELECT * FROM auronet_members WHERE id=?').get(member.id),before);assert.ok(!JSON.stringify(result).includes(managedUser.password));
+ for(const table of ['auronet_settings','auronet_members','auronet_audit'])assert.ok(!JSON.stringify(h.sqlite.prepare('SELECT * FROM '+table).all()).includes(managedUser.password));
+ }finally{h.close();}
+});
+test('Admin reset requires CSRF, confirmation and current member version, ignores client email overrides and limits repeated sends',async()=>{
+ const h=context();try{const admin=await creatingAdminSession(h),added=await h.request('/api/admin/users',{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:managedUser}),member=(await added.json()).member,path='/api/admin/users/'+member.id+'/reset-password',data={version:member.version,confirm:true};
+ assert.equal((await h.request(path,{method:'POST',identity:creatingAdmin,data})).status,403);
+ assert.equal((await h.request(path,{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{...data,confirm:false}})).status,400);
+ assert.equal((await h.request(path,{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{...data,version:0}})).status,409);
+ assert.equal((await h.request(path,{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data:{...data,email:'other@example.test'}})).status,400);
+ assert.equal(h.requests.filter(r=>r.action==='accounts:sendOobCode').length,0);
+ for(let i=0;i<3;i++)assert.equal((await h.request(path,{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data})).status,200);
+ assert.equal((await h.request(path,{method:'POST',identity:creatingAdmin,csrf:admin.csrfToken,data})).status,429);assert.equal(h.requests.filter(r=>r.action==='accounts:sendOobCode').length,3);
+ const cfg=await config(h);assert.equal((await h.request('/api/auth/sign-in',{method:'POST',csrf:cfg.csrfToken,data:{email:managedUser.email,password:managedUser.password}})).status,200);const session=await(await h.request('/api/session')).json();assert.equal((await h.request(path,{method:'POST',csrf:session.csrfToken,data})).status,403);assert.equal(h.requests.filter(r=>r.action==='accounts:sendOobCode').length,3);
+ }finally{h.close();}
+});
 test('Admin creates an approved login without switching their session; the person signs in directly and passwords stay out of storage',async()=>{
  const h=context();try{
   const admin=await creatingAdminSession(h),before=h.jar.get('__Host-auronet-account');

@@ -170,7 +170,7 @@ const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decr
 const notificationService=createNotifications({encrypt,decrypt});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
-const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin}=createNativeAuth({joinSurvey,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
 const newsSyncMcp=createNewsSync({newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
@@ -669,6 +669,17 @@ async function managementBackup(env,user){
 async function managementApi(request,env,user,privateData,path,requestId,ctx){
  requireAdmin(user);const method=request.method,groups=await availableGroups(env,privateData);
  if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
+ const passwordReset=path.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/);
+ if(passwordReset){
+  if(method!=='POST')throw new HttpError(405,'Use POST.');
+  const input=await readBody(request,500);exactFields(input,['version','confirm']);if(input.confirm!==true)throw new HttpError(400,'Confirm sending the password-reset email.');
+  const target=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(passwordReset[1]).first();if(!target)throw new HttpError(404,'Member not found.');
+  if(!user.isOwner&&(target.id==='owner'||target.role==='Admin'||target.is_moderator)&&target.id!==user.memberId)throw new HttpError(403,'Only the site owner can reset another administrator’s password.');
+  if(!Number.isSafeInteger(input.version)||input.version!==target.version)throw new HttpError(409,'This user changed. Refresh the user list before sending a reset email.');
+  await rateLimit(env,user,'admin-password-reset',20,3600);await rateLimit(env,{id:'reset-member:'+target.id},'password-reset',3,3600);
+  await nativePasswordResetEmail(env,target.email);await audit(env,user,'member.password-reset','success',requestId);
+  return json({ok:true,message:'Password reset requested for '+target.email+'. If this email has a sign-in account, the user will receive a link to choose a new password.'});
+ }
  if((path==='/api/admin/users'&&method==='POST')||(/^\/api\/admin\/users\/[^/]+$/.test(path)&&method==='PUT')){
   const input=await readBody(request);exactFields(input,['name','email','role','status','groups','version','confirmAdmin','password','sendWelcome']);
   const name=textField(input.name,100,true),email=textField(input.email,254,true).toLowerCase();

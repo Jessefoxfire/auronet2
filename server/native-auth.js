@@ -95,6 +95,9 @@ async function nativeVerifyCsrf(request,env){
 }
 function nativeEmail(value){if(typeof value!=='string'||value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw new HttpError(400,'Enter a valid email address.');return value.trim().toLowerCase();}
 function nativePassword(value){if(typeof value!=='string'||value.length<6||value.length>128)throw new HttpError(400,'Use a password with 6 to 128 characters.');return value;}
+async function nativePasswordResetEmail(env,email){
+ try{await nativeFirebase(env,'accounts:sendOobCode',{requestType:'PASSWORD_RESET',email:nativeEmail(email)});}catch(error){if(error.status===503)throw new HttpError(503,'Password recovery is temporarily unavailable. Please try again.');if(!['EMAIL_NOT_FOUND','INVALID_EMAIL'].includes(error.firebaseCode))throw new HttpError(503,'Password recovery is temporarily unavailable. Please try again.');}
+}
 async function nativeProvisionLogin(env,{email,password,name}){
  const data={email:nativeEmail(email),password:nativePassword(password),returnSecureToken:true};let account;
  try{account=await nativeFirebase(env,'accounts:signUp',data);}catch(error){if(error.firebaseCode==='EMAIL_EXISTS')throw new HttpError(409,'This email already has a sign-in account. Use password recovery for that account.');throw error;}
@@ -155,7 +158,7 @@ async function nativeAuthApi(request,env,path,ctx,invitation){
  }
  if(path==='/api/auth/reset-password'){
   exactFields(input,['email']);const email=nativeEmail(input.email);await rateLimit(env,rateUser,'password-reset',5,3600);
-  try{await nativeFirebase(env,'accounts:sendOobCode',{requestType:'PASSWORD_RESET',email});}catch(error){if(error.status===503)throw error;if(!['EMAIL_NOT_FOUND','INVALID_EMAIL'].includes(error.firebaseCode))throw new HttpError(503,'Password recovery is temporarily unavailable.');}
+  await nativePasswordResetEmail(env,email);
   return json({ok:true,message:'If an account matches that address, a password-reset email has been sent.'});
  }
  if(path==='/api/auth/resend-verification'){
@@ -171,5 +174,5 @@ async function nativeAuthApi(request,env,path,ctx,invitation){
  throw new HttpError(404,'Not found.');
 }
 
-return {nativeAuthorize,nativeAuthApi,nativeProvisionLogin};
+return {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail};
 }
