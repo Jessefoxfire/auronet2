@@ -183,7 +183,7 @@ const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
-const emailStories=createEmailStories({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,validateDraft,getSource:sourceNewsService.get,audit,rateLimit,notifications:memberNotifications,managementBackup,listPublished:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,100).map(p=>({id:p.id,title:p.title,sourceName:p.source?.name||p.author||''}))});
+const emailStories=createEmailStories({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,validateDraft,keyBytes,getSource:sourceNewsService.get,audit,rateLimit,notifications:memberNotifications,managementBackup,listPublished:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,100).map(p=>({id:p.id,title:p.title,sourceName:p.source?.name||p.author||''}))});
 const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
@@ -213,6 +213,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   try{
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
+   else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
