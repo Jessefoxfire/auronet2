@@ -1,6 +1,7 @@
 import {createTranslation} from './translation.js';
 import {createSuggestionSummaries} from './suggestion-summaries.js';
 import {createStoryImport} from './story-import.js';
+import {createEmailStories} from './email-stories.js';
 import {createSourceNews} from './source-news.js';
 import {createPushNotifications} from './push-notifications.js';
 import {createNotifications} from './notifications.js';
@@ -173,7 +174,6 @@ const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textFie
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
-const newsSyncMcp=createNewsSync({newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit});
 const moderationService=createModeration({joinSurvey,notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField,managementBackup});
@@ -183,6 +183,8 @@ const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
+const emailStories=createEmailStories({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,validateDraft,getSource:sourceNewsService.get,audit,rateLimit,notifications:memberNotifications,managementBackup,listPublished:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,100).map(p=>({id:p.id,title:p.title,sourceName:p.source?.name||p.author||''}))});
+const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
@@ -248,6 +250,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/survey-results'&&request.method==='GET'){requireAdmin(user);response=json(await joinSurvey.results(env));}
     else if(path==='/api/admin/story-import')response=await storyImportService.api(request,env,user,requestId,ctx);
+    else if(path==='/api/admin/email-stories'||path.startsWith('/api/admin/email-stories/'))response=await emailStories.api(request,env,user,path,requestId,ctx);
     else if(path==='/api/my-posts'&&request.method==='GET'){
      const posts=await publicPosts(env,(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published'),user),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
     }

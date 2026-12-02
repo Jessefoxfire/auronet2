@@ -15,9 +15,9 @@
    try{
     await window.AuroSecurity.request('/api/suggestions',{method:'POST',data});
     id=crypto.randomUUID();sent=true;form.elements.text.value='';form.elements.text.placeholder='Share another idea…';currentDialog.querySelector('#suggestion-title').textContent='Got any more suggestions?';submit.textContent='Suggestion sent!';submit.classList.add('is-saved');status.textContent='Suggestion sent!';
-    if(!form.querySelector('.suggestion-return')){const view=document.createElement('button');view.type='button';view.className='suggestion-return';view.textContent='View suggestions';view.onclick=()=>{currentDialog.close();open();};form.querySelector('footer').append(view);}
+    currentDialog.close();
    }catch(error){status.textContent=error.message;submit.textContent='Send suggestion';}
-   finally{busy=false;submit.disabled=false;fields.forEach(field=>field.disabled=false);if(sent)form.elements.text.focus();}
+   finally{busy=false;submit.disabled=false;fields.forEach(field=>field.disabled=false);if(sent&&currentDialog.isConnected)form.elements.text.focus();}
   };
   dialog.showModal();form.elements.text.focus();
  }
