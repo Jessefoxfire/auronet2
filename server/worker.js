@@ -508,11 +508,15 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(match[1],'content').first(),old=row?await decrypt(env,row.payload,'record:content:'+match[1]):null;
  if(!old||!canManagePost(old,user)||old.status!=='Published')throw new HttpError(404,'Post not found.');
- const input=await readBody(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','images','video','link','important','type','sourceId']);
+ const input=await readBody(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','images','video','link','important','type','sourceId',...(old.emailStory?['summary','attribution','storyDate','imageAlt','imageCredit','linkLabel']:[])]);
  if(!Number.isSafeInteger(input.version)||input.version!==row.version)throw new HttpError(409,'This post changed. Reload before saving.');
  let data;if(match[2]){if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this post.');data={...old,status:'Archived'};}
  else{const media=Object.fromEntries(['image','images','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));if(input.images===undefined&&input.image!==undefined&&input.image!==(old.image||''))media.images=undefined;data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','images','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));if(input.important!==undefined){requireAdmin(user);if(typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important&&old.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');data.priority=input.important?'Top story':'Normal';}}
  if(!match[2]){
+  if(old.emailStory){
+   const {editorNote,...presentation}=emailStories.presentation({...old,...input});Object.assign(data,presentation);data.summary=textField(input.summary??old.summary??'',4000,true);data.imageAlt=textField(input.imageAlt??old.imageAlt??'',300);data.imageCredit=textField(input.imageCredit??old.imageCredit??'',300);if(data.image&&(!data.imageAlt||!data.imageCredit))throw new HttpError(400,'Add an image description and credit.');
+   let body=data.body;for(const label of new Set([old.attribution,data.attribution].filter(Boolean))){const suffix='\n\nSource: '+label;if(body.endsWith(suffix))body=body.slice(0,-suffix.length);}data.body=textField(body+'\n\nSource: '+data.attribution,20000,true);
+  }
   if(input.type!==undefined){
    if(!['General','Discussion','Question','Announcement','Report','Newsletter','Good news','Blog','News'].includes(input.type))throw new HttpError(400,'Choose a valid section for this post.');
    if(input.type==='News'){requireAdmin(user);if(old.visibility!=='Public')throw new HttpError(400,'Only public posts can appear in News.');}
