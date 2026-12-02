@@ -182,7 +182,7 @@ const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
-const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
+const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications,photos:carouselService});
 const emailStories=createEmailStories({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,validateDraft,keyBytes,cleanJpeg:carouselService.cleanJpeg,listSources:sourceNewsService.list,getSource:sourceNewsService.get,audit,rateLimit,notifications:memberNotifications,managementBackup,listPublished:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,100).map(p=>({id:p.id,title:p.title,sourceName:p.source?.name||p.author||''}))});
 const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
@@ -251,6 +251,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/survey-results'&&request.method==='GET'){requireAdmin(user);response=json(await joinSurvey.results(env));}
     else if(path==='/api/admin/story-import')response=await storyImportService.api(request,env,user,requestId,ctx);
+    else if(path==='/api/admin/story-import/detect')response=await storyImportService.detect(request,env,user,requestId);
     else if(path==='/api/admin/email-stories'||path.startsWith('/api/admin/email-stories/'))response=await emailStories.api(request,env,user,path,requestId,ctx);
     else if(path==='/api/my-posts'&&request.method==='GET'){
      const posts=await publicPosts(env,(await ownedRecords(env,user,'content')).filter(p=>p.status==='Published'),user),events=(await ownedRecords(env,user,'event')).filter(e=>e.status==='Published').map(e=>publicEvent(e,user));response=json({posts,events});
