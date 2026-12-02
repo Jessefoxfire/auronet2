@@ -57,3 +57,29 @@ test('An editorial removal hides cached and refreshed copies, including a syndic
   h.env.EXTERNAL_NEWS_FETCH=async()=>new Response('<rss>'+item('NEWLINK','Auroville &amp; its community')+item('DEF456','Auroville architecture','Sat, 21 Nov 2026 08:00:00 GMT')+'</rss>');h.sqlite.prepare("UPDATE auronet_settings SET value='0' WHERE key='external-news-refresh-until'").run();const updated=await (await h.request('/api/external-news')).json();assert.deepEqual(updated.stories.map(s=>s.id),[stories[1].id]);
  }finally{h.sqlite.close();}
 });
+
+test('Only admins can delete and restore stories; deletion hides the story and media while retaining community responses',async()=>{
+ const h=harness();try{const {admin,user}=await sessions(h),first=await(await h.request('/api/external-news')).json(),story=first.stories[0],path='/api/external-news/'+story.id;
+ assert.equal(story.canDelete,true);assert.equal((await(await h.request('/api/external-news',{},member)).json()).stories[0].canDelete,false);
+ await h.request(path+'/reactions',{method:'POST',token:user.csrfToken,data:{emoji:'❤️'}},member);await h.request(path+'/comments',{method:'POST',token:user.csrfToken,data:{text:'Preserve this comment'}},member);
+ const stored=JSON.parse(h.sqlite.prepare('SELECT payload FROM auronet_news_stories WHERE id=?').get(story.id).payload);stored.image='/news-media/'+story.id;stored.imageMime='image/jpeg';h.sqlite.prepare('UPDATE auronet_news_stories SET payload=? WHERE id=?').run(JSON.stringify(stored),story.id);await h.env.BUCKET.put('news-images/'+story.id,'image');
+ assert.equal((await h.request(path+'/delete',{method:'POST',data:{confirm:true}})).status,403);
+ assert.equal((await h.request(path+'/delete',{method:'POST',token:user.csrfToken,data:{confirm:true}},member)).status,403);
+ assert.equal((await h.request(path+'/delete',{method:'POST',token:admin.csrfToken,data:{confirm:false}})).status,400);
+ assert.equal((await h.request(path+'/delete',{method:'POST',token:admin.csrfToken,data:{confirm:true}})).status,200);
+ assert.ok(!(await(await h.request('/api/external-news')).json()).stories.some(s=>s.id===story.id));assert.equal((await h.request(path)).status,404);assert.equal((await h.request(stored.image)).status,404);
+ assert.equal((await h.request(path+'/reactions',{method:'POST',token:user.csrfToken,data:{emoji:'👍'}},member)).status,404);assert.equal((await h.request(path+'/comments')).status,404);
+ assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_news_comments WHERE story_id=?').get(story.id).n,1);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_news_reactions WHERE story_id=?').get(story.id).n,1);
+ assert.equal((await h.request(path+'/restore',{method:'POST',token:user.csrfToken,data:{confirm:true}},member)).status,403);assert.equal((await h.request(path+'/restore',{method:'POST',token:admin.csrfToken,data:{confirm:true}})).status,200);
+ const restored=await(await h.request(path,{},member)).json();assert.equal(restored.story.canDelete,false);assert.equal(restored.comments[0].text,'Preserve this comment');assert.equal(restored.reactions.counts['❤️'],1);assert.equal((await h.request(stored.image)).status,200);assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM auronet_audit WHERE action IN ('news.remove','news.restore')").get().n,2);
+ }finally{h.sqlite.close();}
+});
+
+test('Admin deletion survives RSS refreshes, syndicated IDs, source outages and late preview writes',async()=>{
+ const h=harness();try{const {admin}=await sessions(h),story=(await(await h.request('/api/external-news')).json()).stories[0],path='/api/external-news/'+story.id;
+ h.env.EVENT_AI_BRIDGE_SECRET='test-secret';let finish;h.env.EXTERNAL_NEWS_STORY_FETCH=async(url,options)=>{const {url:article}=JSON.parse(options.body);if(article===story.url)await new Promise(resolve=>finish=resolve);return Response.json({originalUrl:'https://publisher.example/story',summary:'A community story mentioning Auroville.',summarySource:'article'});};await h.request('/api/external-news');assert.equal(typeof finish,'function');
+ assert.equal((await h.request(path+'/delete',{method:'POST',token:admin.csrfToken,data:{confirm:true}})).status,200);finish();await Promise.all(h.tasks);assert.ok(!(await(await h.request('/api/external-news')).json()).stories.some(s=>s.id===story.id));
+ const replacement='<rss>'+item('NEWLINK','AUROVILLE &amp; its community')+item('DEF456','Auroville architecture')+'</rss>',alias=(await parseAurovilleNews(replacement)).find(s=>s.url.endsWith('/NEWLINK'));h.env.EXTERNAL_NEWS_FETCH=async()=>new Response(replacement);h.sqlite.prepare("UPDATE auronet_settings SET value=json_set(value,'$.checkedAt',0) WHERE key='external-news-feed'").run();h.sqlite.prepare("UPDATE auronet_settings SET value='0' WHERE key='external-news-refresh-until'").run();let result=await(await h.request('/api/external-news')).json();assert.ok(!result.stories.some(s=>s.id===story.id||s.id===alias.id));assert.equal((await h.request('/api/external-news/'+alias.id)).status,404);
+ h.env.EXTERNAL_NEWS_FETCH=async()=>{throw Error('Offline');};h.sqlite.prepare("UPDATE auronet_settings SET value=json_set(value,'$.checkedAt',0) WHERE key='external-news-feed'").run();h.sqlite.prepare("UPDATE auronet_settings SET value='0' WHERE key='external-news-refresh-until'").run();result=await(await h.request('/api/external-news')).json();assert.ok(!result.stories.some(s=>s.id===story.id||s.id===alias.id));await Promise.all(h.tasks);
+ }finally{h.sqlite.close();}
+});
