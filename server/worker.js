@@ -183,7 +183,7 @@ const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications});
-const emailStories=createEmailStories({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,validateDraft,keyBytes,getSource:sourceNewsService.get,audit,rateLimit,notifications:memberNotifications,managementBackup,listPublished:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,100).map(p=>({id:p.id,title:p.title,sourceName:p.source?.name||p.author||''}))});
+const emailStories=createEmailStories({HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,validateDraft,keyBytes,cleanJpeg:carouselService.cleanJpeg,listSources:sourceNewsService.list,getSource:sourceNewsService.get,audit,rateLimit,notifications:memberNotifications,managementBackup,listPublished:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,100).map(p=>({id:p.id,title:p.title,sourceName:p.source?.name||p.author||''}))});
 const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,notifications:memberNotifications,newsletterSearch,authorize,readBody,json,HttpError,eventRecords,validateEvent,saveRecord,audit,managementBackup,rateLimit});
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
@@ -500,7 +500,7 @@ async function postPhotoUpload(request,env,user,requestId){
 async function postPhotoMedia(env,user,path){
  if(!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(path))throw new HttpError(404,'Image not found.');
  const visible=(await records(env,'content')).some(p=>postImages(p).includes(path)&&canReadContent(user,p))||!user.isPublic&&(await sourceNewsService.list(env)).some(source=>source.image===path);
- if(!visible&&(user.isPublic||!(await listDrafts(env,user)).some(d=>postImages(d).includes(path))))throw new HttpError(404,'Image not found.');
+ if(!visible&&!await emailStories.canReadImage(env,user,path)&&(user.isPublic||!(await listDrafts(env,user)).some(d=>postImages(d).includes(path))))throw new HttpError(404,'Image not found.');
  const object=await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Image not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});
 }
 async function memberPostApi(request,env,user,path,requestId,ctx){
