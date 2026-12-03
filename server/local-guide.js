@@ -18,19 +18,20 @@ export function createLocalGuide({HttpError,json,readBody,exactFields,textField,
   const id=crypto.randomUUID(),now=Date.now(),payload=await encrypt(env,{...data,author:u.name},'guide:'+id);
   const result=await env.DB.prepare("INSERT OR IGNORE INTO auronet_guide (id,owner_actor,payload,status,version,source_key,created_at,updated_at,published_at) SELECT ?,?,?,?,1,?,?,?,? WHERE (SELECT COUNT(*) FROM auronet_guide)<2000").bind(id,u.actor,payload,publish&&!sourceKey?'Published':'Pending',sourceKey||id,now,now,publish&&!sourceKey?now:0).run();return result.meta.changes?id:null;
  }
- async function sync(env,u){
+ async function sync(env,u,webSuggestions){
   await rateLimit(env,u,'guide-scan-hour',12,3600);let added=0;const {results:known}=await env.DB.prepare('SELECT source_key FROM auronet_guide').all(),seen=new Set(known.map(r=>r.source_key));
+  for(const item of webSuggestions.slice(0,50)){const sourceKey='web:'+item.key;if(seen.has(sourceKey))continue;const data=validate(Object.fromEntries(['title','kind','provider','description','location','mapUrl','website','phone','email','images'].map(k=>[k,item[k]])));if(await insert(env,u,{...data,sourceUrl:item.sourceUrl,sourceLabel:item.sourceLabel,researchedAt:item.researchedAt,researchNote:item.researchNote},sourceKey))added++;}
   const {results}=await env.DB.prepare("SELECT id,payload FROM auronet_market_listings WHERE status='Active' ORDER BY created_at DESC LIMIT 200").all();
   for(const row of results){if(seen.has('market:'+row.id))continue;const p=await decrypt(env,row.payload,'market:'+row.id);if(p.kind==='Buy')continue;if(await insert(env,u,{title:p.title,description:p.description,kind:'Product',provider:p.sellerName||'',location:p.location||'',phone:p.phone||'',email:p.email||'',website:'',mapUrl:'',images:[],sourceUrl:'/buy-sell-donate/?listing='+row.id,sourceLabel:'Marketplace listing'},'market:'+row.id))added++;}
   for(const p of await listContent(env)){
    if(seen.has('post:'+p.id))continue;
    if(!/\b(shop|store|buy|sale|products?|services?|repair|plumb|electrician|carpenter|delivery|bakery|restaurant|grocer|workshop|massage|therapy)\b/i.test((p.title||'')+' '+(p.body||'')))continue;
    if(await insert(env,u,{title:(p.title||'Community recommendation').slice(0,120),description:(p.body||'').slice(0,3000),kind:/\b(service|repair|plumb|electrician|carpenter|massage|therapy)\b/i.test((p.title||'')+' '+(p.body||''))?'Service':'Product',provider:'',location:'',mapUrl:'',website:'',phone:'',email:'',images:[],sourceUrl:'/posts/'+p.id+'/',sourceLabel:'Community post'},'post:'+p.id))added++;
-  }return json({added});
+  }const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM auronet_guide WHERE status='Pending' AND source_key<>id").first();return json({added,pending:pending.n});
  }
- async function api(request,env,u,path,requestId){
+ async function api(request,env,u,path,requestId,webSuggestions=[]){
   allowed(u);const admin=u.role==='Admin',url=new URL(request.url);
-  if(path==='/api/local-guide/sync'&&request.method==='POST'){if(!admin)throw new HttpError(403,'Administrator access is required.');exactFields(await readBody(request),[]);return sync(env,u);}
+  if(path==='/api/local-guide/sync'&&request.method==='POST'){if(!admin)throw new HttpError(403,'Administrator access is required.');exactFields(await readBody(request),[]);return sync(env,u,webSuggestions);}
   if(path==='/api/local-guide/photo'&&request.method==='POST'){
    await rateLimit(env,u,'guide-photo-hour',20,3600);const form=await photos.readForm(request);if([...form.keys()].some(k=>k!=='photo')||form.getAll('photo').length!==1)throw new HttpError(400,'Choose one photo.');const file=form.get('photo');if(!file||file.type!=='image/jpeg'||typeof file.arrayBuffer!=='function'||file.size>1572864)throw new HttpError(400,'Choose a prepared photo under 1.5 MB.');const bytes=photos.cleanJpeg(new Uint8Array(await file.arrayBuffer())),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join(''),key='guide-media/'+hash+'.jpg';await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});return json({image:'/'+key},201);
   }

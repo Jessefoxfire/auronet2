@@ -251,7 +251,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/local-guide/assist')response=await marketplaceService.interpret(request,env,user,requestId,{guide:true});
-    else if(path==='/api/local-guide'||path.startsWith('/api/local-guide/'))response=await localGuide.api(request,env,user,path,requestId);
+    else if(path==='/api/local-guide'||path.startsWith('/api/local-guide/'))response=await localGuide.api(request,env,user,path,requestId,privateData.localGuideSuggestions||[]);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/survey-results'&&request.method==='GET'){requireAdmin(user);response=json(await joinSurvey.results(env));}
     else if(path==='/api/admin/story-import')response=await storyImportService.api(request,env,user,requestId,ctx);
