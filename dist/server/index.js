@@ -1956,16 +1956,17 @@ function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFie
   if(!result.meta.changes){await env.BUCKET.delete(key);throw new HttpError(409,'The directory changed. Reload before importing.');}
   cachedKey=null;task=null;await audit(env,user,'directory.import','success',requestId);return json({revision,counts:next.counts,copiedAt:next.copiedAt},201);
  }
- async function importPhotos(request,env,user,requestId){
-  if(user.isPublic||user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');
-  if(request.method==='GET')return json({importedCount:Object.keys(await sourcePhotos(env)).length});
+ async function importPhotos(request,env,user,requestId,service=false){
+  if(!service&&(user.isPublic||user.role!=='Admin'))throw new HttpError(403,'Administrator access is required.');
+  if(!service&&request.method==='GET')return json({importedCount:Object.keys(await sourcePhotos(env)).length});
   if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
-  await rateLimit(env,user,'directory-photo-import',100,3600);
+  if(!service)await rateLimit(env,user,'directory-photo-import',100,3600);
   const input=await readBody(request,4*1024*1024);exactFields(input,['batch']);const sealed=input.batch;
   if(!sealed||typeof sealed!=='object'||Array.isArray(sealed))throw new HttpError(400,'Choose a prepared encrypted photo batch.');exactFields(sealed,['v','kind','count','payload']);
   if(sealed.v!==1||sealed.kind!=='profile-photos'||typeof sealed.payload!=='string'||sealed.payload.length>3600000||!Number.isInteger(sealed.count)||sealed.count<1||sealed.count>50)throw new HttpError(400,'Choose a valid encrypted photo batch.');
   if(!env.AIIS_DIRECTORY_IMPORT_KEY)throw new HttpError(503,'The directory import key is not configured.');
-  let batch;try{batch=await decrypt({DATA_ENCRYPTION_KEY:env.AIIS_DIRECTORY_IMPORT_KEY},sealed.payload,'aiis-directory-photos-v1');}catch{throw new HttpError(400,'This photo batch could not be verified.');}
+  let batch;try{batch=await decrypt({DATA_ENCRYPTION_KEY:env.AIIS_DIRECTORY_IMPORT_KEY},sealed.payload,service?'aiis-directory-photos-service-v1':'aiis-directory-photos-v1');}catch{throw new HttpError(400,'This photo batch could not be verified.');}
+  if(service){if(!Number.isFinite(batch.expiresAt)||batch.expiresAt<Date.now()||batch.expiresAt>Date.now()+30*60000)throw new HttpError(401,'The encrypted photo-copy authorization expired.');user={id:'directory-photo-copy',actor:'directory-photo-copy',role:'Admin'};await rateLimit(env,user,'directory-photo-import',100,3600);}
   if(!Array.isArray(batch.photos)||batch.photos.length!==sealed.count)throw new HttpError(400,'The photo batch is incomplete.');
   const data=await load(env),records=new Map(data.people.map(r=>[r.id,r])),seen=new Set(),prepared=[];
   for(const item of batch.photos){
@@ -1975,11 +1976,11 @@ function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFie
    const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join(''),path='/directory-source-media/'+item.id+'/'+hash+'.jpg';prepared.push({id:item.id,path,bytes});
   }
   const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(sourcePhotosKey).first(),current=row?await decrypt(env,row.value,sourcePhotosKey):{},next={...current};let added=0;
-  for(const item of prepared){if(next[item.id]!==item.path){await env.BUCKET.put(item.path.slice(1).replace('directory-source-media/','directory-source-photos/'),item.bytes,{httpMetadata:{contentType:'image/jpeg'}});next[item.id]=item.path;added++;}}
+  const changed=prepared.filter(item=>next[item.id]!==item.path);for(let i=0;i<changed.length;i+=5)await Promise.all(changed.slice(i,i+5).map(item=>env.BUCKET.put(item.path.slice(1).replace('directory-source-media/','directory-source-photos/'),item.bytes,{httpMetadata:{contentType:'image/jpeg'}})));for(const item of changed)next[item.id]=item.path;added=changed.length;
   if(added){const value=await encrypt(env,next,sourcePhotosKey),result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,sourcePhotosKey,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(sourcePhotosKey,value).run();if(!result.meta.changes)throw new HttpError(409,'The photo import changed. Retry this batch.');}
   await audit(env,user,'directory.photos.import','success',requestId);return json({added,importedCount:Object.keys(next).length});
  }
- return {api,importApi,media,importPhotos};
+ return {api,importApi,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
 }
 
 function createLocalGuide({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos,listContent}){
@@ -2480,6 +2481,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   try{
    request=await gatewayRequest(request,env);
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
+   else if(url.pathname==='/api/directory-photo-copy')response=await memberDirectory.photoCopy(request,env,requestId);
    else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
