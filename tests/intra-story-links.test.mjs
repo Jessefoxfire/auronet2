@@ -1,0 +1,9 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+function helpers(){const context={window:{location:{origin:'https://www.auronet2.com'}},URL};vm.runInNewContext(fs.readFileSync('web/post-editor.js','utf8'),context);return context.window.AuroPostEditor;}
+const id='acfd158c-f7fb-4083-8741-44f75a190242';
+test('Pasted links to Auronet stories use local navigation, including older hostnames and comment anchors',()=>{const h=helpers();for(const origin of ['https://www.auronet2.com','https://auronet2.com','https://auronet2-private.vercel.app','https://auronet-community-recreation.indispirit.chatgpt.site']){assert.equal(h.internalHref(origin+'/news/'+id+'/#comments'),'/news/'+id+'/#comments');}const html=h.textMarkup('Read https://www.auronet2.com/news/'+id+'/#comments.');assert.ok(html.includes('href="/news/'+id+'/#comments"'));assert.ok(html.endsWith('</a>.'));assert.ok(!html.includes('target='));});
+test('Text links escape markup and never turn external or unsafe URLs into intra-site links',()=>{const h=helpers(),html=h.textMarkup('<img src=x onerror=alert(1)> https://evil.example/posts/'+id+'/ javascript:alert(1)');assert.match(html,/&lt;img/);assert.ok(!html.includes('<img'));assert.ok(!html.includes('<a '));for(const value of ['javascript:alert(1)','https://www.auronet2.com.evil.example/news/'+id+'/','https://user:password@www.auronet2.com/news/'+id+'/','https://www.auronet2.com/admin/users/'])assert.equal(h.internalHref(value),null);});
+test('Related-story link fields stay on Auronet without opening a separate site',()=>{const h=helpers(),html=h.mediaMarkup({title:'Related',link:'https://auronet2-private.vercel.app/posts/'+id+'/'});assert.ok(html.includes('href="/posts/'+id+'/"'));assert.match(html,/Read related story/);assert.ok(!html.includes('data-external'));assert.ok(!html.includes('target="_blank"'));});
