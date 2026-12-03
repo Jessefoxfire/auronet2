@@ -16,10 +16,22 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
  const emails=value=>[...new Set((String(value||'').match(/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/gi)||[]).map(v=>v.toLowerCase()))];
  const entryKey=id=>'directory:entry:people:'+id;
  async function edits(env){const {results}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'directory:entry:people:%'").all();return new Map(await Promise.all(results.map(async row=>[row.key.slice('directory:entry:people:'.length),await decrypt(env,row.value,row.key)])));}
+ // Member-created entries use the same encrypted override storage as imported edits.
+ async function directoryData(env,overrides){const data=await state(env)?await load(env):{people:[],units:[],copiedAt:null};const imported=new Set(data.people.map(r=>r.id));return {...data,people:[...data.people,...[...overrides].filter(([id,edit])=>edit.created&&!imported.has(id)).map(([id])=>({id,name:'',email:'',sourceUrl:'',createdByMember:true}))]};}
+ function details(input){const fields={name:field(input.name,180,true),subtitle:field(input.subtitle,120),aliasOrType:field(input.aliasOrType,180),address:field(input.address,240),email:field(input.email,1000),phone:field(input.phone,500),photo:field(input.photo,300)};if(fields.email&&fields.email.split(/[\s,;]+/).some(v=>v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))throw new HttpError(400,'Use valid email addresses, one per line.');return fields;}
+ async function createEntry(request,env,user,requestId){
+  if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');await rateLimit(env,user,'directory-create',5,3600);
+  const overrides=await edits(env),data=await directoryData(env,overrides),who=await identity(env,user,data,overrides);
+  if(data.people.some(record=>who.owns(record)))throw new HttpError(409,'You already have a directory listing. Use Edit my listing.');
+  const input=await readBody(request,12000);exactFields(input,['name','subtitle','aliasOrType','address','email','phone','photo']);const fields=details(input);if(fields.photo)throw new HttpError(400,'Save your listing before adding a photo.');
+  const id='member-'+user.actor,key=entryKey(id),next={created:true,fields,version:1,ownerMemberId:user.memberId,updatedAt:Date.now()},value=await encrypt(env,next,key);
+  const result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();if(!result.meta.changes)throw new HttpError(409,'You already have a directory listing. Use Edit my listing.');
+  await audit(env,user,'directory.entry.create','success',requestId);return json({entry:visible({id,sourceUrl:'',createdByMember:true},next,user,{owns:()=>true})},201);
+ }
  async function identity(env,user,data,overrides){
   const member=await env.DB.prepare('SELECT email FROM auronet_members WHERE id=?').bind(user.memberId).first(),email=member?.email?.toLowerCase();
   // Match the original import, never editable contact fields or a similar name.
-  const matched=data.people.filter(r=>emails(r.email).includes(email)),own=matched.length===1?matched[0].id:null;
+  const matched=data.people.filter(r=>!r.createdByMember&&emails(r.email).includes(email)),own=matched.length===1?matched[0].id:null;
   return {owns:r=>overrides.get(r.id)?.ownerMemberId?overrides.get(r.id).ownerMemberId===user.memberId:r.id===own};
  }
  const sourcePhotosKey='directory:source-photos';
@@ -28,8 +40,8 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
  function field(value,max,required=false){if(typeof value!=='string'||value.length>max||required&&!value.trim())throw new HttpError(400,'Check the name and directory details.');return value.trim();}
  async function entryApi(request,env,user,path,requestId){
   const match=path.match(/^\/api\/directory\/people\/([A-Za-z0-9_-]{1,128})(\/photo)?$/);if(!match)throw new HttpError(404,'Directory entry not found.');
-  const data=await load(env),record=data.people.find(r=>r.id===match[1]);if(!record)throw new HttpError(404,'Directory entry not found.');
-  const overrides=await edits(env),who=await identity(env,user,data,overrides),prior=overrides.get(record.id),entry=visible(record,prior,user,who,await sourcePhotos(env));
+  const overrides=await edits(env),data=await directoryData(env,overrides),record=data.people.find(r=>r.id===match[1]);if(!record)throw new HttpError(404,'Directory entry not found.');
+  const who=await identity(env,user,data,overrides),prior=overrides.get(record.id),entry=visible(record,prior,user,who,await sourcePhotos(env));
   if(!entry.canEdit)throw new HttpError(403,'You can only edit your own directory listing. An administrator can help if your sign-in email differs from the directory.');
   if(match[2]){
    if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
@@ -41,13 +53,12 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   if(request.method==='GET')return json({entry});if(request.method!=='PUT')throw new HttpError(405,'Method not allowed.');
   await rateLimit(env,user,'directory-edit',20,3600);const input=await readBody(request,12000);exactFields(input,['version','name','subtitle','aliasOrType','address','email','phone','photo']);
   if(!Number.isSafeInteger(input.version)||input.version!==entry.version)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
-  const fields={name:field(input.name,180,true),subtitle:field(input.subtitle,120),aliasOrType:field(input.aliasOrType,180),address:field(input.address,240),email:field(input.email,1000),phone:field(input.phone,500),photo:field(input.photo,300)};
-  if(fields.email&&fields.email.split(/[\s,;]+/).some(v=>v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))throw new HttpError(400,'Use valid email addresses, one per line.');
+  const fields=details(input);
   const photoPrefix='/directory-media/'+record.id+'/'+user.actor+'/';
   if(fields.photo&&fields.photo!==entry.photo&&(!fields.photo.startsWith(photoPrefix)||!new RegExp('^'+photoPrefix+'[a-f0-9-]{36}\\.jpg$').test(fields.photo)||!await env.BUCKET.head(fields.photo.slice(1).replace('directory-media/','directory-photos/'))))throw new HttpError(400,'Upload a photo for this listing first.');
   const key=entryKey(record.id),row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();
   if(row&&(await decrypt(env,row.value,key)).version!==entry.version||!row&&entry.version!==0)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
-  const next={fields,version:entry.version+1,ownerMemberId:prior?.ownerMemberId||(who.owns(record)?user.memberId:null),updatedAt:Date.now()},value=await encrypt(env,next,key);
+  const next={...(prior?.created?{created:true}:{}),fields,version:entry.version+1,ownerMemberId:prior?.ownerMemberId||(who.owns(record)?user.memberId:null),updatedAt:Date.now()},value=await encrypt(env,next,key);
   const result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,key,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();
   if(!result.meta.changes)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
   if(entry.photo?.startsWith('/directory-media/')&&entry.photo!==fields.photo){try{await env.BUCKET.delete(entry.photo.slice(1).replace('directory-media/','directory-photos/'));}catch{}}
@@ -55,11 +66,11 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
  }
  async function media(env,user,path){allowed(user);if(path.startsWith('/directory-source-media/')){const match=path.match(/^\/directory-source-media\/([A-Za-z0-9_-]{1,128})\/[a-f0-9]{64}\.jpg$/);if(!match||(await sourcePhotos(env))[match[1]]!==path)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1).replace('directory-source-media/','directory-source-photos/'));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}const match=path.match(/^\/directory-media\/([A-Za-z0-9_-]{1,128})\/[A-Za-z0-9_-]{43}\/[a-f0-9-]{36}\.jpg$/);if(!match)throw new HttpError(404,'Photo not found.');const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(entryKey(match[1])).first();if(!row||(await decrypt(env,row.value,entryKey(match[1]))).fields.photo!==path)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1).replace('directory-media/','directory-photos/'));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
  async function api(request,env,user,path=new URL(request.url).pathname,requestId){
-  allowed(user);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
+  allowed(user);if(path==='/api/directory/people')return createEntry(request,env,user,requestId);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
   if(request.method!=='GET')throw new HttpError(405,'The copied directory is read-only.');
   const url=new URL(request.url),kind=url.searchParams.get('kind')||'people',rawPage=url.searchParams.get('page')||'1',q=(url.searchParams.get('q')||'').slice(0,200).trim(),category=(url.searchParams.get('category')||'').slice(0,200),address=(url.searchParams.get('address')||'').slice(0,200);
   if(!['people','units','all'].includes(kind)||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
-  const data=await load(env),overrides=kind!=='units'?await edits(env):new Map(),importedPhotos=kind!=='units'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),people=kind!=='units'?data.people.map(r=>index({...visible(r,overrides.get(r.id),user,who,importedPhotos),...(kind==='all'?{entryKind:'people'}:{})})):[],all=kind==='all'?[...people,...data.units.map(r=>({...r,entryKind:'units'}))]:kind==='people'?people:data.units,query=clean(q),categoryOf=r=>kind==='people'||r.entryKind==='people'?r.subtitle:r.category;
+  const overrides=await edits(env),data=await directoryData(env,overrides),importedPhotos=kind!=='units'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),people=kind!=='units'?data.people.map(r=>index({...visible(r,overrides.get(r.id),user,who,importedPhotos),...(kind==='all'?{entryKind:'people'}:{})})):[],all=kind==='all'?[...people,...data.units.map(r=>({...r,entryKind:'units'}))]:kind==='people'?people:data.units,query=clean(q),categoryOf=r=>kind==='people'||r.entryKind==='people'?r.subtitle:r.category;
   const matches=all.filter(r=>(!query||r._search.includes(query))&&(!category||categoryOf(r)===category)&&(!address||r.address===address)),pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
   return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries:matches.slice(start,start+30).map(({_search,...record})=>record),categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
  }
