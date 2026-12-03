@@ -23,3 +23,14 @@ test('Keyboard paste accepts clipboard file items and preserves accompanying tex
  prevented=false;listeners.paste({clipboardData:{...data,getData:()=> 'Photo caption'},preventDefault(){prevented=true;}});assert.equal(attached.length,2);assert.equal(prevented,false);
  listeners.paste({clipboardData:{files:[],items:[{kind:'file',type:'application/pdf',getAsFile(){throw Error('Do not read non-image files');}}],getData:()=>''},preventDefault(){throw Error('Do not intercept other pastes');}});assert.equal(attached.length,2);
 });
+test('The first event-image paste click selects a publishable image and previews it without opening autofill',async()=>{
+ let reads=0;const status={},input={value:'',files:[]},image={src:'',removeAttribute(){}},preview={hidden:true,querySelector:()=>image},button={},listeners={},nodes={'[data-event-image]':input,'[data-event-image-status]':status,'[data-event-image-preview]':preview,'[data-paste-image]':button};
+ const box={querySelector:key=>nodes[key],addEventListener:(name,fn)=>listeners[name]=fn};
+ const editor=harness({read:async()=>{reads++;return [{types:['image/png'],getType:async()=>new Blob(['photo'],{type:'image/png'})}];}});
+ const context={window:{AuroPostEditor:editor},FileReader:class{readAsDataURL(){this.result='data:image/png;base64,cGhvdG8=';this.onload();}},Image:class{naturalWidth=100;naturalHeight=100;async decode(){}},document:{createElement:()=>({getContext:()=>({fillRect(){},drawImage(){}}),toDataURL:()=> 'data:image/jpeg;base64,cHJldmlldw=='})}};
+ vm.runInNewContext(fs.readFileSync('web/event-assistant.js','utf8'),context);
+ const media=context.window.AuroEventAssistant.bindImage({querySelector:key=>key==='.event-image-editor'?box:null});
+ await button.onclick();assert.equal(reads,1);assert.equal((await media.selected()).name,'clipboard.png');assert.equal(preview.hidden,false);assert.match(status.textContent,/ready/);assert.equal(button.disabled,false);
+ input.files=[new File(['invalid'],'document.pdf',{type:'application/pdf'})];await input.onchange();await assert.rejects(media.selected(),/JPG, PNG or WebP/);
+ media.clear();assert.equal(await media.selected(),null);assert.equal(preview.hidden,true);
+});

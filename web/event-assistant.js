@@ -40,7 +40,15 @@
    graphicAutofill.onclick=()=>ai('image',graphicAutofill);
    form.addEventListener('submit',event=>{if(busy||graphicReading){event.preventDefault();event.stopImmediatePropagation();status.textContent='Wait for autofill to finish before publishing.';}},true);
   }
-  const imageInput=form.querySelector('[data-event-image]');if(imageInput)imageInput.onchange=()=>{const file=imageInput.files[0];const output=form.querySelector('[data-event-image-status]');if(!file){output.textContent='No image selected. A category icon is used for events without an image.';return;}output.textContent=file.name+' selected. It will upload when you publish the event.';attachGraphic?.(file);};
+  return bindImage(form);
+ }
+ function bindImage(form){
+  const box=form.querySelector('.event-image-editor');if(!box)return;
+  const input=box.querySelector('[data-event-image]'),output=box.querySelector('[data-event-image-status]'),preview=box.querySelector('[data-event-image-preview]');let selected=null,pending=Promise.resolve(),error='',revision=0;
+  function attach(file){if(!file)return pending;const current=++revision;output.textContent='Preparing image…';error='';pending=(async()=>{try{const data=await prepareGraphic(file);if(current!==revision)return;selected=file;preview.querySelector('img').src=data;preview.hidden=false;output.textContent=(file.name||'Clipboard graphic')+' ready. It will upload when you publish.';}catch(problem){if(current===revision){error=problem.message;output.textContent=error;}}finally{input.value='';}})();return pending;}
+  input.onchange=()=>attach(input.files[0]);window.AuroPostEditor.bindClipboard(box,attach,output);
+  return {async selected(){let task;do{task=pending;await task;}while(task!==pending);if(error)throw Error(error);return selected;},clear(){revision++;selected=null;error='';input.value='';preview.hidden=true;preview.querySelector('img').removeAttribute('src');}};
+
  }
  async function prepareGraphic(file){
   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)throw Error('Choose a JPG, PNG or WebP graphic under 8 MB.');
@@ -49,5 +57,5 @@
   for(const quality of [.88,.76,.62,.5]){const result=canvas.toDataURL('image/jpeg',quality);if(result.length<=1050000)return result;}throw Error('This graphic is too large. Crop it into smaller sections and try again.');
  }
  async function uploadImage(file){if(file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPEG, PNG or WebP image under 8 MB.');const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('The image could not be read.'));r.readAsDataURL(file);});const image=new Image();image.src=data;await image.decode();const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);let photo;for(const q of [.84,.7,.55]){photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',q));if(photo&&photo.size<=1572864)break;}if(!photo||photo.size>1572864)throw Error('Please resize this image and try again.');const form=new FormData();form.set('photo',photo,'event-photo.jpg');return window.AuroSecurity.request('/api/event-image',{method:'POST',form});}
- window.AuroEventAssistant={markup,bind,parse,uploadImage,endAfterDays,bindDates};
+ window.AuroEventAssistant={markup,bind,bindImage,parse,uploadImage,endAfterDays,bindDates};
 })();
