@@ -99,8 +99,7 @@
   }
   else if(name==='groups')html=header('Groups','Connect around what matters to you.')+window.AuroGroups.markup();
   else if(name==='directory'){
-   const text={groups:['No working groups to display.','The copied working-group list has been cleared.'],directory:['No directory entries yet.','Member details have not been added to Auronet2.'],'good-news':['No posts yet.','There are no good news or thank-you posts to display.']}[name];
-   html=header(titleMap[name],{groups:'Connect around what matters to you.',directory:'The people and places of our community.','good-news':'Small moments that make our community brighter.'}[name])+emptyPage(...text,name==='groups'?'users':'chat');
+   html=header('Directory','Find people, units and services in our community.')+window.AuroMemberDirectory.markup();
   }else if(['bazaar','buy-sell-donate'].includes(name)){
    html=header('MarketPlace','Pass things on, find what you need, and share within our community.')+window.AuroMarketplace.markup();
   }else if(name==='issues'){
@@ -121,6 +120,7 @@
   if(name==='profile')window.AuroProfile.bind();
   if(name==='notifications')window.AuroNotifications.bind();
   if(name==='news')window.AuroExternalNews.bindDetail(slug);
+  if(name==='directory')window.AuroMemberDirectory.bind(page.querySelector('.member-directory'));
   if(name==='groups')window.AuroGroups.bind(page.querySelector('.community-groups'),slug,data?.allContent||[]);
   if(name==='security')bindSecurity();
   if(['sign-in','create-account','forgot-password','account-action','account'].includes(name))window.AuroAccount.bind(name);
@@ -161,7 +161,7 @@
   document.documentElement.classList.toggle('social-context',['aurosocial','social','blogs'].includes(name));
   $('#main').hidden=!home;$('.community-banner').hidden=!home;$('.scope-bar').hidden=!home;page.hidden=home;
   $$('#main-nav a').forEach(a=>{const u=new URL(a.href);const active=u.origin===location.origin&&(home?u.pathname==='/':u.pathname.split('/').filter(Boolean)[0]===(['aurosocial','blogs','social'].includes(name)?'aurosocial':name));a.classList.toggle('active',active);active?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
-  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','bazaar','buy-sell-donate','sign-in','create-account','forgot-password','account-action','account','posts','aurosocial','social','blogs'].includes(name)||page.dataset.routeKey!==location.pathname+location.search||name==='posts'&&page.dataset.postVersion!==postVersion))renderSecondary();if(['aurosocial','social','blogs'].includes(name))window.AuroSocial.update(data?.allContent||[],postsReady);if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
+  $('.skip-link')?.setAttribute('href',home?'#main':'#local-page');if(!home&&(!['events','admin','moderation','bazaar','buy-sell-donate','sign-in','create-account','forgot-password','account-action','account','posts','directory','aurosocial','social','blogs'].includes(name)||page.dataset.routeKey!==location.pathname+location.search||name==='posts'&&page.dataset.postVersion!==postVersion))renderSecondary();if(['aurosocial','social','blogs'].includes(name))window.AuroSocial.update(data?.allContent||[],postsReady);if(!home&&$('h1',page))document.title=$('h1',page).textContent+' | Auronet2';localizeLinks();
  }
  function go(href,push=true){
   const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;const socialTarget=/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(u.pathname),socialApp=!!document.querySelector('meta[name="auronet-app"][content="social"]');if(socialTarget!==socialApp){location.assign(u.href);return;}
