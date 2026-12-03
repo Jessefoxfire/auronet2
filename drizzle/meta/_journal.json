@@ -85,6 +85,13 @@
       "when": 1796014518534,
       "tag": "0013_angry_reaction",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796250000000,
+      "tag": "0014_local_guide",
+      "breakpoints": true
     }
   ]
 }
