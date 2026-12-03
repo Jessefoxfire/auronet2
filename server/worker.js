@@ -253,6 +253,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/directory-import')response=await memberDirectory.importApi(request,env,user,requestId);
+    else if(path==='/api/admin/directory-photos')response=await memberDirectory.importPhotos(request,env,user,requestId);
     else if(path==='/api/directory'||path.startsWith('/api/directory/'))response=await memberDirectory.api(request,env,user,path,requestId);
     else if(path==='/api/local-guide/assist')response=await marketplaceService.interpret(request,env,user,requestId,{guide:true});
     else if(path==='/api/local-guide'||path.startsWith('/api/local-guide/'))response=await localGuide.api(request,env,user,path,requestId,privateData.localGuideSuggestions||[]);
@@ -361,7 +362,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(path.startsWith('/news-media/'))response=await externalNews.media(env,path);
     else if(path.startsWith('/profile-media/'))response=await profileService.media(env,path);
-    else if(path.startsWith('/directory-media/'))response=await memberDirectory.media(env,user,path);
+    else if(path.startsWith('/directory-media/')||path.startsWith('/directory-source-media/'))response=await memberDirectory.media(env,user,path);
     else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);
     else if(/^\/carousel-admin-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.adminMedia(env,path.split('/').pop().slice(0,-4));
     else if(path.startsWith('/group-media/'))response=await groupPhotoMedia(env,path);

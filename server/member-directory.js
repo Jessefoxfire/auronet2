@@ -22,12 +22,14 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   const matched=data.people.filter(r=>emails(r.email).includes(email)),own=matched.length===1?matched[0].id:null;
   return {owns:r=>overrides.get(r.id)?.ownerMemberId?overrides.get(r.id).ownerMemberId===user.memberId:r.id===own};
  }
- function visible(record,edit,user,who){const {_search,...original}=record;return {...original,...(edit?.fields||{}),version:edit?.version||0,canEdit:user.role==='Admin'||who.owns(record),updatedAt:edit?.updatedAt||null};}
+ const sourcePhotosKey='directory:source-photos';
+ async function sourcePhotos(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(sourcePhotosKey).first();return row?await decrypt(env,row.value,sourcePhotosKey):{};}
+ function visible(record,edit,user,who,importedPhotos={}){const {_search,...original}=record;return {...original,photo:importedPhotos[record.id]||'',...(edit?.fields||{}),version:edit?.version||0,canEdit:user.role==='Admin'||who.owns(record),updatedAt:edit?.updatedAt||null};}
  function field(value,max,required=false){if(typeof value!=='string'||value.length>max||required&&!value.trim())throw new HttpError(400,'Check the name and directory details.');return value.trim();}
  async function entryApi(request,env,user,path,requestId){
   const match=path.match(/^\/api\/directory\/people\/([A-Za-z0-9_-]{1,128})(\/photo)?$/);if(!match)throw new HttpError(404,'Directory entry not found.');
   const data=await load(env),record=data.people.find(r=>r.id===match[1]);if(!record)throw new HttpError(404,'Directory entry not found.');
-  const overrides=await edits(env),who=await identity(env,user,data,overrides),prior=overrides.get(record.id),entry=visible(record,prior,user,who);
+  const overrides=await edits(env),who=await identity(env,user,data,overrides),prior=overrides.get(record.id),entry=visible(record,prior,user,who,await sourcePhotos(env));
   if(!entry.canEdit)throw new HttpError(403,'You can only edit your own directory listing. An administrator can help if your sign-in email differs from the directory.');
   if(match[2]){
    if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
@@ -48,16 +50,16 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   const next={fields,version:entry.version+1,ownerMemberId:prior?.ownerMemberId||(who.owns(record)?user.memberId:null),updatedAt:Date.now()},value=await encrypt(env,next,key);
   const result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,key,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();
   if(!result.meta.changes)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
-  if(entry.photo&&entry.photo!==fields.photo){try{await env.BUCKET.delete(entry.photo.slice(1).replace('directory-media/','directory-photos/'));}catch{}}
+  if(entry.photo?.startsWith('/directory-media/')&&entry.photo!==fields.photo){try{await env.BUCKET.delete(entry.photo.slice(1).replace('directory-media/','directory-photos/'));}catch{}}
   await audit(env,user,'directory.entry.update','success',requestId);return json({entry:visible(record,next,user,who)});
  }
- async function media(env,user,path){allowed(user);const match=path.match(/^\/directory-media\/([A-Za-z0-9_-]{1,128})\/[A-Za-z0-9_-]{43}\/[a-f0-9-]{36}\.jpg$/);if(!match)throw new HttpError(404,'Photo not found.');const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(entryKey(match[1])).first();if(!row||(await decrypt(env,row.value,entryKey(match[1]))).fields.photo!==path)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1).replace('directory-media/','directory-photos/'));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
+ async function media(env,user,path){allowed(user);if(path.startsWith('/directory-source-media/')){const match=path.match(/^\/directory-source-media\/([A-Za-z0-9_-]{1,128})\/[a-f0-9]{64}\.jpg$/);if(!match||(await sourcePhotos(env))[match[1]]!==path)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1).replace('directory-source-media/','directory-source-photos/'));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}const match=path.match(/^\/directory-media\/([A-Za-z0-9_-]{1,128})\/[A-Za-z0-9_-]{43}\/[a-f0-9-]{36}\.jpg$/);if(!match)throw new HttpError(404,'Photo not found.');const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(entryKey(match[1])).first();if(!row||(await decrypt(env,row.value,entryKey(match[1]))).fields.photo!==path)throw new HttpError(404,'Photo not found.');const object=await env.BUCKET.get(path.slice(1).replace('directory-media/','directory-photos/'));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg'}});}
  async function api(request,env,user,path=new URL(request.url).pathname,requestId){
   allowed(user);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
   if(request.method!=='GET')throw new HttpError(405,'The copied directory is read-only.');
   const url=new URL(request.url),kind=url.searchParams.get('kind')||'people',rawPage=url.searchParams.get('page')||'1',q=(url.searchParams.get('q')||'').slice(0,200).trim(),category=(url.searchParams.get('category')||'').slice(0,200),address=(url.searchParams.get('address')||'').slice(0,200);
   if(!['people','units'].includes(kind)||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
-  const data=await load(env),overrides=kind==='people'?await edits(env):new Map(),who=await identity(env,user,data,overrides),all=kind==='people'?data.people.map(r=>index(visible(r,overrides.get(r.id),user,who))):data.units,query=clean(q),categoryOf=r=>kind==='people'?r.subtitle:r.category;
+  const data=await load(env),overrides=kind==='people'?await edits(env):new Map(),importedPhotos=kind==='people'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),all=kind==='people'?data.people.map(r=>index(visible(r,overrides.get(r.id),user,who,importedPhotos))):data.units,query=clean(q),categoryOf=r=>kind==='people'?r.subtitle:r.category;
   const matches=all.filter(r=>(!query||r._search.includes(query))&&(!category||categoryOf(r)===category)&&(!address||r.address===address)),pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
   return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries:matches.slice(start,start+30).map(({_search,...record})=>record),categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
  }
@@ -79,5 +81,28 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   if(!result.meta.changes){await env.BUCKET.delete(key);throw new HttpError(409,'The directory changed. Reload before importing.');}
   cachedKey=null;task=null;await audit(env,user,'directory.import','success',requestId);return json({revision,counts:next.counts,copiedAt:next.copiedAt},201);
  }
- return {api,importApi,media};
+ async function importPhotos(request,env,user,requestId){
+  if(user.isPublic||user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');
+  if(request.method==='GET')return json({importedCount:Object.keys(await sourcePhotos(env)).length});
+  if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
+  await rateLimit(env,user,'directory-photo-import',100,3600);
+  const input=await readBody(request,4*1024*1024);exactFields(input,['batch']);const sealed=input.batch;
+  if(!sealed||typeof sealed!=='object'||Array.isArray(sealed))throw new HttpError(400,'Choose a prepared encrypted photo batch.');exactFields(sealed,['v','kind','count','payload']);
+  if(sealed.v!==1||sealed.kind!=='profile-photos'||typeof sealed.payload!=='string'||sealed.payload.length>3600000||!Number.isInteger(sealed.count)||sealed.count<1||sealed.count>50)throw new HttpError(400,'Choose a valid encrypted photo batch.');
+  if(!env.AIIS_DIRECTORY_IMPORT_KEY)throw new HttpError(503,'The directory import key is not configured.');
+  let batch;try{batch=await decrypt({DATA_ENCRYPTION_KEY:env.AIIS_DIRECTORY_IMPORT_KEY},sealed.payload,'aiis-directory-photos-v1');}catch{throw new HttpError(400,'This photo batch could not be verified.');}
+  if(!Array.isArray(batch.photos)||batch.photos.length!==sealed.count)throw new HttpError(400,'The photo batch is incomplete.');
+  const data=await load(env),records=new Map(data.people.map(r=>[r.id,r])),seen=new Set(),prepared=[];
+  for(const item of batch.photos){
+   if(!item||typeof item!=='object'||Array.isArray(item))throw new HttpError(400,'Invalid profile photo.');exactFields(item,['id','sourceUrl','jpeg']);
+   const original=records.get(item.id);if(!original||original.photoSourceUrl!==item.sourceUrl||!/\.(?:jpe?g|png|webp|gif|bmp)$/i.test(item.sourceUrl)||/auroville\.png/i.test(item.sourceUrl)||seen.has(item.id)||typeof item.jpeg!=='string'||item.jpeg.length>2100000||!/^[A-Za-z0-9+/]+={0,2}$/.test(item.jpeg))throw new HttpError(400,'A photo does not match its original directory record.');
+   seen.add(item.id);let bytes;try{bytes=photos.cleanJpeg(Uint8Array.from(atob(item.jpeg),c=>c.charCodeAt(0)));}catch{throw new HttpError(400,'The photo batch contains an invalid image.');}
+   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join(''),path='/directory-source-media/'+item.id+'/'+hash+'.jpg';prepared.push({id:item.id,path,bytes});
+  }
+  const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(sourcePhotosKey).first(),current=row?await decrypt(env,row.value,sourcePhotosKey):{},next={...current};let added=0;
+  for(const item of prepared){if(next[item.id]!==item.path){await env.BUCKET.put(item.path.slice(1).replace('directory-source-media/','directory-source-photos/'),item.bytes,{httpMetadata:{contentType:'image/jpeg'}});next[item.id]=item.path;added++;}}
+  if(added){const value=await encrypt(env,next,sourcePhotosKey),result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,sourcePhotosKey,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(sourcePhotosKey,value).run();if(!result.meta.changes)throw new HttpError(409,'The photo import changed. Retry this batch.');}
+  await audit(env,user,'directory.photos.import','success',requestId);return json({added,importedCount:Object.keys(next).length});
+ }
+ return {api,importApi,media,importPhotos};
 }
