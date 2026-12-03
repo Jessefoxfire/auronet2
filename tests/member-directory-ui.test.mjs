@@ -10,3 +10,8 @@ test('Directory search uses the search field when an admin upload input is also 
  search.value='repair workshop';assert.equal(typeof search.oninput,'function');search.oninput();await new Promise(resolve=>setImmediate(resolve));assert.equal(new URL('https://test.example'+requests.at(-1)).searchParams.get('q'),'repair workshop');
  buttons[1].onclick();await new Promise(resolve=>setImmediate(resolve));assert.equal(route.dataset.routeKey,'/directory/?kind=units');assert.equal(new URL('https://test.example'+requests.at(-1)).searchParams.get('kind'),'units');assert.equal(search.value,'repair workshop');
 });
+test('Directory contact buttons use direct email and international WhatsApp links without treating local landlines as mobile numbers',()=>{
+ const context={window:{}};vm.runInNewContext(fs.readFileSync('web/member-directory.js','utf8'),context);const actions=context.window.AuroMemberDirectory.contactActions;
+ const html=actions({name:'Member',email:'one@example.test\ntwo@example.test',phone:'9486623749\n+33 6 12 34 56 78\n0044 7700 900123\n0413 2622000'});
+ assert.match(html,/href="mailto:one@example.test"/);assert.match(html,/href="mailto:two@example.test"/);assert.match(html,/https:\/\/wa.me\/919486623749/);assert.match(html,/https:\/\/wa.me\/33612345678/);assert.match(html,/https:\/\/wa.me\/447700900123/);assert.ok(!html.includes('wa.me/0413'));assert.match(html,/WhatsApp 2/);assert.match(html,/Email 2/);assert.equal(actions({name:'Member',email:'None',phone:'None'}),'');assert.equal(actions({name:'Member',email:'javascript:alert(1)',phone:'call the office'}),'');assert.ok(!actions({name:'<script>',email:'one@example.test'}).includes('<script>'));
+});
