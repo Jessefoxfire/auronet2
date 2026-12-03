@@ -50,6 +50,10 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
  }
  async function api(request,env,user,path,requestId){
   allowed(user);
+  if(path==='/api/marketplace/count'){
+   if(request.method!=='GET')throw new HttpError(405,'Method not allowed.');
+   const {results}=await env.DB.prepare("SELECT id,payload FROM auronet_market_listings WHERE status='Active' LIMIT 1000").all();let unsoldCount=0;for(const row of results)if((await decrypt(env,row.payload,'market:'+row.id)).kind==='Sell')unsoldCount++;return json({unsoldCount});
+  }
   if(path==='/api/marketplace/photo'&&request.method==='POST'){
    await rateLimit(env,user,'market-photo-hour',30,3600);await rateLimit(env,{id:'market-photos'},'market-photo-day',150,86400);
    const form=await photos.readForm(request);if([...form.keys()].some(k=>!['photo','thumbnail'].includes(k))||form.getAll('photo').length!==1||form.getAll('thumbnail').length>1)throw new HttpError(400,'Choose one photo.');
