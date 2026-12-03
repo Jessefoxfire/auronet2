@@ -97,7 +97,7 @@
    const posts=(data?.allContent||[]).filter(p=>p.visibility==='Public'&&p.type==='Good news');
    html=header(titleMap[name],'Small moments that make our community brighter.')+(posts.length?'<div class="posts-list">'+posts.map(row).join('')+'</div>':emptyPage('No posts yet','There are no posts to display.','chat'));
   }
-  else if(name==='groups')html=header('Groups','Connect around what matters to you.')+window.AuroGroups.markup();
+  else if(name==='groups')html=header('Groups','Connect around what matters to you.','',window.AuroGroups.bannerMarkup())+window.AuroGroups.markup();
   else if(name==='directory'){
    html=header('Directory','Find people, units and services in our community.')+window.AuroMemberDirectory.markup();
   }else if(['bazaar','buy-sell-donate'].includes(name)){
