@@ -239,7 +239,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/translate')response=await translationService.api(request,env,user);
-    else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx,requestId);if(request.method==='POST'&&response.status<400)env.__activityActions.push(path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):path.endsWith('/delete')?'news.remove':path.endsWith('/restore')?'news.restore':'post.react');}
+    else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx,requestId);if(request.method==='POST'&&response.status<400&&path!=='/api/external-news/preview')env.__activityActions.push(path==='/api/external-news'?'news.add':path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):path.endsWith('/delete')?'news.remove':path.endsWith('/restore')?'news.restore':'post.react');}
     else if(path==='/api/suggestions/community')response=await suggestionSummaries.community(request,env,user,ctx);
     else if(path==='/api/suggestions/mine')response=await suggestionSummaries.mine(request,env,user);
     else if(/^\/api\/suggestions\/[a-f0-9-]{36}\/summary$/.test(path))response=await suggestionSummaries.edit(request,env,user,path);
