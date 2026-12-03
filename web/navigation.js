@@ -48,8 +48,8 @@
  }
  const titleMap={news:'Auroville in the news',notifications:'Notification preferences',moderation:'Join applications','news-notes':'News & Notes',library:'Library','privacy-security':'Privacy & Security',references:'References',about:'About Auroville',groups:'Groups',blogs:'AuroSocial',social:'AuroSocial',aurosocial:'AuroSocial',bazaar:'MarketPlace','buy-sell-donate':'MarketPlace',directory:'Directory',events:'Events',admin:'Administration',guidelines:'Community guidelines',help:'Help',profile:'My profile',security:'Security & backups',drafts:'My drafts',compose:'Create a post','good-news':'Good news & thank you',issues:'Group issues',posts:'Community post',resources:'Resources'};
  function currentRoute(){const bits=location.pathname.split('/').filter(Boolean);return {name:bits[0]||'home',slug:bits[1]||''};}
- function header(title,description,parent=''){
-  return `<nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span>${parent?'<a href="/references/">References</a><span>/</span>':''}<span>${escapeHTML(title)}</span></nav><div class="local-page-heading"><div><span class="eyebrow">AUROVILLE COLLECTIVE</span><h1 tabindex="-1">${escapeHTML(title)}</h1><p>${escapeHTML(description)}</p></div>${icon('file')}</div>`;
+ function header(title,description,parent='',aside=''){
+  return `<nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span>${parent?'<a href="/references/">References</a><span>/</span>':''}<span>${escapeHTML(title)}</span></nav><div class="local-page-heading"><div><span class="eyebrow">AUROVILLE COLLECTIVE</span><h1 tabindex="-1">${escapeHTML(title)}</h1><p>${escapeHTML(description)}</p></div>${aside||icon('file')}</div>`;
  }
  function emptyPage(title,text,iconName='file'){return `<div class="local-empty">${icon(iconName)}<h2>${escapeHTML(title)}</h2><p>${escapeHTML(text)}</p><a class="local-action" href="/">Back to the community board</a></div>`;}
  function referenceCards(items){return items.map((item,i)=>`<a class="reference-card tone-${i%4}" href="${escapeHTML(item.href||'/references/'+item.slug+'/')}"><span class="reference-icon">${icon('file')}</span><span><strong>${escapeHTML(item.title)}</strong><small>Browse documents and information</small></span>${icon('chevron')}</a>`).join('');}
@@ -101,7 +101,7 @@
   else if(name==='directory'){
    html=header('Directory','Find people, units and services in our community.')+window.AuroMemberDirectory.markup();
   }else if(['bazaar','buy-sell-donate'].includes(name)){
-   html=header('MarketPlace','Pass things on, find what you need, and share within our community.')+window.AuroMarketplace.markup();
+   html=header('MarketPlace','Pass things on, find what you need, and share within our community.','',window.AuroMarketplace.bannerMarkup())+window.AuroMarketplace.markup();
   }else if(name==='issues'){
    const selected=issues.find(i=>i.url.split('/').filter(Boolean).pop()===slug);
    html=header(selected?.title||'Group issues','Updates and discussions in your groups.')+(selected?`<article class="reference-document"><p>${escapeHTML(selected.group)} · ${escapeHTML(selected.date)}</p><p>The full text of this issue has not been added to Auronet2.</p></article>`:`<div class="reference-document">${issues.map(i=>`<div class="issue-row"><span>${escapeHTML(i.group)} · ${escapeHTML(i.date)}</span><a href="${escapeHTML(localHref(i.url))}">${escapeHTML(i.title)}</a></div>`).join('')}</div>`);

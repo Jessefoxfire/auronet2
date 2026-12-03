@@ -25,8 +25,20 @@
  const cardPhoto=path=>path+'?size=card';
 
  const isSold=item=>item.kind==='Sell'&&item.status==='Completed';
+ const availableSales=listings=>listings.filter(item=>item.kind==='Sell'&&item.status==='Active');
+ function bannerMarkup(){return `<section class="market-banner-carousel" aria-label="Currently available items for sale" aria-roledescription="carousel" hidden><div class="market-banner-top"><span>Available now</span><div class="market-banner-controls"><span data-market-banner-position></span><button type="button" data-market-banner-prev aria-label="Previous item for sale">Prev</button><button type="button" data-market-banner-next aria-label="Next item for sale">Next</button><button type="button" data-market-banner-pause aria-label="Pause item carousel">Pause</button></div></div><a class="market-banner-item" data-market-banner-item><span class="market-banner-photo" data-market-banner-photo></span><span class="market-banner-copy"><strong data-market-banner-title></strong><span data-market-banner-price></span><small>View listing</small></span></a></section>`;}
+ function bindBanner(root){
+  if(!root||root.dataset.bound)return;root.dataset.bound='true';root.closest('.local-page-heading')?.classList.add('has-market-carousel');let items=[],index=0,revision=0,hovered=false,playing=!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const itemLink=root.querySelector('[data-market-banner-item]'),photo=root.querySelector('[data-market-banner-photo]'),title=root.querySelector('[data-market-banner-title]'),priceLabel=root.querySelector('[data-market-banner-price]'),position=root.querySelector('[data-market-banner-position]'),pause=root.querySelector('[data-market-banner-pause]'),previous=root.querySelector('[data-market-banner-prev]'),next=root.querySelector('[data-market-banner-next]');
+  function paint(){const item=items[index];root.hidden=!item;if(!item)return;itemLink.href='/buy-sell-donate/?listing='+encodeURIComponent(item.id);itemLink.setAttribute('aria-label',item.title+', '+price(item)+'. View listing');title.textContent=item.title;priceLabel.textContent=price(item);position.textContent=(index+1)+' / '+items.length;previous.disabled=next.disabled=pause.disabled=items.length<2;pause.textContent=playing?'Pause':'Play';pause.setAttribute('aria-label',(playing?'Pause':'Play')+' item carousel');photo.innerHTML=item.image?'<img src="'+esc(cardPhoto(item.image))+'" alt="" width="104" height="104" decoding="async">':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>';const image=photo.querySelector('img');if(image)positionPhoto(image,photoPosition(item,item.image));}
+  async function load(){if(!root.isConnected){stop();return;}const serial=++revision;try{const data=await window.AuroSecurity.request('/api/marketplace');if(serial!==revision||!root.isConnected)return;const current=items[index]?.id;items=availableSales(data.listings);index=Math.max(0,items.findIndex(item=>item.id===current));paint();}catch{if(serial===revision){items=[];paint();}}}
+  previous.onclick=()=>{if(items.length){index=(index-1+items.length)%items.length;paint();}};next.onclick=()=>{if(items.length){index=(index+1)%items.length;paint();}};pause.onclick=()=>{playing=!playing;paint();};root.addEventListener('mouseenter',()=>hovered=true);root.addEventListener('mouseleave',()=>hovered=false);
+  const timer=setInterval(()=>{if(!root.isConnected){stop();return;}if(playing&&!hovered&&!document.hidden&&!root.contains(document.activeElement)&&items.length>1){index=(index+1)%items.length;paint();}},5000);
+  function stop(){clearInterval(timer);window.removeEventListener('auronet:marketplace-changed',load);window.removeEventListener('focus',load);}
+  window.addEventListener('auronet:marketplace-changed',load);window.addEventListener('focus',load);window.AuroSecurity.ready.then(load).catch(()=>root.hidden=true);
+ }
  function bind(root){
-  if(!root)return;const grid=root.querySelector('.market-grid'),message=root.querySelector('.market-status'),search=root.querySelector('input[type=search]'),mineButton=root.querySelector('[data-mine]');const requested=new URLSearchParams(location.search).get('listing')||'';let targetId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requested)?requested:'',items=[],kind='All',mine=false,sequence=0,expiryTimer;root.querySelector('.market-shared-notice').hidden=!targetId;
+  if(!root)return;bindBanner(root.closest('#local-page')?.querySelector('.market-banner-carousel'));const grid=root.querySelector('.market-grid'),message=root.querySelector('.market-status'),search=root.querySelector('input[type=search]'),mineButton=root.querySelector('[data-mine]');const requested=new URLSearchParams(location.search).get('listing')||'';let targetId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requested)?requested:'',items=[],kind='All',mine=false,sequence=0,expiryTimer;root.querySelector('.market-shared-notice').hidden=!targetId;
   function draw(){
    const query=search.value.trim().toLocaleLowerCase(),shown=items.filter(item=>(kind==='All'||item.kind===kind)&&(!query||[item.title,item.description,item.location].join(' ').toLocaleLowerCase().includes(query)));
    message.textContent=shown.length+' listing'+(shown.length===1?'':'s')+(mine?' in your listings':'');
@@ -82,5 +94,5 @@
   }
   refresh();
  }
- window.AuroMarketplace={markup,bind,preparePhoto,populateScreenshot,photoPosition};
+ window.AuroMarketplace={markup,bind,preparePhoto,populateScreenshot,photoPosition,bannerMarkup,availableSales};
 })();
