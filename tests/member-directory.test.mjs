@@ -62,3 +62,19 @@ test('Unit photos are admin-only, tied to their unit, and stay private to approv
  r=await h.request('/api/directory/units/unit1',{method:'PUT',token:admin.csrfToken,data:{...fields,version:1,photo:''}});assert.equal(r.status,200);assert.equal((await h.request(photo,{},member)).status,404);
  }finally{h.sqlite.close();}
 });
+
+test('Labelled booking phone and email contacts persist, are searchable, and keep existing contact fields',async()=>{
+ const h=await harness();try{const {admin,user}=await sessions(h),entry=(await(await h.request('/api/directory/units/unit1')).json()).entry,contacts=[{kind:'phone',label:'Bookings',value:'0413 2622453'},{kind:'email',label:'Reservations',value:'bookings@example.test'}],fields={...editFields(entry),category:entry.category||'',scope:entry.scope||'',website:'',contacts};
+ assert.equal((await h.request('/api/directory/units/unit1',{method:'PUT',token:user.csrfToken,data:fields},member)).status,403);
+ let r=await h.request('/api/directory/units/unit1',{method:'PUT',token:admin.csrfToken,data:fields});assert.equal(r.status,200,await r.clone().text());let saved=(await r.json()).entry;assert.deepEqual(saved.contacts,contacts);assert.equal(saved.email,entry.email);assert.equal(saved.phone,entry.phone);assert.deepEqual(saved.executives,entry.executives);
+ const stored=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get('directory:entry:units:unit1').value;assert.ok(!stored.includes('bookings@example.test'));let result=await(await h.request('/api/directory?kind=units&q=Bookings',{},member)).json();assert.equal(result.total,1);assert.deepEqual(result.entries[0].contacts,contacts);
+ const oldClient={...fields,version:saved.version,name:'Updated workshop'};delete oldClient.contacts;r=await h.request('/api/directory/units/unit1',{method:'PUT',token:admin.csrfToken,data:oldClient});assert.equal(r.status,200);saved=(await r.json()).entry;assert.deepEqual(saved.contacts,contacts);
+ r=await h.request('/api/directory/units/unit1',{method:'PUT',token:admin.csrfToken,data:{...fields,version:saved.version,contacts:[contacts[1]]}});assert.equal(r.status,200);saved=(await r.json()).entry;assert.deepEqual(saved.contacts,[contacts[1]]);assert.equal(saved.phone,entry.phone);
+ }finally{h.sqlite.close();}
+});
+test('Additional contacts validate labels, kinds and values and cannot transfer personal-listing ownership',async()=>{
+ const h=await harness();try{const {user}=await sessions(h),entry=(await(await h.request('/api/directory/people/31',{},member)).json()).entry,send=contacts=>h.request('/api/directory/people/31',{method:'PUT',token:user.csrfToken,data:{...editFields(entry),contacts}},member);
+ for(const contacts of [null,{},Array.from({length:21},()=>({kind:'phone',label:'Desk',value:'9876543210'})),[{kind:'website',label:'Office',value:'https://example.test'}],[{kind:'phone',label:'Bookings',value:'call this number'}],[{kind:'email',label:'Bookings',value:'not-an-email'}],[{kind:'phone',label:'x'.repeat(81),value:'9876543210'}],[{kind:'phone',label:'Desk',value:'9876543210',ownerMemberId:'owner'}]])assert.equal((await send(contacts)).status,400);
+ const contacts=[{kind:'phone',label:'Mobile',value:'+91 9876543210'},{kind:'email',label:'Office',value:'other@example.test'}];let r=await send(contacts);assert.equal(r.status,200,await r.clone().text());let data=await(await h.request('/api/directory?q=Office',{},member)).json();assert.equal(data.ownEntryId,'31');assert.equal(data.entries[0].canEdit,true);r=await h.request('/api/directory/people/31',{method:'PUT',token:user.csrfToken,data:{...editFields(entry),version:1,contacts:[]}},member);assert.equal(r.status,200);assert.deepEqual((await r.json()).entry.contacts,[]);
+ }finally{h.sqlite.close();}
+});
