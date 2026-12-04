@@ -5,6 +5,8 @@ import worker from '../dist/server/index.js';
 import {encrypt} from '../server/worker.js';
 const {env,sqlite}=setup();
 if(process.env.AUTH_PREVIEW==='1'){env.FIREBASE_PROJECT_ID='auronet2-preview';env.FIREBASE_API_KEY='preview-only-key-not-a-real-credential';env.FIREBASE_FETCH=async(url,options)=>String(url).includes('accounts:sendOobCode')&&JSON.parse(options.body||'{}').requestType==='PASSWORD_RESET'?Response.json({}):new Response(JSON.stringify({error:{message:'PREVIEW_ONLY'}}),{status:503});}
+// Explicit local fixture: screenshot QA never calls the external AI provider.
+if(process.env.POST_GRAPHIC_PREVIEW==='1'){env.OPENAI_API_KEY='preview-only-provider-key-not-a-real-secret';env.OPENAI_FETCH=async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({title:'Community repair workshop',body:'Bring a small household item to the community repair workshop at Town Hall on Saturday at 10 am. All are welcome.',type:'Announcement',sourceName:'Community workshop',link:'',notes:'Preview fixture: review the supplied graphic before publishing.'})}]}]});}
 // Local-only fixture for reviewing a newly registered member without a real account.
 let previewMemberCookie='';
 if(process.env.MEMBER_PREVIEW==='1'){

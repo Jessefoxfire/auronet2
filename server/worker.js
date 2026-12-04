@@ -286,6 +286,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments\/[a-f0-9-]{36}\/reactions$/.test(path))response=await commentReactionsApi(request,env,user,path,requestId);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}(?:\/delete)?)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId,ctx);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/reactions$/.test(path))response=await postReactionsApi(request,env,user,path.split('/')[3],requestId,ctx);
+    else if(path==='/api/content/assist')response=await storyImportService.detect(request,env,user,requestId,true);
     else if(path==='/api/content/photo'&&request.method==='POST')response=await postPhotoUpload(request,env,user,requestId);
     else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId,ctx);
     else if(path==='/api/content'&&request.method==='POST'){
