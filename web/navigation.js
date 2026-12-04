@@ -99,7 +99,7 @@
   }
   else if(name==='groups')html=header('Groups','Connect around what matters to you.','',window.AuroGroups.bannerMarkup())+window.AuroGroups.markup();
   else if(name==='directory'){
-   html=header('Directory','Find people, units and services in our community.')+window.AuroMemberDirectory.markup();
+   html=header('Directory','Find people, units and services in our community.','',window.AuroLocalGuide.bannerMarkup()).replace('class="local-page-heading"','class="local-page-heading directory-page-heading"')+window.AuroMemberDirectory.markup();
   }else if(['bazaar','buy-sell-donate'].includes(name)){
    html=header('MarketPlace','Pass things on, find what you need, and share within our community.','',window.AuroMarketplace.bannerMarkup())+window.AuroMarketplace.markup();
   }else if(name==='issues'){
@@ -120,7 +120,7 @@
   if(name==='profile')window.AuroProfile.bind();
   if(name==='notifications')window.AuroNotifications.bind();
   if(name==='news')window.AuroExternalNews.bindDetail(slug);
-  if(name==='directory')window.AuroMemberDirectory.bind(page.querySelector('.member-directory'));
+  if(name==='directory'){window.AuroMemberDirectory.bind(page.querySelector('.member-directory'));window.AuroLocalGuide.mount(page.querySelector('#local-guide'));}
   if(name==='groups')window.AuroGroups.bind(page.querySelector('.community-groups'),slug,data?.allContent||[]);
   if(name==='security')bindSecurity();
   if(['sign-in','create-account','forgot-password','account-action','account'].includes(name))window.AuroAccount.bind(name);
