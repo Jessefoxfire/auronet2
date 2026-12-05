@@ -64,14 +64,14 @@
   const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   function renderResults(){
    results.hidden=!search.value.trim();
-   results.innerHTML=results.hidden?'':matches.map(member=>'<label class="member-reset-result"><input type="radio" name="resetChoice" value="'+esc(member.id)+'" '+(member.id===selection.value?'checked ':'')+(busy?'disabled':'')+'><span><strong>'+esc(member.name)+'</strong><small>'+esc(member.email)+'</small></span><span class="member-reset-selected" aria-hidden="true">Selected</span></label>').join('');
+   results.innerHTML=results.hidden?'':matches.map(member=>'<div class="member-reset-result"><label class="member-reset-choice"><input type="radio" name="resetChoice" value="'+esc(member.id)+'" '+(member.id===selection.value?'checked ':'')+(busy?'disabled':'')+'><span><strong>'+esc(member.name)+'</strong><small>'+esc(member.email)+'</small></span><span class="member-reset-selected" aria-hidden="true">Selected</span></label>'+(member.owner?'':'<a class="member-reset-edit" href="/admin/users/?edit='+esc(encodeURIComponent(member.id))+'#member-form" aria-label="Edit user: '+esc(member.name)+'">Edit user</a>')+'</div>').join('');
   }
   function filter(){
    const terms=normalize(search.value).trim().split(/\s+/).filter(Boolean);
    matches=terms.length?members.filter(member=>terms.every(term=>normalize(member.name+' '+member.email).includes(term))):[];
    if(!matches.some(member=>member.id===selection.value))selection.value='';
    button.disabled=busy||!selection.value;renderResults();
-   status.textContent=terms.length?(matches.length?matches.length+' '+(matches.length===1?'user':'users')+' found. Select a result above.':'No users match this name or email.') : '';
+   status.textContent=terms.length?(matches.length?matches.length+' '+(matches.length===1?'user':'users')+' found. Select a user for a reset, or choose Edit user.':'No users match this name or email.') : '';
   }
   search.oninput=filter;search.onsearch=filter;
   results.onchange=event=>{const choice=event.target;if(busy||choice.name!=='resetChoice'||!choice.checked||!matches.some(member=>member.id===choice.value))return;selection.value=choice.value;button.disabled=false;status.textContent='';};filter();

@@ -10,7 +10,7 @@ test('Password reset search matches names and email, shows result cards, clears 
  vm.runInNewContext(fs.readFileSync('web/management.js','utf8'),context);
  context.window.AuroManagement.bindPasswordReset(form,[{id:'one',name:'Renée Allen',email:'renee@example.test',version:3},{id:'two',name:'Jesse Fox',email:'booking@example.test',version:7}]);
  assert.equal(button.disabled,true);assert.equal(results.hidden,true);search.value='RENEE';search.oninput();assert.ok(results.innerHTML.includes('Renée Allen'));assert.ok(!results.innerHTML.includes('Jesse Fox'));
- assert.equal(results.hidden,false);assert.match(results.innerHTML,/type="radio"/);assert.match(results.innerHTML,/renee@example.test/);choose('one');assert.equal(button.disabled,false);
+ assert.equal(results.hidden,false);assert.match(results.innerHTML,/type="radio"/);assert.match(results.innerHTML,/renee@example.test/);assert.match(results.innerHTML,/href="\/admin\/users\/\?edit=one#member-form"/);assert.match(results.innerHTML,/Edit user: Renée Allen/);choose('one');assert.equal(button.disabled,false);
  search.value='booking@';search.oninput();assert.equal(selection.value,'');assert.equal(button.disabled,true);assert.ok(results.innerHTML.includes('Jesse Fox'));assert.ok(!results.innerHTML.includes('Renée Allen'));
  await form.onsubmit({preventDefault(){}});assert.equal(requests.length,0);
  choose('two');await form.onsubmit({preventDefault(){}});assert.equal(requests.length,1);assert.equal(requests[0].path,'/api/admin/users/two/reset-password');assert.equal(requests[0].data.version,7);assert.match(confirmations[0],/booking@example.test/);assert.equal(status.textContent,'Reset email sent.');
