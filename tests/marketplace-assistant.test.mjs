@@ -26,3 +26,13 @@ test('Populating a screenshot preserves edits made during interpretation and lea
  const result=context.window.AuroMarketplace.populateScreenshot(fields,details,before);
  assert.equal(fields.title.value,'My edited title');assert.equal(fields.email.value,'my-contact@example.test');assert.equal(fields.phone.value,details.phone);assert.equal(fields.price.value,'2500');assert.equal(result.kept,1);assert.equal(result.filled,7);
 });
+
+test('Exhausted OpenAI credit explains the billing blocker without retrying or publishing a listing',async()=>{
+ const h=await harness();let calls=0;try{
+  for(const body of [{code:'credit_balance_exhausted',error:'AI could not complete this request.'},{error:{code:'credit_balance_exhausted',type:'insufficient_quota'}}]){
+   h.env.OPENAI_FETCH=async()=>{calls++;return Response.json(body,{status:503});};
+   const result=await h.send();assert.equal(result.status,503);const text=await result.text();assert.match(text,/OpenAI API credit has run out/);assert.match(text,/listing is unchanged/);
+  }
+  assert.equal(calls,2);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_market_listings').get().n,0);assert.equal(h.objects.size,0);
+ }finally{h.sqlite.close();}
+});
