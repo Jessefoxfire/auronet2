@@ -11,7 +11,7 @@ function harness(){const store=setup();return {...store,async request(path,{meth
 async function session(h,identity=owner){const response=await h.request('/api/session',{},identity);assert.equal(response.status,200,await response.clone().text());return response.json();}
 async function memberSession(h,admin){const r=await h.request('/api/admin/users',{method:'POST',token:admin.csrfToken,data:{name:'Member',email:'member@example.test',role:'User',status:'Approved',groups:[]}});assert.equal(r.status,201);h.env.RESIDENT_ACCESS='enabled';return session(h,member);}
 async function post(h,token,extra={}){const r=await h.request('/api/content',{method:'POST',token,data:{title:'A community story',body:'The whole story.',type:'Article',visibility:'Public',group:'',...extra}});assert.equal(r.status,201,await r.clone().text());return (await r.json()).post;}
-const listing={kind:'Sell',title:'Community bicycle',description:'A useful bicycle in good condition.',price:1200.25,location:'Auroville',condition:'Good',email:'contact@example.test',phone:'',image:'',status:'Active'};
+const listing={sellerName:'Listing contact',kind:'Sell',title:'Community bicycle',description:'A useful bicycle in good condition.',price:1200.25,location:'Auroville',condition:'Good',email:'contact@example.test',phone:'+91 90000 12345',image:'',status:'Active'};
 async function create(h,token,data=listing,identity=owner){const r=await h.request('/api/marketplace',{method:'POST',token,data},identity);assert.equal(r.status,201,await r.clone().text());return (await r.json()).listing;}
 
 test('Reactions persist one choice per account, aggregate skin tones, and can be changed or removed',async()=>{const h=harness();try{const admin=await session(h),user=await memberSession(h,admin),p=await post(h,admin.csrfToken),path='/api/posts/'+p.id+'/reactions';
@@ -41,7 +41,7 @@ test('Marketplace rejects cross-account changes, missing contacts, arbitrary ima
  assert.equal((await h.request('/api/marketplace/'+own.id+'/remove',{method:'POST',token:admin.csrfToken,data:{version:1,confirm:false}})).status,400);assert.equal((await h.request('/api/marketplace/'+own.id,{method:'POST',token:admin.csrfToken,data:listing})).status,405);assert.equal((await h.request('/api/marketplace/photo')).status,404);
  const free=await create(h,admin.csrfToken,{...listing,kind:'Donate',price:42});assert.equal(free.pricePaise,0);
  }finally{h.close();}});
-test('Admins list a seller name and contact number without changing the accountable author',async()=>{
+test('Members and admins supply a contact name and phone without changing the accountable author',async()=>{
  const h=harness();try{
   const admin=await session(h),user=await memberSession(h,admin),sellerName='Community Seller',phone='+91 90000 12345';
   const item=await create(h,admin.csrfToken,{...listing,sellerName,phone,email:''});
@@ -52,7 +52,7 @@ test('Admins list a seller name and contact number without changing the accounta
   const updated=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,sellerName:'Updated Seller',phone,version:1}});
   assert.equal(updated.status,200);assert.equal((await updated.json()).listing.sellerName,'Updated Seller');
   assert.equal((await h.request('/api/marketplace',{method:'POST',token:admin.csrfToken,data:{...listing,sellerName,phone:''}})).status,400);
-  assert.equal((await h.request('/api/marketplace',{method:'POST',token:user.csrfToken,data:{...listing,sellerName,phone}},member)).status,403);
+  const memberItem=await create(h,user.csrfToken,{...listing,sellerName,phone},member);assert.equal(memberItem.sellerName,sellerName);assert.equal(memberItem.author,'Member');
  }finally{h.close();}
 });
 test('Marketplace photos strip metadata and are available only to approved members with a visible listing',async()=>{const h=harness();try{const admin=await session(h),user=await memberSession(h,admin),jpeg=fs.readFileSync('web/assets/community-together.jpg'),secret=Buffer.from('PRIVATE GPS METADATA'),tagged=Buffer.concat([jpeg.subarray(0,2),Buffer.from([255,225,0,secret.length+2]),secret,jpeg.subarray(2)]),form=new FormData();form.set('photo',new Blob([tagged],{type:'image/jpeg'}),'private-name.jpg');
@@ -155,3 +155,42 @@ test('Marketplace badge count includes only active unsold for-sale listings and 
 
 test('Sold listings stay visible for exactly three days without counting as available; editing preserves expiry and relisting resets it',async()=>{const h=harness();try{const admin=await session(h);await memberSession(h,admin);let item=await create(h,admin.csrfToken);let r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,status:'Completed',version:item.version}});item=(await r.json()).listing;assert.ok(item.soldAt);assert.equal(item.expiresAt-item.soldAt,3*86400000);assert.equal((await(await h.request('/api/marketplace',{},member)).json()).listings.length,1);assert.equal((await(await h.request('/api/marketplace/count')).json()).unsoldCount,0);r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,title:'Edited sold listing',status:'Completed',version:item.version}});let edited=(await r.json()).listing;assert.equal(edited.soldAt,item.soldAt);const row=h.sqlite.prepare('SELECT payload FROM auronet_market_listings WHERE id=?').get(item.id),stored=await decrypt(h.env,row.payload,'market:'+item.id);stored.soldAt=Date.now()-3*86400000-1;h.sqlite.prepare('UPDATE auronet_market_listings SET payload=? WHERE id=?').run(await encrypt(h.env,stored,'market:'+item.id),item.id);assert.equal((await(await h.request('/api/marketplace',{},member)).json()).listings.length,0);assert.equal((await h.request('/api/marketplace/'+item.id,{},member)).status,404);const mine=(await(await h.request('/api/marketplace?mine=1')).json()).listings[0];assert.equal(mine.status,'Removed');r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:admin.csrfToken,data:{...listing,status:'Active',version:mine.version}});item=(await r.json()).listing;assert.equal(item.soldAt,null);assert.equal((await(await h.request('/api/marketplace/count')).json()).unsoldCount,1);}finally{h.close();}});
 test('Marketplace banner carousel selects only active sale items and offers accessible controls',()=>{const context={window:{}};vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),context);const marketplace=context.window.AuroMarketplace,active={id:'sale',kind:'Sell',status:'Active'};assert.deepEqual(Array.from(marketplace.availableSales([active,{kind:'Sell',status:'Completed'},{kind:'Sell',status:'Removed'},{kind:'Donate',status:'Active'},{kind:'Buy',status:'Active'}])),[active]);const html=marketplace.bannerMarkup();assert.match(html,/Currently available items for sale/);assert.match(html,/Previous item for sale/);assert.match(html,/Next item for sale/);assert.match(html,/Pause item carousel/);});
+
+test('Marketplace requires a contact name, price, title, description and phone for members and administrators',async()=>{
+ const h=harness();try{const admin=await session(h),user=await memberSession(h,admin);
+  for(const [identity,account]of [[owner,admin],[member,user]]){
+   for(const field of ['sellerName','price','title','description','phone']){const input={...listing};delete input[field];const r=await h.request('/api/marketplace',{method:'POST',token:account.csrfToken,data:input},identity);assert.equal(r.status,400,field);}
+   for(const extra of [{sellerName:'   '},{phone:''},{price:null},{price:'123'},{publishedAt:Date.now()+86400000},{renew:'yes'}])assert.equal((await h.request('/api/marketplace',{method:'POST',token:account.csrfToken,data:{...listing,...extra}},identity)).status,400);
+   const free=await create(h,account.csrfToken,{...listing,kind:'Donate',price:0},identity);assert.equal(free.pricePaise,0);assert.equal(free.author,account.displayName);
+  }
+ }finally{h.close();}
+});
+test('Marketplace warns at day 25 and permanently removes expired posts, shared links, counts and media at day 28',async()=>{
+ const original=Date.now,base=original();let now=base;Date.now=()=>now;const h=harness();try{
+  const admin=await session(h);await memberSession(h,admin);const image='/market-media/'+ 'd'.repeat(64)+'.jpg';await h.env.BUCKET.put(image.slice(1),fs.readFileSync('web/assets/community-together.jpg'));
+  const item=await create(h,admin.csrfToken,{...listing,image});for(const kind of ['Buy','Donate'])await create(h,admin.csrfToken,{...listing,kind});
+  assert.equal(item.expiresAt,base+28*86400000);assert.equal(item.warningAt,base+25*86400000);assert.equal(item.expiresSoon,false);
+  now=base+25*86400000-1;let data=(await(await h.request('/api/marketplace/'+item.id)).json()).listing;assert.equal(data.expiresSoon,false);
+  now++;data=(await(await h.request('/api/marketplace/'+item.id)).json()).listing;assert.equal(data.expiresSoon,true);assert.equal(data.daysRemaining,3);
+  now=base+26*86400000;data=(await(await h.request('/api/marketplace/'+item.id)).json()).listing;assert.equal(data.daysRemaining,2);
+  now=base+28*86400000-1;assert.equal((await h.request('/api/marketplace/'+item.id)).status,200);
+  now++;assert.deepEqual(await(await h.request('/api/marketplace/count')).json(),{unsoldCount:0});assert.equal((await h.request('/api/marketplace/'+item.id)).status,404);assert.equal((await h.request(image)).status,404);assert.equal((await h.request(image,{},member)).status,404);assert.equal((await(await h.request('/api/marketplace?mine=1')).json()).listings.length,0);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_market_listings').get().n,0);
+ }finally{h.close();Date.now=original;}
+});
+test('Marketplace ordinary edits preserve the deadline; explicit owner renewal resets 28 days and preserves ownership',async()=>{
+ const original=Date.now,base=original();let now=base;Date.now=()=>now;const h=harness();try{
+  let admin=await session(h),user=await memberSession(h,admin);const item=await create(h,user.csrfToken,listing,member),owned=h.sqlite.prepare('SELECT owner_actor FROM auronet_market_listings WHERE id=?').get(item.id).owner_actor;
+  now+=26*86400000;user=await session(h,member);let r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:user.csrfToken,data:{...listing,title:'Edited title',version:1}},member);assert.equal(r.status,200,await r.clone().text());let edited=(await r.json()).listing;assert.equal(edited.expiresAt,base+28*86400000);assert.equal(edited.expiresSoon,true);
+  r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:user.csrfToken,data:{...listing,version:1,renew:true}},member);assert.equal(r.status,409);
+  r=await h.request('/api/marketplace/'+item.id,{method:'PUT',token:user.csrfToken,data:{...listing,title:edited.title,version:2,renew:true}},member);assert.equal(r.status,200,await r.clone().text());const renewed=(await r.json()).listing;assert.equal(renewed.publishedAt,now);assert.equal(renewed.expiresAt,now+28*86400000);assert.equal(renewed.expiresSoon,false);assert.equal(renewed.createdAt,item.createdAt);assert.equal(renewed.author,'Member');assert.equal(h.sqlite.prepare('SELECT owner_actor FROM auronet_market_listings WHERE id=?').get(item.id).owner_actor,owned);
+  admin=await session(h);const someoneElse=await create(h,admin.csrfToken);assert.equal((await h.request('/api/marketplace/'+someoneElse.id,{method:'PUT',token:user.csrfToken,data:{...listing,version:1,renew:true}},member)).status,404);
+ }finally{h.close();Date.now=original;}
+});
+test('Legacy marketplace posts use their creation date and can still be marked sold without inventing missing contacts',async()=>{
+ const h=harness();try{const admin=await session(h),user=await memberSession(h,admin),item=await create(h,user.csrfToken,listing,member),row=h.sqlite.prepare('SELECT payload FROM auronet_market_listings WHERE id=?').get(item.id),data=await decrypt(h.env,row.payload,'market:'+item.id),start=Date.now()-25*86400000;
+  delete data.publishedAt;delete data.sellerName;data.phone='';data.pricePaise=null;h.sqlite.prepare('UPDATE auronet_market_listings SET payload=?,created_at=? WHERE id=?').run(await encrypt(h.env,data,'market:'+item.id),start,item.id);
+  const viewed=(await(await h.request('/api/marketplace/'+item.id)).json()).listing;assert.equal(viewed.publishedAt,start);assert.equal(viewed.expiresSoon,true);
+  assert.equal((await h.request('/api/marketplace/'+item.id+'/complete',{method:'POST',token:admin.csrfToken,data:{version:1,author:'forged'}})).status,400);
+  const r=await h.request('/api/marketplace/'+item.id+'/complete',{method:'POST',token:user.csrfToken,data:{version:1}},member);assert.equal(r.status,200,await r.clone().text());const sold=(await r.json()).listing;assert.equal(sold.status,'Completed');assert.equal(sold.phone,'');assert.equal(sold.author,'Member');assert.equal(sold.expiresAt,start+28*86400000);assert.ok(sold.soldAt>0);
+ }finally{h.close();}
+});
