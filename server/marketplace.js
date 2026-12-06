@@ -13,7 +13,7 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
   const title=textField(input.title,120,true),description=textField(input.description,5000,true),location=textField(input.location||'',120,false),email=textField(input.email||'',254,false).toLowerCase(),phone=textField(input.phone||'',35,false),condition=textField(input.condition||'',30,false);
   if(!['Buy','Sell','Donate'].includes(input.kind)||!['','New','Like new','Good','Used'].includes(condition)||!['Active','Completed'].includes(input.status||'Active'))throw new HttpError(400,'Check the listing details.');
   if(email&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)||phone&&!/^\+?[0-9 ()-]{6,35}$/.test(phone)||!email&&!phone)throw new HttpError(400,'Add a contact email address or phone number.');
-  if(sellerName&&!phone)throw new HttpError(400,'Add the seller’s contact number.');
+  if(sellerName&&!phone)throw new HttpError(400,'Add the '+(input.kind==='Buy'?'seeker':input.kind==='Donate'?'donor':'seller')+'’s contact number.');
   if(input.price!==null&&input.price!==undefined&&(typeof input.price!=='number'||!Number.isFinite(input.price)||input.price<0||input.price>10000000))throw new HttpError(400,'Enter a valid price in rupees.');
   const images=input.images===undefined?(input.image?[input.image]:[]):input.images;
   if(!Array.isArray(images)||images.length>6||images.some(p=>typeof p!=='string'||!imagePattern.test(p))||input.image!==undefined&&(typeof input.image!=='string'||input.image&&!imagePattern.test(input.image)))throw new HttpError(400,'Choose up to six uploaded listing photos.');
