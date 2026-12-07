@@ -1,4 +1,7 @@
 {
   "enabled": true,
-  "tokenHash": "6284539e85486e30d3e2fabd7c67b76179bafb3bf4099bf82441f8616c2a50bd"
+  "tokenHash": "6284539e85486e30d3e2fabd7c67b76179bafb3bf4099bf82441f8616c2a50bd",
+  "tokenHashes": [
+    "14f5cf9d843c5aa087000fb2799c02c8a13c9f823acf667dcd91c2944b9fa54d"
+  ]
 }

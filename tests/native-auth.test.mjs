@@ -209,6 +209,20 @@ test('The instant-join link approves a new User and emails both the owner and ne
   assert.equal(sent.length,2);assert.deepEqual(sent[0].to,[h.env.APPLICATION_NOTIFY_EMAIL]);assert.match(sent[0].subject,/new member/);assert.deepEqual(sent[1].to,['instant@example.test']);assert.match(sent[1].subject,/approved/);assert.ok(!JSON.stringify(sent).includes(password));assert.ok(!JSON.stringify(h.sqlite.prepare('SELECT * FROM auronet_settings').all()).includes(token));
  }finally{h.close();}
 });
+test('Additional instant invitations preserve the original link and skip the survey only for registered tokens',async()=>{
+ const tokens=['a'.repeat(43),'b'.repeat(43)],hashes=await Promise.all(tokens.map(async token=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(byte=>byte.toString(16).padStart(2,'0')).join('')));
+ for(const enabled of [true,false]){const worker=createWorker({assets:{},routes:{},privateData:{groups:[],instantJoin:{enabled,tokenHash:hashes[0],tokenHashes:[hashes[1]]}}}),h=context(worker);try{
+  const c=await config(h);
+  for(const [index,token] of [...tokens,'c'.repeat(43)].entries()){
+   const valid=enabled&&index<2,response=await h.request('/api/auth/invite-info',{method:'POST',csrf:c.csrfToken,data:{token}});assert.equal(response.status,valid?200:400);
+   const {survey,...details}=application,email='invite-'+index+'@example.test';
+   const joined=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...details,name:'Invited member',email,password,inviteToken:token}});assert.equal(joined.status,valid?200:400,await joined.clone().text());
+   const member=h.sqlite.prepare('SELECT role,status FROM auronet_members WHERE email=?').get(email);
+   if(valid){assert.equal((await joined.json()).instantApproved,true);assert.equal(member.role,'User');assert.equal(member.status,'Approved');}else assert.equal(member,undefined);
+  }
+  assert.equal(h.accounts.size,enabled?2:0);
+ }finally{h.close();}}
+});
 test('Instant join rejects invalid, disabled and reserved identities before creating provider accounts',async()=>{
  const token='a'.repeat(43),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
  for(const enabled of [false,true]){const worker=createWorker({assets:{},routes:{},privateData:{groups:[],instantJoin:{enabled,tokenHash:hash}}}),h=context(worker);try{

@@ -116,7 +116,7 @@ async function nativeStartSession(env,credentials){
 }
 async function nativeInstantJoin(token,invitation){
  if(!invitation?.enabled||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return false;
- const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(token)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');return hash===invitation.tokenHash;
+ const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(token)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');return hash===invitation.tokenHash||Array.isArray(invitation.tokenHashes)&&invitation.tokenHashes.includes(hash);
 }
 async function nativeAuthApi(request,env,path,ctx,invitation){
  if(!env.DB||!env.BUCKET||!env.OWNER_EMAIL)throw new HttpError(503,'Security services are unavailable.');keyBytes(env);
