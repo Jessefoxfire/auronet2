@@ -262,3 +262,17 @@ test('Pinned native accounts skip repeat binding writes but still check Firebase
   h.sqlite.prepare("UPDATE auronet_members SET status='Suspended'").run();assert.equal((await(await h.request('/api/session')).json()).mode,'suspended');account.disabled=true;assert.equal((await h.request('/api/drafts')).status,401);
  }finally{h.close();}
 });
+
+test('Registration contact details are optional, encrypted, and hidden until approval',async()=>{
+ const h=context(privateMemberApp);try{
+ const c=await config(h);
+ const join=await h.request('/api/auth/sign-up',{method:'POST',csrf:c.csrfToken,data:{...application,name:'Member',email:'contact@example.test',password,contact:{share:true,whatsapp:'+1 202 555 0123',telegram:'example_contact'}}});
+ assert.equal(join.status,200,await join.clone().text());
+ assert.equal((await h.request('/api/profile/contact')).status,403);
+ const result=h.sqlite.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'member-contact:%'").get();
+ assert.ok(result);assert.doesNotMatch(result.value,/12025550123|example_contact/);
+ assert.ok(h.requests.every(call=>!JSON.stringify(call).includes('example_contact')));
+ h.sqlite.prepare("UPDATE auronet_members SET status='Approved' WHERE email='contact@example.test'").run();h.env.RESIDENT_ACCESS='enabled';
+ const p=await h.request('/api/profile/contact');assert.equal(p.status,200);assert.equal((await p.json()).contact.telegram,'example_contact');
+ }finally{h.close();}
+});

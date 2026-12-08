@@ -22,6 +22,7 @@ import {createMarketplace} from './marketplace.js';
 import {quoteOfDay} from './daily-quotes.js';
 import {createNewsSync} from './news-sync.js';
 import {createPostDocuments} from './post-documents.js';
+import {createMemberContact} from './member-contact.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -169,13 +170,14 @@ async function listBackups(env,user) {
  const response=await env.BUCKET.list({prefix:`backups/${user.actor}/`,limit:366});
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
+const memberContact=createMemberContact({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit});
 const postDocuments=createPostDocuments({HttpError,readBody,requireAdmin,rateLimit,keyBytes});
 const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
 const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decrypt,rateLimit,readBody,exactFields});
 const notificationService=createNotifications({encrypt,decrypt});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
-const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
+const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,memberContact,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
 const moderationService=createModeration({joinSurvey,notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
@@ -222,7 +224,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    else if(url.pathname==='/api/directory-photo-copy')response=await memberDirectory.photoCopy(request,env,requestId);
    else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
-   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
+   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(appShellHtml(decoder.decode(bytes),url).replace(/<script\b/g,`<script nonce="${nonce}"`));}
@@ -254,6 +256,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
     else if(path==='/api/community-stats'&&request.method==='GET'||path==='/api/community-presence'&&request.method==='POST')response=await communityStats(request,env,user);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
+    else if(path==='/api/profile/contact')response=await memberContact.myOptions(request,env,user);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/directory-import')response=await memberDirectory.importApi(request,env,user,requestId);
     else if(path==='/api/admin/directory-photos')response=await memberDirectory.importPhotos(request,env,user,requestId);
@@ -284,6 +287,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&['GET','HEAD'].includes(request.method))response=await newsletterPdf(request,env,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,await publicPosts(env,(await records(env,'content')).filter(p=>canReadContent(user,p)),user))});
+    else if(/^\/api\/posts\/[a-f0-9-]{36}(?:\/comments\/[a-f0-9-]{36})?\/contact$/.test(path))response=await postAuthorContact(request,env,user,path);
     else if(/^\/api\/posts\/[a-f0-9-]{36}(?:\/comments\/[a-f0-9-]{36})?\/document\/[a-f0-9-]{36}$/.test(path))response=await downloadPostDocument(request,env,user,path);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments\/photo$/.test(path))response=await commentPhotoUpload(request,env,user,path.split('/')[3],requestId);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments\/[a-f0-9-]{36}\/reactions$/.test(path))response=await commentReactionsApi(request,env,user,path,requestId);
@@ -493,7 +497,7 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}
-function publicPost(record,user){const {ownerId,bulkImportHash,document,...post}=record;return {...post,...(!user.isPublic&&document?{document}:{}),isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
+function publicPost(record,user){const {ownerId,bulkImportHash,document,...post}=record;return {...post,...(!user.isPublic&&document?{document}:{}),canContactAuthor:!user.isPublic&&!!ownerId&&ownerId!==user.id&&!record.source&&!record.sourceId&&!record.emailStory,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
 async function publicPosts(env,records,user){
  const owners=[...new Set(records.map(post=>post.ownerId).filter(Boolean))],actors=new Map(await Promise.all(owners.map(async id=>[id,await digest(env,id)]))),avatars=await profileService.readMany(env,[...actors.values()]);
  const sources=records.some(record=>record.sourceId)?await sourceNewsService.resolve(env):new Map();
@@ -595,6 +599,19 @@ async function commentPost(env,user,id){
  recordId(id);if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first(),post=row?await decrypt(env,row.payload,'record:content:'+id):null;if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');return post;
 }
+async function postAuthorContact(request,env,user,path){
+ if(request.method!=='GET')throw new HttpError(405,'Use GET.');
+ const [,id,commentId]=path.match(/^\/api\/posts\/([a-f0-9-]{36})(?:\/comments\/([a-f0-9-]{36}))?\/contact$/);
+ const post=await commentPost(env,user,id);
+ await rateLimit(env,user,'author-contact',24,60);
+ if(commentId){
+  const row=await env.DB.prepare("SELECT owner_actor FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,id).first();
+  if(!row)throw new HttpError(404,'Comment not found.');
+  return memberContact.authorOptions(env,user,row.owner_actor);
+ }
+ const actor=post.ownerId&&!post.source&&!post.sourceId&&!post.emailStory?await digest(env,post.ownerId):null;
+ return memberContact.authorOptions(env,user,actor);
+}
 async function downloadPostDocument(request,env,user,path){
  const [,postId,commentId,id]=path.match(/^\/api\/posts\/([a-f0-9-]{36})(?:\/comments\/([a-f0-9-]{36}))?\/document\/([a-f0-9-]{36})$/);
  const post=await commentPost(env,user,postId);
@@ -641,7 +658,7 @@ async function postCommentsApi(request,env,user,path,requestId,ctx){
  const preview=new URL(request.url).searchParams.get('preview')==='1',limit=preview?3:200;
  const [comments,total]=await Promise.all([env.DB.prepare(`SELECT * FROM auronet_post_comments WHERE post_id=? AND status='Visible' ORDER BY created_at DESC,id DESC LIMIT ${limit}`).bind(id).all(),env.DB.prepare("SELECT COUNT(*) AS count FROM auronet_post_comments WHERE post_id=? AND status='Visible'").bind(id).first()]);
  const byComment=new Map();if(!preview){const {results:reactionRows}=await env.DB.prepare("SELECT r.comment_id,r.emoji,COUNT(*) AS count,MAX(CASE WHEN r.actor=? THEN 1 ELSE 0 END) AS mine FROM auronet_comment_reactions r JOIN auronet_post_comments c ON c.id=r.comment_id WHERE c.post_id=? AND c.status='Visible' GROUP BY r.comment_id,r.emoji").bind(user.actor,id).all();for(const row of reactionRows){const state=byComment.get(row.comment_id)||{counts:{},mine:null};state.counts[row.emoji]=row.count;if(row.mine)state.mine=row.emoji;byComment.set(row.comment_id,state);}}
- const values=await Promise.all(comments.results.reverse().map(async row=>{const comment=await decrypt(env,row.payload,'post-comment:'+row.id);if(preview)return {author:comment.author,text:comment.text,createdAt:comment.createdAt};const images=Array.isArray(comment.images)?comment.images:comment.image?[comment.image]:[];return {...comment,image:images[0]||'',images,id:row.id,canEdit:row.owner_actor===user.actor,canDelete:user.role==='Admin'||row.owner_actor===user.actor,reactions:byComment.get(row.id)||{counts:{},mine:null}};}));
+ const values=await Promise.all(comments.results.reverse().map(async row=>{const comment=await decrypt(env,row.payload,'post-comment:'+row.id);if(preview)return {author:comment.author,text:comment.text,createdAt:comment.createdAt};const images=Array.isArray(comment.images)?comment.images:comment.image?[comment.image]:[];return {...comment,image:images[0]||'',images,id:row.id,canContactAuthor:!!row.owner_actor&&row.owner_actor!==user.actor,canEdit:row.owner_actor===user.actor,canDelete:user.role==='Admin'||row.owner_actor===user.actor,reactions:byComment.get(row.id)||{counts:{},mine:null}};}));
  return json({comments:values,total:Number(total.count)});
 }
 async function postReactionsApi(request,env,user,id,requestId,ctx){

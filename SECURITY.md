@@ -19,6 +19,10 @@ The `web/` directory is source, not a separate public deployment. `scripts/build
 - `DATA_ENCRYPTION_KEY` is a 32-byte base64 key held only in Sites secret configuration. `OWNER_EMAIL` is also a runtime secret. Neither is committed or delivered to the browser. This is server-managed encryption, not end-to-end encryption.
 - New drafts never use browser localStorage. Optional explicit import preserves earlier local drafts; it does not remove them from the device.
 
+## Optional member contact links
+
+Registration and My profile offer an unchecked, optional choice to share a member’s own WhatsApp number or Telegram username. Auronet2 stores the choice encrypted and keeps it separate from Firebase credentials, the directory, posts, comments and notification data. A rate-limited request for a visible post or comment checks that the reader is approved, the linked author remains approved, and that they still opted in. Imported publisher attributions do not expose the uploading administrator’s contact information. Turning sharing off removes the stored links. The external services are opened only when a reader selects one of the contact links.
+
 ## Post and comment documents
 
 Administrators may attach one PDF, XLSX or DOCX up to 3 MiB per community post or comment. Document uploads use the existing same-origin write protection, bounded body reads, type checks and rate limits. The file is stored as a private encrypted R2 object, with metadata in the encrypted post or comment. Downloads require a current approved reader and a live reference from the accessible parent post or visible comment; originals are offered as downloads, never as inline HTML. Removal, replacement or archiving stops that link from working. File checks are not malware scanning. Historical files remain private in storage.

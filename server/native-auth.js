@@ -1,4 +1,4 @@
-export function createNativeAuth({joinSurvey,notifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder}) {
+export function createNativeAuth({joinSurvey,memberContact,notifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder}) {
 // Firebase owns password storage and email actions. Only encrypted provider
 // tokens enter an HttpOnly cookie; passwords and provider tokens never enter D1.
 const nativeCookieName='__Host-auronet-account';
@@ -140,10 +140,10 @@ async function nativeAuthApi(request,env,path,ctx,invitation){
 
  if(path==='/api/auth/invite-info'){exactFields(input,['token']);if(!await nativeInstantJoin(input.token,invitation))throw new HttpError(400,'This instant-join link is invalid or no longer active.');return json({instantApproval:true});}
  if(path==='/api/auth/sign-up'||path==='/api/auth/sign-in'){
-  exactFields(input,path.endsWith('sign-up')?['name','email','password','community','country','communityStatus','notifications','inviteToken','survey']:['email','password']);
+  exactFields(input,path.endsWith('sign-up')?['name','email','password','community','country','communityStatus','notifications','inviteToken','survey','contact']:['email','password']);
   const email=nativeEmail(input.email),password=nativePassword(input.password),creating=path.endsWith('sign-up'),instant=creating&&input.inviteToken!==undefined;
   if(instant){if(!await nativeInstantJoin(input.inviteToken,invitation))throw new HttpError(400,'This instant-join link is invalid or no longer active.');const existing=await env.DB.prepare('SELECT id FROM auronet_members WHERE email=?').bind(email).first();if(existing||email===env.OWNER_EMAIL.trim().toLowerCase())throw new HttpError(409,'An account record already exists for this email. Please sign in or contact an administrator.');}
-  const survey=creating&&!instant?joinSurvey.validate(input.survey):null;
+  const survey=creating&&!instant?joinSurvey.validate(input.survey):null,contact=creating?memberContact.validate(input.contact):null;
   await rateLimit(env,rateUser,creating?'signup':'login',creating?4:12,creating?3600:900);
   await rateLimit(env,{id:'auth-email:'+email},'login',12,900);
   const name=creating?textField(input.name,100,true):'';let application=null;if(creating){application={community:textField(input.community,100,true),country:textField(input.country,100,true),communityStatus:textField(input.communityStatus,50,true)};if(!['Aurovilian','Non-Aurovilian','Citizen of the universe'].includes(application.communityStatus))throw new HttpError(400,'Choose your community status.');}let credentials;
@@ -153,8 +153,10 @@ async function nativeAuthApi(request,env,path,ctx,invitation){
   const started=await nativeStartSession(env,credentials),member=await nativeMember(env,started.account);
   if(instant){const result=await env.DB.prepare("UPDATE auronet_members SET status='Approved',version=version+1,updated_at=? WHERE id=? AND status='Pending' AND role='User' AND provider_user_id=? AND coalesce(is_moderator,0)=0").bind(Date.now(),member.id,'firebase:'+started.account.localId).run();if(!result.meta.changes)throw new HttpError(409,'This account needs administrator review.');Object.assign(member,await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(member.id).first());}
   if(survey)await joinSurvey.save(env,member.id,survey);
+  let contactSaved=true;
+  if(contact?.share)try{await memberContact.save(env,await digest(env,member.provider_user_id),member.id,contact);}catch{contactSaved=false;}
   if(creating){await env.DB.prepare('UPDATE auronet_members SET community=?,country=?,community_status=? WHERE id=?').bind(application.community,application.country,application.communityStatus,member.id).run();if(instant)await notifications.notify(env,'approved',{...member,community:application.community,country:application.country,community_status:application.communityStatus,joinMethod:'Instant-join link'},ctx);else if(member.status==='Pending')await notifications.notify(env,'received',{...member,community:application.community,country:application.country,community_status:application.communityStatus},ctx);}
-  return json({ok:true,applicationSubmitted:creating&&!instant,instantApproved:instant},200,{'set-cookie':started.cookie});
+  return json({ok:true,applicationSubmitted:creating&&!instant,instantApproved:instant,...(!contactSaved?{contactSaved:false}:{})},200,{'set-cookie':started.cookie});
  }
  if(path==='/api/auth/reset-password'){
   exactFields(input,['email']);const email=nativeEmail(input.email);await rateLimit(env,rateUser,'password-reset',5,3600);
