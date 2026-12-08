@@ -21,6 +21,7 @@ import {createLocalGuide} from './local-guide.js';
 import {createMarketplace} from './marketplace.js';
 import {quoteOfDay} from './daily-quotes.js';
 import {createNewsSync} from './news-sync.js';
+import {createPostDocuments} from './post-documents.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -168,6 +169,7 @@ async function listBackups(env,user) {
  const response=await env.BUCKET.list({prefix:`backups/${user.actor}/`,limit:366});
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
+const postDocuments=createPostDocuments({HttpError,readBody,requireAdmin,rateLimit,keyBytes});
 const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
 const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decrypt,rateLimit,readBody,exactFields});
 const notificationService=createNotifications({encrypt,decrypt});
@@ -282,6 +284,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&['GET','HEAD'].includes(request.method))response=await newsletterPdf(request,env,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,await publicPosts(env,(await records(env,'content')).filter(p=>canReadContent(user,p)),user))});
+    else if(/^\/api\/posts\/[a-f0-9-]{36}(?:\/comments\/[a-f0-9-]{36})?\/document\/[a-f0-9-]{36}$/.test(path))response=await downloadPostDocument(request,env,user,path);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments\/photo$/.test(path))response=await commentPhotoUpload(request,env,user,path.split('/')[3],requestId);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments\/[a-f0-9-]{36}\/reactions$/.test(path))response=await commentReactionsApi(request,env,user,path,requestId);
     else if(/^\/api\/posts\/[a-f0-9-]{36}\/comments(?:\/[a-f0-9-]{36}(?:\/delete)?)?$/.test(path))response=await postCommentsApi(request,env,user,path,requestId,ctx);
@@ -291,12 +294,12 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(/^\/api\/content\/[a-f0-9-]{36}(?:\/delete)?$/.test(path))response=await memberPostApi(request,env,user,path,requestId,ctx);
     else if(path==='/api/content'&&request.method==='POST'){
      await rateLimit(env,user,'publish',10,3600);
-     const input=await readBody(request);exactFields(input,['title','body','type','visibility','group','draftId','important','image','images','video','link']);
+     const {input,file}=await postDocuments.submission(request,user);exactFields(input,['title','body','type','visibility','group','draftId','important','image','images','video','link']);
      if(input.important!==undefined&&typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important){requireAdmin(user);if(input.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');}
      const data=validateDraft(Object.fromEntries(['title','body','type','visibility','group','image','images','video','link'].map(key=>[key,input[key]])),(await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
      let id=crypto.randomUUID();
      if(input.draftId){recordId(input.draftId);const draft=await env.DB.prepare('SELECT id FROM auronet_drafts WHERE id=? AND owner_id=?').bind(input.draftId,user.id).first();if(!draft)throw new HttpError(404,'Draft not found.');id=input.draftId;}
-     const saved=await saveRecord(env,user,'content',id,{...data,type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0);
+     const saved=await postDocuments.save(env,user,id,null,file,undefined,null,document=>saveRecord(env,user,'content',id,{...data,...(document?{document}:{}),type:data.type==='Article'?'General':data.type,status:'Published',priority:input.important?'Top story':'Normal',author:user.name,ownerId:user.id},0));
      await audit(env,user,'content.publish','success',requestId);
      const followUp=async()=>{if(saved.visibility==='Public')try{await memberNotifications.emit(env,{id:'post:'+id,event:input.important?'bulletins':'news',title:saved.title,path:'/posts/'+id+'/',sourceId:id});}catch{console.error('Notification queue needs attention.');}try{await managementBackup(env,user);}catch{await audit(env,user,'management.backup','failed',requestId);}};
      if(ctx?.waitUntil)ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));else await followUp();
@@ -490,7 +493,7 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}
-function publicPost(record,user){const {ownerId,bulkImportHash,...post}=record;return {...post,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
+function publicPost(record,user){const {ownerId,bulkImportHash,document,...post}=record;return {...post,...(!user.isPublic&&document?{document}:{}),isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
 async function publicPosts(env,records,user){
  const owners=[...new Set(records.map(post=>post.ownerId).filter(Boolean))],actors=new Map(await Promise.all(owners.map(async id=>[id,await digest(env,id)]))),avatars=await profileService.readMany(env,[...actors.values()]);
  const sources=records.some(record=>record.sourceId)?await sourceNewsService.resolve(env):new Map();
@@ -522,7 +525,7 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(match[1],'content').first(),old=row?await decrypt(env,row.payload,'record:content:'+match[1]):null;
  if(!old||!canManagePost(old,user)||old.status!=='Published')throw new HttpError(404,'Post not found.');
- const input=await readBody(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','images','video','link','important','type','sourceId',...(old.emailStory?['summary','attribution','storyDate','imageAlt','imageCredit','linkLabel']:[])]);
+ const {input,file}=match[2]?{input:await readBody(request),file:null}:await postDocuments.submission(request,user);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','images','video','link','important','type','sourceId','removeDocument',...(old.emailStory?['summary','attribution','storyDate','imageAlt','imageCredit','linkLabel']:[])]);
  if(!Number.isSafeInteger(input.version)||input.version!==row.version)throw new HttpError(409,'This post changed. Reload before saving.');
  let data;if(match[2]){if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this post.');data={...old,status:'Archived'};}
  else{const media=Object.fromEntries(['image','images','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));if(input.images===undefined&&input.image!==undefined&&input.image!==(old.image||''))media.images=undefined;data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','images','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));if(input.important!==undefined){requireAdmin(user);if(typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important&&old.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');data.priority=input.important?'Top story':'Normal';}}
@@ -542,7 +545,7 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
    Object.assign(data,{sourceId:source.id,source,author:source.name});
   }
  }
- const post=await saveRecord(env,user,'content',match[1],data,input.version);await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
+ const post=await postDocuments.save(env,user,match[1],null,file,input.removeDocument,old.document,document=>{delete data.document;if(document)data.document=document;return saveRecord(env,user,'content',match[1],data,input.version);});await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
  const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
  if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:await publicPostWithAvatar(env,post,user),backupPending:true});}
  return json({post:await publicPostWithAvatar(env,post,user),backupSaved:await followUp()});
@@ -592,6 +595,16 @@ async function commentPost(env,user,id){
  recordId(id);if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first(),post=row?await decrypt(env,row.payload,'record:content:'+id):null;if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');return post;
 }
+async function downloadPostDocument(request,env,user,path){
+ const [,postId,commentId,id]=path.match(/^\/api\/posts\/([a-f0-9-]{36})(?:\/comments\/([a-f0-9-]{36}))?\/document\/([a-f0-9-]{36})$/);
+ const post=await commentPost(env,user,postId);
+ let doc=post.document;
+ if(commentId){
+  const row=await env.DB.prepare("SELECT payload FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,postId).first();
+  doc=row?(await decrypt(env,row.payload,'post-comment:'+commentId)).document:null;
+ }
+ return postDocuments.download(request,env,postId,commentId,id,doc);
+}
 async function validateCommentImages(env,id,value,legacy=''){
  const images=value===undefined?(legacy?[legacy]:[]):value;if(!Array.isArray(images)||images.length>10)throw new HttpError(400,'Choose up to 10 images for this comment.');
  const unique=[...new Set(images.map(item=>textField(item,180,true)))],pattern=new RegExp('^/comment-media/'+id+'/[a-f0-9]{64}\\.jpg$');
@@ -618,12 +631,12 @@ async function postCommentsApi(request,env,user,path,requestId,ctx){
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first(),post=row?await decrypt(env,row.payload,'record:content:'+id):null;
  if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');
  if(request.method==='PUT'&&commentId&&!remove){
-  await rateLimit(env,user,'post-comment-edit',30,600);const input=await readBody(request,10000);exactFields(input,['text','image','images']);if(typeof input.text!=='string'||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');
+  await rateLimit(env,user,'post-comment-edit',30,600);const {input,file}=await postDocuments.submission(request,user,10000);exactFields(input,['text','image','images','removeDocument']);if(typeof input.text!=='string'||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');
   const old=await env.DB.prepare("SELECT payload FROM auronet_post_comments WHERE id=? AND post_id=? AND owner_actor=? AND status='Visible'").bind(commentId,id,user.actor).first();if(!old)throw new HttpError(404,'Comment not found.');
-  const comment=await decrypt(env,old.payload,'post-comment:'+commentId),images=input.images===undefined&&input.image===undefined?(Array.isArray(comment.images)?comment.images:comment.image?[comment.image]:[]):await validateCommentImages(env,id,input.images,input.image),image=images[0]||'';if(!input.text.trim()&&!images.length)throw new HttpError(400,'Write a comment or add an image.');const payload=await encrypt(env,{...comment,text:input.text.trim(),image,images,editedAt:Date.now()},'post-comment:'+commentId),result=await env.DB.prepare("UPDATE auronet_post_comments SET payload=? WHERE id=? AND post_id=? AND owner_actor=? AND status='Visible'").bind(payload,commentId,id,user.actor).run();if(!result.meta.changes)throw new HttpError(404,'Comment not found.');await audit(env,user,'post.comment.edit','success',requestId);
+  const comment=await decrypt(env,old.payload,'post-comment:'+commentId),images=input.images===undefined&&input.image===undefined?(Array.isArray(comment.images)?comment.images:comment.image?[comment.image]:[]):await validateCommentImages(env,id,input.images,input.image),image=images[0]||'';await postDocuments.save(env,user,id,commentId,file,input.removeDocument,comment.document,async document=>{if(!input.text.trim()&&!images.length&&!document)throw new HttpError(400,'Write a comment or add an attachment.');const payload=await encrypt(env,{...comment,text:input.text.trim(),image,images,document,editedAt:Date.now()},'post-comment:'+commentId),result=await env.DB.prepare("UPDATE auronet_post_comments SET payload=? WHERE id=? AND post_id=? AND owner_actor=? AND status='Visible'").bind(payload,commentId,id,user.actor).run();if(!result.meta.changes)throw new HttpError(404,'Comment not found.');});await audit(env,user,'post.comment.edit','success',requestId);
  }else if(request.method==='POST'&&(!commentId||remove)){
   if(commentId){const input=await readBody(request,64);exactFields(input,['confirm']);if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this comment.');const old=await env.DB.prepare("SELECT owner_actor FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,id).first();if(!old||user.role!=='Admin'&&old.owner_actor!==user.actor)throw new HttpError(404,'Comment not found.');await env.DB.prepare("UPDATE auronet_post_comments SET status='Removed' WHERE id=? AND post_id=?").bind(commentId,id).run();await audit(env,user,'post.comment.remove','success',requestId);}
-  else{await rateLimit(env,user,'post-comment',10,600);const input=await readBody(request,10000);exactFields(input,['text','image','images']);if(typeof input.text!=='string'||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');const images=await validateCommentImages(env,id,input.images,input.image),image=images[0]||'';if(!input.text.trim()&&!images.length)throw new HttpError(400,'Write a comment or add an image.');const cid=crypto.randomUUID(),createdAt=Date.now(),payload=await encrypt(env,{text:input.text.trim(),author:user.name,createdAt,...(images.length?{images,image}:{})},'post-comment:'+cid);await env.DB.prepare("INSERT INTO auronet_post_comments (id,post_id,owner_actor,payload,status,created_at) VALUES (?,?,?,?,'Visible',?)").bind(cid,id,user.actor,payload,createdAt).run();await audit(env,user,'post.comment.add','success',requestId);if(post.ownerId&&post.ownerId!==user.id){const work=memberNotifications.emit(env,{id:'comment:'+cid,event:'comments',title:'Someone commented on your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id}).catch(()=>console.error('Comment notification queue needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}}
+  else{await rateLimit(env,user,'post-comment',10,600);const {input,file}=await postDocuments.submission(request,user,10000);exactFields(input,['text','image','images']);if(typeof input.text!=='string'||input.text.length>2000)throw new HttpError(400,'Write a comment of up to 2,000 characters.');const images=await validateCommentImages(env,id,input.images,input.image),image=images[0]||'';if(!input.text.trim()&&!images.length&&!file)throw new HttpError(400,'Write a comment or add an attachment.');const cid=crypto.randomUUID(),createdAt=Date.now();await postDocuments.save(env,user,id,cid,file,undefined,null,async document=>{const payload=await encrypt(env,{text:input.text.trim(),author:user.name,createdAt,...(images.length?{images,image}:{}),...(document?{document}:{})},'post-comment:'+cid);await env.DB.prepare("INSERT INTO auronet_post_comments (id,post_id,owner_actor,payload,status,created_at) VALUES (?,?,?,?,'Visible',?)").bind(cid,id,user.actor,payload,createdAt).run();});await audit(env,user,'post.comment.add','success',requestId);if(post.ownerId&&post.ownerId!==user.id){const work=memberNotifications.emit(env,{id:'comment:'+cid,event:'comments',title:'Someone commented on your post',path:'/posts/'+id+'/',ownerId:post.ownerId,sourceId:id}).catch(()=>console.error('Comment notification queue needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}}
  }else if(request.method!=='GET'||commentId)throw new HttpError(405,'Use GET, POST or PUT.');
  const preview=new URL(request.url).searchParams.get('preview')==='1',limit=preview?3:200;
  const [comments,total]=await Promise.all([env.DB.prepare(`SELECT * FROM auronet_post_comments WHERE post_id=? AND status='Visible' ORDER BY created_at DESC,id DESC LIMIT ${limit}`).bind(id).all(),env.DB.prepare("SELECT COUNT(*) AS count FROM auronet_post_comments WHERE post_id=? AND status='Visible'").bind(id).first()]);

@@ -22,17 +22,20 @@ if(process.env.MEMBER_PREVIEW==='1'){
  const sealed=JSON.parse(await encrypt(env,{uid:'preview-member',email:'member@example.test',idToken:'preview-id-token',refreshToken:'preview-refresh-token',createdAt:Date.now(),tokenExpiresAt:Date.now()+3600000},'firebase-session:'+env.FIREBASE_PROJECT_ID));
  previewMemberCookie='__Host-auronet-account='+[sealed.iv,sealed.data].map(v=>v.replaceAll('+','-').replaceAll('/','_').replaceAll('=','')).join('.');
 }
+const portOption=process.argv.indexOf('--port');
+const port=portOption===-1?4173:Number(process.argv[portOption+1]);
+if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Set a valid local preview port.');
 const server=http.createServer(async(req,res)=>{
  try{
-  const origin='http://127.0.0.1:4173';if(!['127.0.0.1:4173','localhost:4173'].includes(req.headers.host)){res.writeHead(400).end();return;}
+  const origin='http://127.0.0.1:'+port;if(!['127.0.0.1:'+port,'localhost:'+port].includes(req.headers.host)){res.writeHead(400).end();return;}
   const headers=new Headers(req.headers);headers.delete('oai-authenticated-user-id');headers.delete('oai-authenticated-user-email');if(process.env.PUBLIC_PREVIEW!=='1'){headers.set('oai-authenticated-user-id','local-preview-owner');headers.set('oai-authenticated-user-email',env.OWNER_EMAIL);}
   if(previewMemberCookie)headers.set('cookie',previewMemberCookie);
-  const body=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>1700000){res.writeHead(413).end();return;}body.push(chunk);}
+  const body=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>3*1024*1024+70000){res.writeHead(413).end();return;}body.push(chunk);}
   const request=new Request(new URL(req.url,origin),{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(body)}:{})});
   const pending=[];const response=await worker.fetch(request,env,{waitUntil:p=>pending.push(p)});
   if(process.env.AUTH_DIAGNOSTICS==='1'&&req.method==='POST'&&request.url.includes('/api/auth/'))console.log(JSON.stringify({event:'local-auth-check',path:new URL(request.url).pathname,origin:headers.get('origin'),fetchSite:headers.get('sec-fetch-site'),status:response.status}));
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));await Promise.all(pending);
  }catch{res.writeHead(500).end('Preview request failed');}
 });
-server.listen(4173,'127.0.0.1',()=>console.log('Local: http://127.0.0.1:4173 (isolated test identity; memory database)'));
+server.listen(port,'127.0.0.1',()=>console.log('Local: http://127.0.0.1:'+port+' (isolated test identity; memory database)'));
 process.on('SIGINT',()=>server.close(()=>{sqlite.close();process.exit(0);}));

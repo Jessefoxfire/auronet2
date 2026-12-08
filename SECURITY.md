@@ -19,6 +19,10 @@ The `web/` directory is source, not a separate public deployment. `scripts/build
 - `DATA_ENCRYPTION_KEY` is a 32-byte base64 key held only in Sites secret configuration. `OWNER_EMAIL` is also a runtime secret. Neither is committed or delivered to the browser. This is server-managed encryption, not end-to-end encryption.
 - New drafts never use browser localStorage. Optional explicit import preserves earlier local drafts; it does not remove them from the device.
 
+## Post and comment documents
+
+Administrators may attach one PDF, XLSX or DOCX up to 3 MiB per community post or comment. Document uploads use the existing same-origin write protection, bounded body reads, type checks and rate limits. The file is stored as a private encrypted R2 object, with metadata in the encrypted post or comment. Downloads require a current approved reader and a live reference from the accessible parent post or visible comment; originals are offered as downloads, never as inline HTML. Removal, replacement or archiving stops that link from working. File checks are not malware scanning. Historical files remain private in storage.
+
 ## Backups and recovery
 
 Each successful draft save attempts an encrypted daily account snapshot in R2. Save responses separately report backup failure so the UI does not falsely claim backup success. Updates preserve the previous draft ciphertext before committing a replacement. Daily snapshots retain 30 days and draft history retains 20 prior versions; cleanup occurs during backup/update activity, not on an independent timed job. R2 is accessed only through the Worker binding, with no public object route.
