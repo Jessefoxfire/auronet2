@@ -90,6 +90,13 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   if(entry.photo?.startsWith('/directory-media/')&&entry.photo!==fields.photo){try{await env.BUCKET.delete(entry.photo.slice(1).replace('directory-media/','directory-photos/'));}catch{}}
   await audit(env,user,'directory.entry.update','success',requestId);return json({entry:visible(record,next,user,who)});
  }
+ // Imported organisations share one collection. Keep contact cards unchanged,
+ // and use the directory type (or an explicitly named service) for search.
+ function listingType(record){
+  return /\bservices?\b/.test(clean(record.aliasOrType))||
+   /^(?:community |public |essential )?services?$/.test(clean(record.category).trim())||
+   /\bservices?\b/.test(clean(record.name))?'service':'unit';
+ }
  function unitVisible(record,edit,user){const {_search,...original}=record;return {...original,photo:record.photo||'',...(edit?.fields||{}),entryKind:'units',version:edit?.version||0,canEdit:user.role==='Admin',updatedAt:edit?.updatedAt||null};}
  async function unitApi(request,env,user,path,requestId){
   if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required to edit units and services.');
@@ -112,7 +119,7 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
  async function api(request,env,user,path=new URL(request.url).pathname,requestId){
   allowed(user);if(path.startsWith('/api/directory/units/'))return unitApi(request,env,user,path,requestId);if(path==='/api/directory/people')return createEntry(request,env,user,requestId);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
   if(request.method!=='GET')throw new HttpError(405,'The copied directory is read-only.');
-  const url=new URL(request.url),kind=url.searchParams.get('kind')||'people',rawPage=url.searchParams.get('page')||'1',q=(url.searchParams.get('q')||'').slice(0,200).trim(),category=(url.searchParams.get('category')||'').slice(0,200),address=(url.searchParams.get('address')||'').slice(0,200);
+  const url=new URL(request.url),kind=url.searchParams.get('kind')||'people',rawPage=url.searchParams.get('page')||'1',q=(url.searchParams.get('q')||'').slice(0,200).trim(),category=(url.searchParams.get('category')||'').slice(0,200),address=(url.searchParams.get('address')||'').slice(0,200),listing=url.searchParams.get('listing')||'';
   if(url.searchParams.has('entry')){
    const id=url.searchParams.get('entry');
    if(!['people','units'].includes(kind)||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new HttpError(404,'Directory entry not found.');
@@ -121,9 +128,16 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
    if(kind==='units')return json({entry:unitVisible(record,(await edits(env,'units')).get(id),user)});
    return json({entry:visible(record,overrides.get(id),user,await identity(env,user,data,overrides),await sourcePhotos(env))});
   }
-  if(!['people','units','all'].includes(kind)||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
-  const overrides=await edits(env),data=await directoryData(env,overrides),importedPhotos=kind!=='units'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),unitOverrides=await edits(env,'units'),units=data.units.map(r=>index(unitVisible(r,unitOverrides.get(r.id),user))),people=kind!=='units'?data.people.map(r=>index({...visible(r,overrides.get(r.id),user,who,importedPhotos),...(kind==='all'?{entryKind:'people'}:{})})):[],all=kind==='all'?[...people,...units]:kind==='people'?people:units,query=clean(q),categoryOf=r=>kind==='people'||r.entryKind==='people'?r.subtitle:r.category;
-  const matches=all.filter(r=>(!query||r._search.includes(query))&&(!category||categoryOf(r)===category)&&(!address||r.address===address)),pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
+  if(!['people','units','all'].includes(kind)||(listing&&(kind!=='units'||!['unit','service'].includes(listing)))||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
+  const overrides=await edits(env),data=await directoryData(env,overrides),importedPhotos=kind!=='units'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),unitOverrides=await edits(env,'units'),units=data.units.map(r=>index(unitVisible(r,unitOverrides.get(r.id),user))),people=kind!=='units'?data.people.map(r=>index({...visible(r,overrides.get(r.id),user,who,importedPhotos),...(kind==='all'?{entryKind:'people'}:{})})):[],all=kind==='all'?[...people,...units]:kind==='people'?people:listing?units.filter(r=>listingType(r)===listing):units,query=clean(q),categoryOf=r=>kind==='people'||r.entryKind==='people'?r.subtitle:r.category;
+  const compact=s=>clean(s).replace(/[^\p{L}\p{N}]/gu,'');
+  const nameRank=r=>clean(r.name).split(/[()]/).reduce((score,name)=>{
+   const value=compact(name);
+   return Math.min(score,value===compact(query)?0:value.startsWith(compact(query))?1:2);
+  },2);
+  const matches=all.filter(r=>(!query||r._search.includes(query)||(listing&&/^[\p{L}\p{N}]{2,}$/u.test(query)&&nameRank(r)<2))&&(!category||categoryOf(r)===category)&&(!address||r.address===address));
+  if(listing&&query)matches.sort((a,b)=>nameRank(a)-nameRank(b));
+  const pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
   return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries:matches.slice(start,start+30).map(({_search,...record})=>record),categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
  }
  async function importApi(request,env,user,requestId){

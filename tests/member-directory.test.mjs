@@ -112,3 +112,24 @@ test('Member links use existing protected ownership, not display name or edited 
   assert.equal(await directory.linkedPerson(h.env,viewer,target),null);
  }finally{h.sqlite.close();}
 });
+
+test('Unit and service searches classify before pagination and accept compact AV DZINES queries',async()=>{
+ const h=await harness();
+ try{
+  await sessions(h);
+  const data=await decrypt({DATA_ENCRYPTION_KEY:h.env.AIIS_DIRECTORY_IMPORT_KEY},h.payload,'aiis-directory-v1');
+  for(let i=0;i<35;i++)data.units.push({...data.units[0],id:'avd-unit-'+i,name:'AVD workshop '+i,aliasOrType:'Commercial unit'});
+  data.units.push({...data.units[0],id:'avd-service',name:'Auroville Design Service (AV DZINES)',aliasOrType:'Service unit',category:'Planning and design'});
+  const payload=await encrypt({DATA_ENCRYPTION_KEY:h.env.AIIS_DIRECTORY_IMPORT_KEY},data,'aiis-directory-v1');
+  await h.env.BUCKET.put('directory-private/filtered.json',JSON.stringify({payload}));
+  h.sqlite.prepare('UPDATE auronet_settings SET value=? WHERE key=?').run(JSON.stringify({key:'directory-private/filtered.json',revision:'filtered'}),'directory:current');
+  const serviceUrl='/api/directory?kind=units&listing=service&q=Avd';
+  const services=await(await h.request(serviceUrl,{},member)).json();
+  assert.deepEqual(services.entries.map(x=>x.id),['avd-service']);
+  const units=await(await h.request('/api/directory?kind=units&listing=unit&q=Avd',{},member)).json();
+  assert.equal(units.total,35);assert.equal(units.entries.length,30);assert.ok(units.entries.every(x=>x.id.startsWith('avd-unit-')));
+  assert.equal((await h.request(serviceUrl,{},{})).status,401);
+  assert.equal((await h.request('/api/directory?kind=people&listing=service',{},member)).status,400);
+  assert.equal((await h.request('/api/directory?kind=units&entry=avd-service',{},member)).status,200);
+ }finally{h.sqlite.close();}
+});
