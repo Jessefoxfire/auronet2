@@ -276,3 +276,16 @@ test('Create account shows WhatsApp and Telegram without adding fields to sign-i
  fields['[name="contactShare"]'].checked=true;
  assert.equal(JSON.stringify(window.AuroMemberContact.choice(form)),JSON.stringify({share:true,whatsapp:'+91 1234567890',telegram:''}));
 });
+
+test('Signed-out visitors get a prominent Request to Join link without changing sign-in',()=>{
+ const window={},document={addEventListener(){}},location={search:''};
+ runInNewContext(readFileSync('web/account.js','utf8'),{window,document,location,URLSearchParams});
+ const html=window.AuroAccount.markup('sign-in');
+ assert.match(html,/<button type="submit" class="local-action account-submit" disabled>Sign in<\/button>[\s\S]*<a class="join-request-link" href="\/create-account\/">Request to Join/);
+ assert.equal((html.match(/class="join-request-link"/g)||[]).length,1);
+ assert.match(html,/href="\/forgot-password\/"/);
+ assert.doesNotMatch(window.AuroAccount.markup('create-account'),/class="join-request-link"/);
+ const css=readFileSync('web/account.css','utf8');
+ assert.match(css,/a\.join-request-link\{[^}]*width:100%;min-height:46px/);
+ assert.match(css,/a\.join-request-link:focus-visible/);
+});

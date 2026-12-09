@@ -53,3 +53,9 @@
 .signup-contact-choice>summary svg{width:1.15rem;height:1.15rem}
 .signup-contact-choice>p,.signup-contact-choice>.member-contact-fields{margin:.55rem 0 .15rem}
 .account-form fieldset.member-contact-signup{min-width:0}
+
+.account-links .account-join{display:grid;gap:7px;border-top:1px solid #dce8e2;padding-top:14px}
+.account-links .account-join p{margin:0;font-size:.9rem;font-weight:600;color:#33584e}
+.account-links a.join-request-link{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:.65rem;width:100%;min-height:46px;padding:8px 16px;border:1px solid #36705c;border-radius:8px;background:#ebf6ee;color:#204e40;font-size:.96rem;font-weight:660;line-height:1.25;text-decoration:none}
+.account-links a.join-request-link:hover{background:#dfefe4;border-color:#255b49}
+.account-links a.join-request-link:focus-visible{outline:2px solid #255b49;outline-offset:3px}
