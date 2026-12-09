@@ -24,3 +24,6 @@
 .contact-channel-editor input{box-sizing:border-box;width:100%;max-width:24rem;min-height:44px;padding:.55rem .65rem;border:1px solid #bdcbe0;border-radius:7px;font:inherit}
 .contact-channel-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 .contact-channel [data-import-status]:empty{display:none}
+.contact-request-setup{margin-top:1rem;padding-top:.85rem;border-top:1px solid #dbe4f1}
+.contact-request-setup h3{margin:0 0 .4rem}
+.contact-request-message [data-message-text]{white-space:pre-wrap;overflow-wrap:anywhere}

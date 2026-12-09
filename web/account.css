@@ -36,3 +36,8 @@
 .member-contact-dialog header{display:flex;justify-content:space-between;align-items:center;gap:1rem}
 .member-contact-dialog h2{font-size:1.3rem;margin:0}
 .member-contact-dialog [data-contact-links]{display:flex;flex-wrap:wrap;gap:.65rem;margin-top:.9rem}
+.contact-request-compose{display:grid;gap:.65rem;margin:.75rem 0 0}
+.contact-request-compose label{display:grid;gap:.25rem}
+.contact-request-compose textarea{width:100%;box-sizing:border-box;resize:vertical;padding:.55rem;border:1px solid #bdcbe0;border-radius:7px;font:inherit}
+.contact-request-compose p{margin:0}
+.contact-request-compose button{justify-self:start}

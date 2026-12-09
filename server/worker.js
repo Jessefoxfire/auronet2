@@ -25,6 +25,7 @@ import {createPostDocuments} from './post-documents.js';
 import {createMemberContact} from './member-contact.js';
 import {createTelegramProfile} from './telegram-profile.js';
 import {createTelegramReplies} from './telegram-replies.js';
+import {createTelegramContactRequests} from './telegram-contact-requests.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -179,6 +180,8 @@ const pushService=createPushNotifications({HttpError,json,readBody,exactFields,e
 const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decrypt,rateLimit,readBody,exactFields});
 const notificationService=createNotifications({encrypt,decrypt});
 const telegramReplies=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit});
+const telegramContactLink=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,contacts:true});
+const telegramRequests=createTelegramContactRequests({link:telegramContactLink,HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,textField});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt,telegramReplies});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,memberContact,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
@@ -228,7 +231,11 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    else if(url.pathname==='/api/directory-photo-copy')response=await memberDirectory.photoCopy(request,env,requestId);
    else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
    else if(url.pathname==='/api/profile/telegram/callback'&&request.method==='GET'){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));response=telegramProfile.returnPage(request,env,nonce);}
-   else if(url.pathname===telegramReplies.webhook)response=await telegramReplies.receive(request,env);
+   else if(url.pathname===telegramReplies.webhook){
+    const update=await telegramReplies.readHook(request,env);
+    if(update.callback_query){await telegramRequests.handleCallback(env,update.callback_query);response=json({ok:true});}
+    else{await telegramReplies.receive(request,env,update);response=await telegramContactLink.receive(request,env,update);}
+   }
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
@@ -263,7 +270,15 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/community-stats'&&request.method==='GET'||path==='/api/community-presence'&&request.method==='POST')response=await communityStats(request,env,user);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
     else if(path===telegramReplies.base||path.startsWith(telegramReplies.base+'/'))response=await telegramReplies.api(request,env,user,path);
-    else if(path==='/api/profile/contact')response=await memberContact.myOptions(request,env,user,telegramProfile.enabled(request,env));
+    else if(path===telegramContactLink.base||path.startsWith(telegramContactLink.base+'/'))response=await telegramContactLink.api(request,env,user,path);
+    else if(path.startsWith(telegramRequests.root))response=await telegramRequests.open(request,env,user,path.slice(telegramRequests.root.length));
+    else if(path==='/api/profile/contact'){
+     response=await memberContact.myOptions(request,env,user,telegramProfile.enabled(request,env));
+     if(request.method==='GET'&&telegramContactLink.canonical(request)){
+      const contactRequests=await telegramContactLink.status(request,env,user);
+      if(contactRequests.configured||contactRequests.enabled)response=json({...await response.json(),contactRequests});
+     }
+    }
     else if(path.startsWith('/api/profile/telegram/'))response=await telegramProfile.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/directory-import')response=await memberDirectory.importApi(request,env,user,requestId);
@@ -424,6 +439,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
    telegramReplies.cleanup(env),
+   telegramRequests.cleanup(env),
    env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'idle-session:%' AND json_extract(value,'$.lastActiveAt')<?").bind(Date.now()-86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
   if(response.status<400&&env.__activityActions.length&&user&&!user.isPublic){const work=(async()=>{let path=url.pathname;try{const data=await response.clone().json();if(data.post?.id&&idPattern.test(data.post.id))path='/api/posts/'+data.post.id;else if(data.groupId&&idPattern.test(data.groupId))path='/api/community-groups/'+data.groupId;}catch{}return memberNotifications.activity(env,{id:requestId,user,actions:[...new Set(env.__activityActions)],path});})().catch(()=>console.error('Owner activity notification needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
@@ -609,17 +625,21 @@ async function commentPost(env,user,id){
  const row=await env.DB.prepare('SELECT payload FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first(),post=row?await decrypt(env,row.payload,'record:content:'+id):null;if(!post||!canReadContent(user,post))throw new HttpError(404,'Post not found.');return post;
 }
 async function postAuthorContact(request,env,user,path){
- if(request.method!=='GET')throw new HttpError(405,'Use GET.');
+ if(!['GET','POST'].includes(request.method))throw new HttpError(405,'Use GET or POST.');
  const [,id,commentId]=path.match(/^\/api\/posts\/([a-f0-9-]{36})(?:\/comments\/([a-f0-9-]{36}))?\/contact$/);
  const post=await commentPost(env,user,id);
  await rateLimit(env,user,'author-contact',24,60);
+ let actor;
  if(commentId){
   const row=await env.DB.prepare("SELECT owner_actor FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,id).first();
   if(!row)throw new HttpError(404,'Comment not found.');
-  return memberContact.authorOptions(env,user,row.owner_actor);
- }
- const actor=post.ownerId&&!post.source&&!post.sourceId&&!post.emailStory?await digest(env,post.ownerId):null;
- return memberContact.authorOptions(env,user,actor);
+  actor=row.owner_actor;
+ }else actor=post.ownerId&&!post.source&&!post.sourceId&&!post.emailStory?await digest(env,post.ownerId):null;
+ if(request.method==='POST')return telegramRequests.send(request,env,user,actor);
+ const direct=await memberContact.authorOptions(env,user,actor);
+ if(!await telegramRequests.available(request,env,user,actor))return direct;
+ const options=await direct.json();
+ return json({...options,...(options.links.some(item=>item.kind==='telegram')?{}:{telegramRequest:true})});
 }
 async function downloadPostDocument(request,env,user,path){
  const [,postId,commentId,id]=path.match(/^\/api\/posts\/([a-f0-9-]{36})(?:\/comments\/([a-f0-9-]{36}))?\/document\/([a-f0-9-]{36})$/);

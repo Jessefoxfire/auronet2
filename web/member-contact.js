@@ -30,6 +30,45 @@
   return !enabled||!id.test(postId)||commentId&&!id.test(commentId)?esc(name):
    `<button type="button" class="member-contact-author" data-contact-author="${postId}" ${commentId?'data-contact-comment="'+commentId+'"':''} aria-haspopup="dialog" aria-label="Message options for ${esc(name)}">${esc(name)}</button>`;
  }
+ function requestMessage(body,endpoint){
+  const form=document.createElement('form');form.className='contact-request-compose';
+  form.innerHTML='<label>Your message<textarea name="note" rows="3" maxlength="1000" required></textarea></label><p>The recipient will see your AuroNet2 name in Telegram. Your message stays on AuroNet2 and is only shown if they accept.</p><button class="local-action" type="submit">Send contact request</button><p role="status"></p>';
+  const field=form.elements.note,send=form.querySelector('button'),status=form.querySelector('[role=status]');
+  form.onsubmit=async event=>{
+   event.preventDefault();if(send.disabled||!field.value.trim())return;
+   send.disabled=true;status.textContent='Sending…';
+   try{
+    await window.AuroSecurity.request(endpoint,{method:'POST',data:{message:field.value.trim()}});
+    form.replaceChildren();const success=document.createElement('p');success.setAttribute('role','status');success.textContent='Request sent. They can accept or decline in Telegram.';form.append(success);
+   }catch(error){status.textContent=error.message;send.disabled=false;}
+  };
+  body.append(form);field.focus();
+ }
+ function bindContactRequestSetup(root,state){
+  const button=root.querySelector('[data-pair-contact]'),open=root.querySelector('[data-open-contact-bot]'),status=root.querySelector('[role=status]');
+  const api='/api/profile/telegram-contact-requests',request=(path,options)=>window.AuroSecurity.request(api+path,options);
+  function render(){
+   button.textContent=state.enabled?'Turn off contact requests':state.confirm?'Allow contact requests':state.pending?'Check connection':'Connect to the Telegram bot';
+   button.disabled=!state.enabled&&!state.configured;
+   if(state.confirm||state.enabled)open.hidden=true;
+   status.textContent=state.enabled?(state.configured?'Contact requests are on.':'The bot is currently unavailable.'):state.confirm?'Telegram is connected. Approve to let members send requests.':state.pending?'Open Telegram, tap Start, then return and check the connection.':'Contact requests are off.';
+  }
+  button.onclick=async()=>{
+   if(button.disabled)return;button.disabled=true;
+   try{
+    if(state.enabled){await request('/disable',{method:'POST',data:{}});state={configured:state.configured};open.hidden=true;}
+    else if(state.confirm){await request('/confirm',{method:'POST',data:{}});state={configured:true,enabled:true};}
+    else{
+     if(state.pending){state=await request('');if(state.pending||state.confirm||state.enabled){render();return;}open.hidden=true;}
+     const {url}=await request('/start',{method:'POST',data:{}}),target=new URL(url);
+     if(target.origin!=='https://t.me'||!/^\/[A-Za-z0-9_]+bot$/i.test(target.pathname)||!(/^[A-Za-z0-9_-]{43}$/).test(target.searchParams.get('start')||''))throw Error('Telegram connection is unavailable.');
+     open.href=target.href;open.hidden=false;state={configured:true,pending:true};open.focus();
+    }
+    render();
+   }catch(error){status.textContent=error.message;button.disabled=false;}
+  };
+  render();
+ }
  async function openAuthor(button){
   const postId=button.dataset.contactAuthor,commentId=button.dataset.contactComment;
   if(!id.test(postId)||commentId&&!id.test(commentId)||document.querySelector('.member-contact-dialog'))return;
@@ -39,13 +78,17 @@
   document.body.append(dialog);dialog.showModal();close.focus();
   const body=dialog.querySelector('[data-contact-links]');
   try{
-   const {links}=await window.AuroSecurity.request('/api/posts/'+postId+(commentId?'/comments/'+commentId:'')+'/contact');
+   const endpoint='/api/posts/'+postId+(commentId?'/comments/'+commentId:'')+'/contact';
+   const {links,telegramRequest}=await window.AuroSecurity.request(endpoint);
    if(!dialog.isConnected)return;
    body.replaceChildren();
    const labels={whatsapp:'Message on WhatsApp',telegram:'Message on Telegram'};
    for(const {kind,href} of links){
     if(!labels[kind]||!(kind==='whatsapp'?/^https:\/\/wa\.me\/[1-9][0-9]{6,14}$/:/^https:\/\/t\.me\/[a-zA-Z0-9_]{5,32}$/).test(href))continue;
     const a=document.createElement('a');a.className='local-action';a.href=href;a.textContent=labels[kind];a.target='_blank';a.rel='noopener noreferrer';a.dataset.external='';body.append(a);
+   }
+   if(telegramRequest===true){
+    const request=document.createElement('button');request.type='button';request.className='local-action';request.textContent='Request contact on Telegram';request.onclick=()=>{request.remove();requestMessage(body,endpoint);};body.append(request);
    }
    if(!body.children.length){const p=document.createElement('p');p.textContent='This member hasn’t shared a WhatsApp or Telegram link.';body.append(p);}
   }catch(error){if(dialog.isConnected)body.textContent=error.message;}
@@ -56,8 +99,9 @@
   const request=(path,opts)=>window.AuroSecurity.request(path,opts);
   const contactPath='/api/profile/contact',importPath='/api/profile/telegram/';
   try{
-   const {contact,telegramAutofill}=await request(contactPath);if(!root.isConnected)return;
-   root.innerHTML=`<div class="member-contact-profile"><p>Both options are optional. You can turn either off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill)}</div></div>`;
+   const {contact,telegramAutofill,contactRequests}=await request(contactPath);if(!root.isConnected)return;
+   root.innerHTML=`<div class="member-contact-profile"><p>Both options are optional. You can turn either off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill)}</div>${contactRequests?'<section class="contact-request-setup" data-request-setup><h3>Telegram contact requests</h3><p>No Telegram username required. If you turn this on, approved members can ask to send you a private message. The bot shows their name, not the message. You can accept or decline, and turn requests off at any time.</p><button type="button" class="local-action" data-pair-contact></button> <a class="local-action" hidden data-open-contact-bot target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-external>Open Telegram</a><p role="status"></p></section>':''}</div>`;
+   if(contactRequests)bindContactRequestSetup(root.querySelector('[data-request-setup]'),contactRequests);
    let saved=contact,busy=false;
    const channels={};
    const name=channel=>channelNames[channel];
