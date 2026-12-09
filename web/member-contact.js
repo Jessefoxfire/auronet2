@@ -1,6 +1,7 @@
 (() => {
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const id=/^[a-f0-9-]{36}$/;
+ const telegramSetupOrigin='https://www.auronet2.com';
  function signupFields(){
   return `<fieldset class="member-contact-signup" aria-describedby="signup-contact-help">
    <legend>Messaging (optional)</legend>
@@ -32,12 +33,16 @@
  function channelIcon(channel){
   return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[channel]}</svg>`;
  }
- function channelPanel(channel,connected,requests){
+ function channelPanel(channel,connected,requests,canonical){
   const name=channelNames[channel],wa=channel==='whatsapp';
-  const requestSetup=requests?'<section class="contact-request-setup" data-request-setup><p>Approved members can ask to message you. You can accept or decline in Telegram. No username or phone number is shared.</p><button type="button" class="local-action" data-pair-contact></button><a class="local-action" hidden data-open-contact-bot target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-external>Open Telegram</a><p role="status"></p></section>':'';
+  const requestSetup=wa?'':requests
+   ?'<section class="contact-request-setup" data-request-setup><p>Approved members can ask to message you. You can accept or decline in Telegram. No username or phone number is shared.</p><button type="button" class="local-action" data-pair-contact></button><a class="local-action" hidden data-open-contact-bot target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-external>Open Telegram</a><p role="status"></p></section>'
+   :canonical
+    ?'<p role="status">Telegram contact requests are temporarily unavailable. You don’t need to add a username. Try again later, or use the optional direct chat below.</p>'
+    :`<section class="contact-request-setup"><p>Set up Telegram contact requests on www.auronet2.com. You don’t need to share a username or phone number. You may need to sign in there.</p><a class="local-action" href="${telegramSetupOrigin}/profile/?edit=contact&amp;messaging=telegram" target="_blank" rel="noopener noreferrer" data-external>Set up Telegram on AuroNet2</a></section>`;
   const editor=`<form class="contact-channel-editor" novalidate>
     <label>${wa?'WhatsApp number with country code':'Telegram username or profile link'}<input name="contactValue" ${wa?'type="tel" maxlength="40" placeholder="+91 …"':'maxlength="100" placeholder="@username or t.me/username" autocapitalize="none" spellcheck="false"'} autocomplete="off"></label>
-    <div class="contact-channel-actions"><button type="submit" class="local-action">Agree and enable</button><button type="button" class="local-action" data-disable hidden>Turn off ${wa?name:'direct chat'}</button></div>
+    <div class="contact-channel-actions"><button type="submit" class="local-action">${wa?'Agree and enable':'Agree and share username'}</button><button type="button" class="local-action" data-disable hidden>Turn off ${wa?name:'direct chat'}</button></div>
    </form>`;
   const direct=`<p>Let approved members open a direct chat with your public @username, without sharing your phone number.</p>
    ${connected?'<p>Telegram sends basic profile details, but AuroNet2 uses only your @username. It won’t change your sign-in.</p><button type="button" class="local-action" data-connect-telegram>Find my Telegram username</button><p data-import-status role="status"></p>':''}
@@ -45,7 +50,7 @@
   return `<section class="contact-channel" data-channel="${channel}">
   <button type="button" class="local-action contact-channel-toggle" aria-expanded="false" aria-controls="channel-${channel}" data-open>${channelIcon(channel)}<span data-toggle-text></span></button>
   <div id="channel-${channel}" class="contact-channel-panel" data-panel hidden>
-   ${wa?'<p>Enter your WhatsApp number with its country code. If you agree and enable it, approved AuroNet2 members can see your number when they choose to message you.</p>'+editor:requestSetup+(requests?'<details class="contact-direct-option" data-direct-option><summary>Direct chat with a username (optional)</summary>'+direct+'</details>':direct)}
+   ${wa?'<p>Enter your WhatsApp number with its country code. If you agree and enable it, approved AuroNet2 members can see your number when they choose to message you.</p>'+editor:requestSetup+'<details class="contact-direct-option" data-direct-option><summary>Direct chat with a username (optional)</summary>'+direct+'</details>'}
    ${wa?'<p data-status role="status"></p>':''}
   </div></section>`;
  }
@@ -144,7 +149,8 @@
   const contactPath='/api/profile/contact',importPath='/api/profile/telegram/';
   try{
    const {contact,telegramAutofill,contactRequests,findByName}=await request(contactPath);if(!root.isConnected)return;
-   root.innerHTML=`<div class="member-contact-profile"><p>Messaging is optional. You can turn either option off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill,contactRequests)}</div><section class="contact-request-setup member-search-setting" data-member-search-setting><h3>Find me by name</h3><p>Let approved members find your display name in search and use the messaging options you’ve enabled. Nothing is listed unless you allow it.</p><button type="button" class="local-action"></button><p role="status"></p></section></div>`;
+   const query=new URLSearchParams(location.search);
+   root.innerHTML=`<div class="member-contact-profile"><p>Messaging is optional. You can turn either option off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill,contactRequests,location.origin===telegramSetupOrigin)}</div><section class="contact-request-setup member-search-setting" data-member-search-setting><h3>Find me by name</h3><p>Let approved members find your display name in search and use the messaging options you’ve enabled. Nothing is listed unless you allow it.</p><button type="button" class="local-action"></button><p role="status"></p></section></div>`;
    const searchSetting=root.querySelector('[data-member-search-setting]');if(searchSetting)bindSearchVisibility(searchSetting,!!findByName);
    let saved=contact,busy=false,requestsEnabled=!!contactRequests?.enabled;
    const channels={};
@@ -176,7 +182,7 @@
    }
    for(const channel of Object.keys(channelNames)){
     const section=root.querySelector('[data-channel="'+channel+'"]'),q=selector=>section.querySelector(selector),form=q('form');
-    const ui=channels[channel]={direct:contactRequests&&channel==='telegram'?q('[data-direct-option]'):null,open:q('[data-open]'),label:q('[data-toggle-text]'),panel:q('[data-panel]'),status:q('[data-status]'),field:form.elements.contactValue,submit:q('[type=submit]'),disable:q('[data-disable]'),connect:q('[data-connect-telegram]'),importStatus:q('[data-import-status]')};
+    const ui=channels[channel]={direct:channel==='telegram'?q('[data-direct-option]'):null,open:q('[data-open]'),label:q('[data-toggle-text]'),panel:q('[data-panel]'),status:q('[data-status]'),field:form.elements.contactValue,submit:q('[type=submit]'),disable:q('[data-disable]'),connect:q('[data-connect-telegram]'),importStatus:q('[data-import-status]')};
     ui.field.value=saved[channel]||'';
     ui.open.onclick=()=>show(ui,ui.panel.hidden);
     form.onsubmit=event=>{event.preventDefault();return update(channel);};
@@ -185,6 +191,7 @@
    sync();
    if(contactRequests)bindContactRequestSetup(root.querySelector('[data-request-setup]'),contactRequests,enabled=>{requestsEnabled=enabled;sync();});
    const telegram=channels.telegram;
+   if(query.get('edit')==='contact'&&query.get('messaging')==='telegram')show(telegram,true);
    if(!telegram.connect)return;
    telegram.connect.onclick=async()=>{
     if(busy)return;
@@ -198,7 +205,7 @@
      location.assign(target.href);
     }catch(error){telegram.importStatus.textContent=error.message;busy=false;sync();}
    };
-   const query=new URLSearchParams(location.search),result=query.get('telegram');
+   const result=query.get('telegram');
    if(!result)return;
    show(telegram,true);if(telegram.direct)telegram.direct.open=true;
    const feedback={missing:'Telegram didn’t return a public username.'+(contactRequests?.configured?' You can still use contact requests without one.':' You can add one in Telegram Settings, or skip direct chat.'),cancelled:'Telegram connection was cancelled. You can enter your public username yourself.',expired:'The Telegram request expired. Try again or paste your public profile link.',failed:'Your Telegram username wasn’t imported. Try again or paste your public profile link.'};
@@ -210,7 +217,7 @@
     for(const [channel,ui] of Object.entries(channels))if(typeof draft?.[channel]==='string'){ui.field.value=draft[channel];show(ui,true);}
     if(result==='ready'){
      if(!/^[A-Za-z0-9_]{5,32}$/.test(username||'')){telegram.importStatus.textContent=feedback.expired;return;}
-     if(typeof draft?.telegram!=='string'){telegram.field.value=username;telegram.importStatus.textContent='Telegram username filled in. Check it, then choose Agree and enable if you want to share it.';}
+     if(typeof draft?.telegram!=='string'){telegram.field.value=username;telegram.importStatus.textContent='Telegram username filled in. Check it, then choose Agree and share username if you want to share it.';}
      else{telegram.importStatus.textContent='Your draft was kept. Telegram confirmed @'+username+'; you can enter that instead if you prefer.';}
     }
    }catch{if(result==='ready')telegram.importStatus.textContent=feedback.failed;}

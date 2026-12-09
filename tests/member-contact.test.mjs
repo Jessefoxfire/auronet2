@@ -95,7 +95,7 @@ test('Signup presents a separate, unchecked choice and author controls are acces
  assert.equal(ui.author('Bulletin',post,null,false),'Bulletin');
 });
 
-function contactUi({contact={share:false,whatsapp:'',telegram:''},result='',take={},failSave=false,contactRequests,checkState={configured:true,confirm:true}}={}){
+function contactUi({contact={share:false,whatsapp:'',telegram:''},result='',take={},failSave=false,contactRequests,checkState={configured:true,confirm:true},origin='https://www.auronet2.com',messaging='',telegramAutofill=true}={}){
  const document={addEventListener(){}},calls=[];
  const window={AuroSecurity:{session:{role:'User'},async request(path,options={}){
   calls.push({path,method:options.method,data:options.data?JSON.parse(JSON.stringify(options.data)):undefined});
@@ -112,9 +112,9 @@ function contactUi({contact={share:false,whatsapp:'',telegram:''},result='',take
    if(failSave)throw Error('Enter your number with a + and country code.');
    const {channel,value}=options.data;contact[channel]=value;contact.share=!!(contact.whatsapp||contact.telegram);
   }
-  return {contact:{...contact},telegramAutofill:true,contactRequests};
+  return {contact:{...contact},telegramAutofill,contactRequests};
  }}};
- const location={search:result?'?edit=contact&telegram='+result:'?edit=contact',pathname:'/profile/',hash:'',assign(){}},history={replaceState(){}};
+ const location={origin,search:'?edit=contact'+(result?'&telegram='+result:'')+(messaging?'&messaging='+messaging:''),pathname:'/profile/',hash:'',assign(){}},history={replaceState(){}};
  const context={document,window,location,history,URL,URLSearchParams};
  runInNewContext(readFileSync('web/member-contact.js','utf8'),context);
  runInNewContext(readFileSync('web/profile.js','utf8'),context);
@@ -122,7 +122,10 @@ function contactUi({contact={share:false,whatsapp:'',telegram:''},result='',take
  for(const key of ['whatsapp','telegram']){
   const field={value:'',focus(){this.focused=true;}},form={elements:{contactValue:field}};
   const nodes={form,'[data-open]':{setAttribute(){ }},'[data-toggle-text]':{},'[data-panel]':{hidden:true},'[data-status]':{},'[type=submit]':{},'[data-disable]':{}};
-  if(key==='telegram')Object.assign(nodes,{'[data-connect-telegram]':{},'[data-import-status]':{},'[data-direct-option]':{open:false}});
+  if(key==='telegram'){
+   nodes['[data-direct-option]']={open:false};
+   if(telegramAutofill)Object.assign(nodes,{'[data-connect-telegram]':{},'[data-import-status]':{}});
+  }
   channels[key]={form,nodes,field,section:{querySelector:s=>nodes[s]}};
  }
  const requestNodes={'[data-pair-contact]':{},'[data-open-contact-bot]':{hidden:true,focus(){},getAttribute(){return this.href;}},'[role=status]':{}};
@@ -140,7 +143,8 @@ test('Existing-member editor has independent, explicit opt-in and visible save f
  assert.match(root.innerHTML,/AuroNet2 can’t read your chats or contacts/);
  assert.match(root.innerHTML,/It won’t change your sign-in/);
  assert.match(root.innerHTML,/can see your number/);
- assert.equal((root.innerHTML.match(/Agree and enable<\/button>/g)||[]).length,2);
+ assert.equal((root.innerHTML.match(/Agree and enable<\/button>/g)||[]).length,1);
+ assert.match(root.innerHTML,/Agree and share username<\/button>/);
  assert.equal(w['[data-toggle-text]'].textContent,'Enable WhatsApp');
  assert.equal(g['[data-toggle-text]'].textContent,'Enable Telegram');
  w['[data-open]'].onclick();assert.equal(w['[data-panel]'].hidden,false);
@@ -256,6 +260,35 @@ test('Returning from a direct username import opens only the relevant Telegram o
  assert.equal(ui.whatsapp.nodes['[data-panel]'].hidden,true);
  assert.equal(ui.requestNodes['[data-pair-contact]'].textContent,'Turn off contact requests');
  assert.ok(!ui.calls.some(c=>c.method==='PUT'));
+});
+
+test('Alternate site profile offers the username-free setup first and keeps direct chat collapsed',async()=>{
+ const alt=contactUi({origin:'https://auronet-community-recreation.indispirit.chatgpt.site',telegramAutofill:false});
+ await alt.window.AuroMemberContact.bindProfile(alt.root);
+ alt.telegram.nodes['[data-open]'].onclick();
+ assert.equal(alt.telegram.nodes['[data-panel]'].hidden,false);
+ const target=alt.root.innerHTML.match(/href="(https:\/\/www\.auronet2\.com\/profile\/\?edit=contact&amp;messaging=telegram)"/);
+ assert.ok(target);
+ assert.match(alt.root.innerHTML,/You don’t need to share a username or phone number/);
+ assert.match(alt.root.innerHTML,/Set up Telegram on AuroNet2<\/a><\/section><details class="contact-direct-option" data-direct-option><summary>Direct chat with a username \(optional\)<\/summary>/);
+ assert.doesNotMatch(alt.root.innerHTML,/temporarily unavailable|data-pair-contact/);
+ assert.equal(alt.telegram.field.value,'');
+ assert.equal(alt.calls.length,1);
+ const continued=contactUi({messaging:'telegram',contactRequests:{configured:true},telegramAutofill:false});
+ await continued.window.AuroMemberContact.bindProfile(continued.root);
+ assert.equal(continued.telegram.nodes['[data-panel]'].hidden,false);
+ assert.equal(continued.telegram.nodes['[data-direct-option]'].open,false);
+ assert.equal(continued.requestNodes['[data-pair-contact]'].textContent,'Connect to the Telegram bot');
+ assert.equal(continued.calls.length,1,'following the link never opts the member in');
+});
+
+test('Official site shows an unavailable status instead of making the optional username look required',async()=>{
+ const ui=contactUi({telegramAutofill:false});
+ await ui.window.AuroMemberContact.bindProfile(ui.root);
+ assert.match(ui.root.innerHTML,/contact requests are temporarily unavailable\. You don’t need to add a username/);
+ assert.match(ui.root.innerHTML,/<details class="contact-direct-option" data-direct-option>/);
+ assert.doesNotMatch(ui.root.innerHTML,/Set up Telegram on AuroNet2/);
+ assert.equal(ui.calls.length,1);
 });
 
 test('Create account shows WhatsApp and Telegram without adding fields to sign-in',()=>{
