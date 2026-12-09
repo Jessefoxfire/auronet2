@@ -21,7 +21,8 @@
   if(url.hostname!==location.hostname&&url.hostname!=='auronet.auroville.biz')return value;
   const p=trimmed(url.pathname);
   if(p.startsWith('/sites/')||p.startsWith('/printpdf/')||/\.(pdf|docx?|xlsx?|zip|png|jpe?g)$/i.test(p))return value;
-  const fixed={'/bazaar':'/buy-sell-donate/','/front':'/','/front/member':'/?scope=private','/page/references':'/references/','/page/about-auroville':'/about/','/auronet-guidelines':'/guidelines/','/page/help':'/help/','/directory/userlist':'/directory/','/good-news-thank-you-notes':'/good-news/','/hot-topics':'/?tab=hot','/most-viewed':'/?tab=hot&sort=viewed','/issues':'/issues/','/blog':'/aurosocial/','/blogs':'/aurosocial/','/social':'/aurosocial/'};
+  if(p==='/directory/userlist'||p==='/directory'&&!url.search)return '/?search=1';
+  const fixed={'/bazaar':'/buy-sell-donate/','/front':'/','/front/member':'/?scope=private','/page/references':'/references/','/page/about-auroville':'/about/','/auronet-guidelines':'/guidelines/','/page/help':'/help/','/good-news-thank-you-notes':'/good-news/','/hot-topics':'/?tab=hot','/most-viewed':'/?tab=hot&sort=viewed','/issues':'/issues/','/blog':'/aurosocial/','/blogs':'/aurosocial/','/social':'/aurosocial/'};
   if(fixed[p])return fixed[p]+(p==='/social'||p==='/blogs'||p==='/blog'?url.search+url.hash:'');
   if(p.startsWith('/page/'))return '/references/'+p.split('/').pop()+'/';
   if(p.startsWith('/profile/'))return '/profile/';

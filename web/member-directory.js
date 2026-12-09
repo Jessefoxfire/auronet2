@@ -38,8 +38,7 @@
   async function loadDetail(){
    root.classList.add('directory-detail');
    status.textContent='Opening directory listing…';
-   const back='/directory/?kind='+encodeURIComponent(memberId?'people':kind);
-   const breadcrumb='<a class="directory-back" href="'+back+'">← Browse directory</a>';
+   const breadcrumb='<a class="directory-back" href="/?search=1" data-open-unified-search aria-haspopup="dialog">← Back to search</a>';
    try{
     const path=memberId?'/api/member-search/'+encodeURIComponent(memberId)+'/entry':'/api/directory?'+new URLSearchParams({kind,entry:entryId});
     const data=await window.AuroSecurity.request(path);if(!root.isConnected)return;

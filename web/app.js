@@ -136,11 +136,7 @@ window.AuroUnifiedSearch.bind(searchDialog,{
  posts:()=>postsReady?managedPosts:window.AuroSecurity.request('/api/content').then(result=>result.posts),
  references:async()=>{const response=await fetch('/assets/references.json',{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Reference library unavailable');return response.json();}
 });
-document.addEventListener('click',event=>{
- if(!event.target.closest('.header-search,[data-open-unified-search]'))return;
- if(!searchDialog.open)searchDialog.showModal();
- $('#global-query').focus();
-});
+window.AuroUnifiedSearch.bindLaunchers(searchDialog);
 $$('dialog').forEach(dialog=>{
  $$('[data-close]',dialog).forEach(button=>button.addEventListener('click',()=>dialog.close()));
  dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();});

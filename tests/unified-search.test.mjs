@@ -90,3 +90,99 @@ test('Search filter controls are directly underneath the single search form',()=
  assert.ok(markup.indexOf('</form>')<markup.indexOf('data-search-filters'));
  assert.deepEqual(Array.from(markup.matchAll(/data-search-filter="([^"]+)"/g),m=>m[1]),['all','people','units','services']);
 });
+
+test('Directory and the magnifying glass open and focus the same search on the current page',()=>{
+ const markup=readFileSync('web/index.html','utf8');
+ assert.match(markup,/<a href="\/\?search=1" data-open-unified-search aria-haspopup="dialog">Directory<\/a>/);
+ assert.match(markup,/<button class="header-search icon-button" aria-label="Open search" aria-haspopup="dialog">/);
+ const clickHarness=path=>{
+  let click,shown=0,focused=0,collapsed=0,menuFocus=0;
+  const writes=[],attrs={};
+  const nav={classList:{remove:()=>collapsed++},contains:trigger=>trigger.inMenu};
+  const toggle={setAttribute:(key,value)=>{attrs[key]=value;},focus:()=>menuFocus++};
+  const document={addEventListener:(type,cb)=>{assert.equal(type,'click');click=cb;},querySelector:sel=>sel==='#main-nav.expanded'?(collapsed?null:nav):sel==='.nav-toggle'?toggle:null};
+  const dialog={open:false,showModal(){shown++;this.open=true;},querySelector:()=>({focus:()=>focused++})};
+  const runtime={window:{},document,URL,location:{href:'https://example.test'+path},history:{state:{},replaceState:(...args)=>writes.push(args)}};
+  runInNewContext(readFileSync('web/unified-search.js','utf8'),runtime);
+  runtime.window.AuroUnifiedSearch.bindLaunchers(dialog);
+  return {writes,attrs,counts:()=>[shown,focused,collapsed,menuFocus],activate(selector,options={}){
+   let prevented=false;click({button:0,...options,target:{closest:selectors=>selectors.split(',').includes(selector)?{inMenu:selector!=='.header-search'}:null},preventDefault(){prevented=true;}});return prevented;
+  }};
+ };
+ const fromMenu=clickHarness('/posts/abc/');
+ assert.equal(fromMenu.activate('[data-open-unified-search]'),true);
+ assert.deepEqual(fromMenu.counts(),[1,1,1,1]);
+ assert.equal(fromMenu.attrs['aria-expanded'],'false');
+ assert.equal(fromMenu.writes.length,0);
+ const fromIcon=clickHarness('/posts/abc/');
+ assert.equal(fromIcon.activate('.header-search'),true);
+ assert.deepEqual(fromIcon.counts(),[1,1,1,0]);
+ assert.equal(fromIcon.activate('[data-open-unified-search]',{ctrlKey:true}),false);
+ assert.deepEqual(fromIcon.counts(),[1,1,1,0]);
+ const fromOldUrl=clickHarness('/?search=1&scope=private#main');
+ assert.deepEqual(fromOldUrl.counts(),[1,1,0,0]);
+ assert.equal(fromOldUrl.writes[0][2],'/?scope=private#main');
+});
+
+test('Empty People, Units and Services suggest only other categories with confirmed matches',async()=>{
+ const names={people:'Example Resident',units:'Example Studio',services:'Example Repairs'};
+ const options={member:true,async request(path,options){
+  const url=new URL(path,'https://test.example'),q=url.searchParams.get('q');
+  if(path==='/api/member-search')return {members:options.data.query===names.people?[{id:key,name:names.people}]:[]};
+  if(url.pathname==='/api/directory'){
+   const filter=url.searchParams.get('kind')==='people'?'people':url.searchParams.get('listing')==='unit'?'units':'services';
+   return {entries:q===names[filter]?[{name:q,id:'entry-'+filter}]:[]};
+  }
+  return {};
+ },posts:()=>[],references:()=>({pages:{}})};
+ for(const selected of Object.keys(names)){
+  for(const [correct,query] of Object.entries(names)){
+   const value=await window.AuroUnifiedSearch.queryWithAlternatives(query,{...options,filter:selected});
+   assert.deepEqual(Array.from(value.alternatives),selected===correct?[]:[correct],selected+' → '+correct);
+   assert.equal(value.groups.length>0,selected===correct);
+  }
+ }
+ const noMatch=await window.AuroUnifiedSearch.queryWithAlternatives('Missing name',{...options,filter:'services'});
+ assert.equal(noMatch.groups.length,0);assert.equal(noMatch.alternatives.length,0);
+ const all=await window.AuroUnifiedSearch.queryWithAlternatives(names.people,{...options,filter:'all'});
+ assert.ok(all.groups.length);assert.equal(all.alternatives.length,0);
+ const routes=[];
+ const partial=await window.AuroUnifiedSearch.queryWithAlternatives(names.people,{...options,filter:'services',request:async(p,o)=>{
+  routes.push(p);if(p.startsWith('/api/directory?'))throw Error('Unavailable');return options.request(p,o);
+ }});
+ assert.equal(partial.unavailable,1);assert.equal(partial.alternatives.length,0);
+ assert.ok(routes.every(p=>p.startsWith('/api/local-guide?')||p.includes('listing=service')));
+ const guest=await window.AuroUnifiedSearch.queryWithAlternatives(names.people,{...options,member:false,filter:'services',request:()=>{throw Error('Unexpected private request');}});
+ assert.equal(guest.unavailable,0);assert.equal(guest.alternatives.length,0);
+});
+
+test('A suggested People button keeps the name and immediately shows the person listing',async()=>{
+ const make=()=>({children:[],attrs:{},dataset:{},textContent:'',append(child){this.children.push(child);},
+  replaceChildren(){this.children=[];},setAttribute(key,value){this.attrs[key]=value;},
+  addEventListener(){},focus(){this.focused=true;},click(){this.onclick?.();}});
+ const form=make(),input=make(),status=make(),results=make(),group=make();
+ const filters=['all','people','units','services'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
+ const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
+ const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
+ const queries=[];
+ const session={role:'User'};
+ const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),async request(path){
+  const url=new URL(path,'https://example.test');queries.push(url.searchParams.get('q'));
+  if(url.pathname==='/api/directory'&&url.searchParams.get('kind')==='people')return {entries:[{id:'p-1',name:'Example Resident'}]};
+  return {};
+ }}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent};
+ runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
+ sandbox.window.AuroUnifiedSearch.bind(dialog,{posts:()=>[],references:()=>({pages:{}})});
+ input.value='Example Resident';filters[3].click();
+ await new Promise(setImmediate);
+ assert.match(status.textContent,/No matches.*Services.*match in People/);
+ assert.equal(results.children[0].children[0].textContent,'Show People');
+ results.children[0].children[0].click();
+ await new Promise(setImmediate);
+ assert.equal(input.value,'Example Resident');
+ assert.equal(filters[1].focused,true);
+ assert.equal(filters[1].attrs['aria-pressed'],'true');
+ assert.equal(filters[3].attrs['aria-pressed'],'false');
+ assert.equal(results.children[0].children[1].children[0].children[0].children[0].href,'/directory/?kind=people&entry=p-1');
+ assert.ok(queries.filter(Boolean).every(q=>q===input.value));
+});

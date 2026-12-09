@@ -21,7 +21,7 @@ test('Directory detail shows linked listings or a name-only fallback and opens m
   const root={isConnected:true,classList:{add:name=>assert.equal(name,'directory-detail')},querySelector:s=>({'.directory-status':status,'.directory-results':results})[s]};
   const context={URL,URLSearchParams,location:{href:'https://test.example/directory/'+example.search},window:{AuroSecurity:{ready:Promise.resolve({role:'User'}),async request(url){requested=url;return example.response;}},AuroMemberContact:{async openByMember(...args){sent=args;}}}};
   vm.runInNewContext(fs.readFileSync('web/member-directory.js','utf8'),context);context.window.AuroMemberDirectory.bind(root);await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(requested,example.request);assert.match(results.innerHTML,example.match);assert.match(status.innerHTML,/Browse directory/);
+  assert.equal(requested,example.request);assert.match(results.innerHTML,example.match);assert.match(status.innerHTML,/href="\/\?search=1"[^>]*>← Back to search/);
   if(example.message){await message.onclick();assert.deepEqual(sent,[new URL(context.location.href).searchParams.get('member'),example.response.name,message]);}else assert.doesNotMatch(results.innerHTML,/data-message-member/);
  }
 });

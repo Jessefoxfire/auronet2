@@ -407,7 +407,10 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     }else throw new HttpError(404,'Not found.');
    }else{
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Method not allowed.');
-    if(path.startsWith('/news-media/'))response=await externalNews.media(env,path);
+    // The old Directory landing opens the shared search. Specific listings and filtered views keep their URLs.
+    if(/^\/directory\/userlist\/?$/.test(path)||/^\/directory\/?$/.test(path)&&!url.search)
+     response=new Response(null,{status:302,headers:{Location:'/?search=1'}});
+    else if(path.startsWith('/news-media/'))response=await externalNews.media(env,path);
     else if(path.startsWith('/profile-media/'))response=await profileService.media(env,path);
     else if(path.startsWith('/directory-media/')||path.startsWith('/directory-unit-media/')||path.startsWith('/directory-source-media/'))response=await memberDirectory.media(env,user,path);
     else if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))response=await carouselService.media(env,path.split('/').pop().slice(0,-4),user);

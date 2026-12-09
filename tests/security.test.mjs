@@ -4,7 +4,7 @@ const privateData=JSON.parse(fs.readFileSync('server/private-data.json'));
 // Isolated group fixtures exercise permission boundaries after the live groups were cleared.
 privateData.groups=[{value:'test-group',name:'Test group'}];
 
-const worker=createWorker({assets:{'/index.html':{type:'text/html; charset=utf-8',body:Buffer.from('<script src="/app.js" defer></script><h1>AuroNet2</h1>').toString('base64')},'/app.js':{type:'text/javascript',body:Buffer.from('/* public script */').toString('base64')}},routes:{'/':'/index.html'},privateData});
+const worker=createWorker({assets:{'/index.html':{type:'text/html; charset=utf-8',body:Buffer.from('<script src="/app.js" defer></script><h1>AuroNet2</h1>').toString('base64')},'/app.js':{type:'text/javascript',body:Buffer.from('/* public script */').toString('base64')}},routes:{'/':'/index.html','/directory/':'/index.html'},privateData});
 const base='https://site.example.test';const identity={'oai-authenticated-user-id':'site-owner-id','oai-authenticated-user-email':'owner@example.test'};
 const sample={title:'A private idea',body:'Confidential text <img src=x onerror=alert(1)>',type:'Article',visibility:'Private',group:privateData.groups[0].value};
 function harness(){const store=setup();return{...store,async request(path,options={},auth=identity){const pending=[];const r=await worker.fetch(new Request(base+path,{...options,headers:{...auth,...options.headers}}),store.env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);return r;},close(){store.sqlite.close();}};}
@@ -20,3 +20,17 @@ test('Distributed counters reject write bursts, including concurrent requests',a
 test('Ciphertext cannot be moved between records, modified or decrypted with a different key',async()=>{const h=harness();try{const encrypted=await encrypt(h.env,sample,'draft:one');assert.deepEqual(await decrypt(h.env,encrypted,'draft:one'),sample);await assert.rejects(()=>decrypt(h.env,encrypted,'draft:two'));const data=JSON.parse(encrypted);data.data=(data.data[0]==='A'?'B':'A')+data.data.slice(1);await assert.rejects(()=>decrypt(h.env,JSON.stringify(data),'draft:one'));const other=setup();try{await assert.rejects(()=>decrypt(other.env,encrypted,'draft:one'));}finally{other.sqlite.close();}}finally{h.close();}});
 test('Missing security services fail closed; client assets do not contain private feed fixtures',async()=>{const h=harness();try{for(const key of ['DB','BUCKET','OWNER_EMAIL','DATA_ENCRYPTION_KEY']){const env={...h.env};delete env[key];const r=await worker.fetch(new Request(base+'/',{headers:identity}),env,{});assert.equal(r.status,503,key);}const app=fs.readFileSync('web/app.js','utf8');for(const p of privateData.groupPosts)assert.ok(!app.includes(p.title));const nav=fs.readFileSync('web/navigation.js','utf8');assert.ok(!nav.includes('localStorage.setItem'));assert.ok(!app.includes('/assets/publish-groups.json'));assert.ok(nav.includes('escapeHTML(draft?.body'));}finally{h.close();}});
 test('Account quota is enforced by the database, and old daily backups expire on backup maintenance',async()=>{const h=harness();try{const t=await token(h);for(let i=0;i<100;i++)h.sqlite.prepare('INSERT INTO auronet_drafts (id,owner_id,ciphertext,version,created_at,updated_at) VALUES (?,?,?,1,1,1)').run('fixture-'+i,identity['oai-authenticated-user-id'],'encrypted-test-fixture');assert.throws(()=>h.sqlite.prepare('INSERT INTO auronet_drafts (id,owner_id,ciphertext,version,created_at,updated_at) VALUES (?,?,?,1,1,1)').run('over-quota',identity['oai-authenticated-user-id'],'encrypted-test-fixture'),/draft_quota_exceeded/);assert.equal((await h.request('/api/drafts',write(t,sample))).status,409);}finally{h.close();}const clean=harness();try{const t=await token(clean);await clean.request('/api/backups',write(t,{}));const key=[...clean.objects.keys()][0],prefix=key.slice(0,key.lastIndexOf('/')+1);clean.objects.set(prefix+'2000-01-01.json.enc','old-encrypted-backup');await clean.request('/api/backups',write(t,{}));assert.ok(!clean.objects.has(prefix+'2000-01-01.json.enc'));}finally{clean.close();}});
+
+test('Directory landing goes to unified search while entry and service links keep their signed-in page',async()=>{
+ const h=harness();
+ try{
+  for(const path of ['/directory','/directory/','/directory/userlist/']){
+   const r=await h.request(path);assert.equal(r.status,302,path);assert.equal(r.headers.get('location'),'/?search=1',path);
+   const guest=await h.request(path,{},{});assert.equal(guest.status,302);assert.equal(guest.headers.get('location'),'/sign-in/?return_to='+encodeURIComponent(path));
+  }
+  assert.equal((await h.request('/?search=1')).status,200);
+  for(const path of ['/directory/?kind=people&entry=person-1','/directory/?member=owner','/directory/?guideEntry=1','/directory/?kind=units&q=Auroville%20Gas%20Service']){
+   const r=await h.request(path);assert.equal(r.status,200,path);assert.equal(r.headers.get('location'),null);
+  }
+ }finally{h.close();}
+});

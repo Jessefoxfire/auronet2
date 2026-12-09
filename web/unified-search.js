@@ -51,6 +51,17 @@
    unavailable:settled.filter(result=>result.status==='rejected').length
   };
  }
+ async function queryWithAlternatives(query,options){
+  const current=await queryAll(query,options);
+  const {filter='all',member}=options;
+  if(!member||!Object.hasOwn(tabs,filter)||filter==='all'||current.groups.length||current.unavailable)return {...current,alternatives:[]};
+  const others=Object.keys(tabs).filter(key=>key!=='all'&&key!==filter);
+  const alternatives=await Promise.all(others.map(async key=>{
+   const result=await queryAll(query,{...options,filter:key});
+   return result.groups.length?key:null;
+  }));
+  return {...current,alternatives:alternatives.filter(Boolean)};
+ }
  async function shareResult(href,origin,device){
   if(!acceptedPath(href))return null;
   const url=new URL(href,origin);
@@ -85,10 +96,24 @@
     const member=approved(session);
     if(!member&&filter!=='all')setFilter('all');
     const active=filter;
-    const value=await queryAll(q,{...providers,request,member,filter:active});
+    const value=await queryWithAlternatives(q,{...providers,request,member,filter:active});
     if(rev!==run)return;
     const heading=active==='all'?'Results':tabs[active];
     status.textContent=value.groups.length?(heading+' for “'+q+'”'+(value.unavailable?' · Some sections couldn’t load.':'')):value.unavailable?'Some sections couldn’t load. Try the search again.':active==='all'?'No matches. Try a shorter name or another word.':'No '+tabs[active].toLocaleLowerCase()+' match “'+q+'”. Try All or another word.';
+    if(value.alternatives.length){
+     const labels=value.alternatives.map(key=>tabs[key]).join(' and ');
+     status.textContent='No matches for “'+q+'” in '+tabs[active]+'. There '+(value.alternatives.length===1?'is a match in ':'are matches in ')+labels+'. Is that what you were looking for?';
+     const choices=add(results,null,'div');choices.className='unified-search-filters unified-search-alternatives';
+     choices.setAttribute('role','group');choices.setAttribute('aria-label','Search in another category');
+     for(const key of value.alternatives){
+      const button=add(choices,'Show '+tabs[key],'button');button.type='button';
+      button.onclick=()=>{
+       if(rev!==run)return;
+       const tab=filters.find(candidate=>candidate.dataset.searchFilter===key);
+       tab?.focus();tab?.click();
+      };
+     }
+    }
     for(const found of value.groups){
      const section=add(results,null,'section');section.className='unified-search-section';
      add(section,found.label,'h3');const ul=add(section,null,'ul');
@@ -115,5 +140,30 @@
   filters.forEach(button=>button.onclick=()=>{const value=button.dataset.searchFilter;if(value!==filter){setFilter(value);void search();}});
   input.addEventListener('input',()=>{run++;clear();});
  }
- window.AuroUnifiedSearch={bind,queryAll,shareResult};
+ function bindLaunchers(dialog){
+  const input=dialog.querySelector('#global-query');
+  const open=()=>{
+   if(!dialog.open)dialog.showModal();
+   input.focus();
+  };
+  document.addEventListener('click',event=>{
+   if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+   const trigger=event.target.closest('.header-search,[data-open-unified-search],a[href="/?search=1"]');
+   if(!trigger)return;
+   event.preventDefault();
+   const nav=document.querySelector('#main-nav.expanded'),toggle=document.querySelector('.nav-toggle');
+   if(nav&&toggle){
+    nav.classList.remove('expanded');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Show navigation');
+    if(nav.contains(trigger))toggle.focus({preventScroll:true});
+   }
+   open();
+  });
+  const url=new URL(location.href);
+  if(url.pathname==='/'&&url.searchParams.get('search')==='1'){
+   url.searchParams.delete('search');
+   history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+   open();
+  }
+ }
+ window.AuroUnifiedSearch={bind,bindLaunchers,queryAll,queryWithAlternatives,shareResult};
 })();
