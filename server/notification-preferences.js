@@ -1,5 +1,5 @@
 /* Email and push preferences remain encrypted and account-owned. */
-export function createNotificationPreferences({push,mail,HttpError,json,readBody,exactFields,encrypt,decrypt}){
+export function createNotificationPreferences({push,mail,HttpError,json,readBody,exactFields,encrypt,decrypt,telegramReplies}){
  const site='https://auronet2-private.vercel.app',events=['approval','reactions','comments','news','events','bulletins','applications','activity'];
  const key=id=>'notification-preferences:'+id,clean=value=>String(value||'').replace(/[\r\n]/g,' ').trim();
  const defaults=(owner,env={})=>({events:Object.fromEntries(events.map(event=>[event,{email:event==='approval'||event==='applications'&&owner||event==='activity'&&owner&&env.OWNER_ACTIVITY_ALERTS==='enabled',push:event==='activity'&&owner&&env.OWNER_ACTIVITY_ALERTS==='enabled'}]))});
@@ -22,6 +22,7 @@ export function createNotificationPreferences({push,mail,HttpError,json,readBody
  }
  async function emit(env,{id,event,title,path,ownerId='',sourceId=''}){
   if(!['reactions','comments','news','events','bulletins'].includes(event)||!id||!/^\/(?:posts|events)\/[A-Za-z0-9_-]+\/$|^\/news-notes\/\?issue=\d+$/.test(path))return;
+  const telegram=telegramReplies?.emit(env,{id,event,path,ownerId}).catch(()=>console.warn('Telegram reply alert could not be prepared.'));
   const members=(await env.DB.prepare("SELECT * FROM auronet_members WHERE status='Approved' ORDER BY id LIMIT 500").all()).results;
   const pushJobs=[];const version=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id)))].map(n=>n.toString(16).padStart(2,'0')).join('');
   for(const member of members){if(ownerId&&member.provider_user_id!==ownerId)continue;
@@ -30,7 +31,7 @@ export function createNotificationPreferences({push,mail,HttpError,json,readBody
    const pushEvent=siteOwner&&prefs.events.activity.push&&!env.__activityActions?.length?'activity':event==='bulletins'&&!prefs.events.bulletins.push?'news':event;if(push&&prefs.events[pushEvent].push&&!(env.__activityActions?.length&&member.email.toLowerCase()===env.OWNER_EMAIL.trim().toLowerCase()&&prefs.events.activity.push))pushJobs.push(...await push.enqueue(env,{id,memberId:member.id,event:pushEvent,path,sourceId:pushEvent==='activity'?'':sourceId}));
    if(prefs.events[emailEvent].email&&!(env.__activityActions?.length&&member.email.toLowerCase()===env.OWNER_EMAIL.trim().toLowerCase()&&prefs.events.activity.email))await mail.enqueue(env,'activity',{...member,version,notification:{event:emailEvent,title:subject,text,path,sourceId:emailEvent==='activity'?'':sourceId}});
   }
-  for(let i=0;i<pushJobs.length;i+=4)await Promise.allSettled(pushJobs.slice(i,i+4).map(key=>push.deliver(env,key)));await mail.retry(env,false);
+  for(let i=0;i<pushJobs.length;i+=4)await Promise.allSettled(pushJobs.slice(i,i+4).map(key=>push.deliver(env,key)));await mail.retry(env,false);await telegram;
  }
  async function activity(env,{id,user,actions,path}){
   const member=await env.DB.prepare("SELECT * FROM auronet_members WHERE email=? AND status='Approved'").bind(env.OWNER_EMAIL.trim().toLowerCase()).first();if(!member||member.role!=='Admin')return;
@@ -44,7 +45,7 @@ export function createNotificationPreferences({push,mail,HttpError,json,readBody
  async function api(request,env,user,path){
   if(user.isPublic)throw new HttpError(403,'An approved account is required.');
   const member=await env.DB.prepare('SELECT * FROM auronet_members WHERE id=?').bind(user.memberId).first();if(!member)throw new HttpError(403,'Your account could not be found.');
-  if(path==='/api/notification-preferences'&&request.method==='GET')return json({preferences:await read(env,member),owner:user.isOwner,emailConfigured:mail.configured(env)});
+  if(path==='/api/notification-preferences'&&request.method==='GET')return json({preferences:await read(env,member),owner:user.isOwner,emailConfigured:mail.configured(env),...(telegramReplies?{telegram:await telegramReplies.status(request,env,user)}:{})});
   if(path==='/api/notification-preferences'&&request.method==='PUT'){const input=await readBody(request,4096);return json({preferences:await save(env,member,input)});}
   throw new HttpError(404,'Not found.');
  }

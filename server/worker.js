@@ -24,6 +24,7 @@ import {createNewsSync} from './news-sync.js';
 import {createPostDocuments} from './post-documents.js';
 import {createMemberContact} from './member-contact.js';
 import {createTelegramProfile} from './telegram-profile.js';
+import {createTelegramReplies} from './telegram-replies.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -177,7 +178,8 @@ const postDocuments=createPostDocuments({HttpError,readBody,requireAdmin,rateLim
 const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
 const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decrypt,rateLimit,readBody,exactFields});
 const notificationService=createNotifications({encrypt,decrypt});
-const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt});
+const telegramReplies=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit});
+const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt,telegramReplies});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,memberContact,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
 const newsletterSearch=createNewsletterSearch({HttpError,json});
@@ -226,6 +228,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    else if(url.pathname==='/api/directory-photo-copy')response=await memberDirectory.photoCopy(request,env,requestId);
    else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
    else if(url.pathname==='/api/profile/telegram/callback'&&request.method==='GET'){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));response=telegramProfile.returnPage(request,env,nonce);}
+   else if(url.pathname===telegramReplies.webhook)response=await telegramReplies.receive(request,env);
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
@@ -259,6 +262,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
     else if(path==='/api/community-stats'&&request.method==='GET'||path==='/api/community-presence'&&request.method==='POST')response=await communityStats(request,env,user);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
+    else if(path===telegramReplies.base||path.startsWith(telegramReplies.base+'/'))response=await telegramReplies.api(request,env,user,path);
     else if(path==='/api/profile/contact')response=await memberContact.myOptions(request,env,user,telegramProfile.enabled(request,env));
     else if(path.startsWith('/api/profile/telegram/'))response=await telegramProfile.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
@@ -419,6 +423,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   if(user&&!user.isPublic&&url.pathname==='/api/session'&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([
    env.DB.prepare('DELETE FROM auronet_rate_limits WHERE expires_at<?').bind(Math.floor(Date.now()/1000)-3600),
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
+   telegramReplies.cleanup(env),
    env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'idle-session:%' AND json_extract(value,'$.lastActiveAt')<?").bind(Date.now()-86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
   if(response.status<400&&env.__activityActions.length&&user&&!user.isPublic){const work=(async()=>{let path=url.pathname;try{const data=await response.clone().json();if(data.post?.id&&idPattern.test(data.post.id))path='/api/posts/'+data.post.id;else if(data.groupId&&idPattern.test(data.groupId))path='/api/community-groups/'+data.groupId;}catch{}return memberNotifications.activity(env,{id:requestId,user,actions:[...new Set(env.__activityActions)],path});})().catch(()=>console.error('Owner activity notification needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}

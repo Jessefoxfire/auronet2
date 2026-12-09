@@ -27,6 +27,8 @@
 .member-contact-fields .member-contact-check input{width:auto;flex:0 0 auto}
 .member-contact-profile{max-width:38rem;margin:1rem 0 2rem;padding:1rem;border:1px solid #d4dedc;border-radius:.7rem}
 .member-contact-fields .member-contact-import{justify-self:start}
+.member-contact-import-feedback:not(:empty){padding:.55rem .65rem;border-left:3px solid #536bad;background:#edf1f8;color:#293d58}
+.member-contact-import-feedback:empty{display:none}
 .member-contact-author{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;text-decoration:underline;text-underline-offset:.17em;padding:0;max-width:100%;overflow-wrap:anywhere}
 .member-contact-author:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .member-contact-dialog{width:min(28rem,calc(100% - 2rem));max-width:none;border:1px solid #d4dedc;border-radius:.8rem;background:#fff;color:#203432;padding:1.15rem}

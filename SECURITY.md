@@ -110,3 +110,26 @@ Automatic sign-in uses the browser credential manager or browser-autofilled cred
 ### Optional Telegram username autofill
 
 Telegram does not sign anyone into AuroNet2. The optional profile-only flow requests the Telegram public profile scope, not the phone or bot-message scopes. It uses the canonical HTTPS redirect, server-side code exchange with PKCE, state and nonce, and Telegram's signed RS256 ID token. The return page first removes the temporary provider parameters and exchanges them from a same-origin, CSRF-checked request in the existing approved member session. The username is held briefly in an encrypted, account-bound cookie for the profile form. No Telegram access token is stored, no account is linked, and the imported username is not shared without the member's usual opt-in and save. Both runtime keys in `.env.example` must be configured before it is available. Keep the Client Secret in the host's secret settings.
+
+### Optional Telegram replies
+
+This uses a separate Telegram Bot API token and webhook secret; never reuse the
+profile import Client Secret or request additional permissions on that flow.
+Set `TELEGRAM_REPLIES_BOT_USERNAME`, `TELEGRAM_REPLIES_BOT_TOKEN` and a random
+`TELEGRAM_REPLIES_WEBHOOK_SECRET` in the site's environment. Verify the token
+with Telegram's `getMe` before use. Register the dedicated bot's webhook for
+`https://www.auronet2.com/api/telegram/replies/webhook` with the same secret and
+`allowed_updates: ["message"]`. Check `getWebhookInfo` first; do not replace
+an existing unrelated webhook. No secret belongs in source, browser code,
+public settings, output, or logs.
+
+The enabled feature is under Notification preferences. A signed-in approved
+member opens a ten-minute link and starts the bot in a private chat. Possession
+of that link alone does not subscribe them: they must confirm the linked
+account on AuroNet2. The private chat ID is encrypted and never returned by a
+browser API. Turn off Telegram alerts deletes the link. Valid Telegram requests
+need the webhook authentication header. A reply to someone else's post
+triggers a single best-effort generic private alert to its approved author, only
+while opted in. There are no retries after an ambiguous delivery failure. No
+new post, comment text, author's name, post title, or profile details are sent.
+The link is subject to AuroNet2's normal access check.

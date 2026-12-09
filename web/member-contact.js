@@ -2,7 +2,7 @@
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const id=/^[a-f0-9-]{36}$/;
  function fields(contact={},editing=false,telegramAutofill=false){
-  return `<fieldset class="member-contact-fields"><legend>${editing?'Contact details':'Message options (optional)'}</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. ${editing?'You can share either option and turn sharing off here anytime.':'Leave both blank if you prefer not to share.'}</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username${editing?' or profile link':''}<input name="contactTelegram" maxlength="${editing?100:33}" placeholder="${editing?'@username or t.me/username':'@username'}" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label>${telegramAutofill?'<button type="button" class="local-action member-contact-import" data-connect-telegram>Connect Telegram</button>':''}<label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>${editing?'I agree to share these contact links with approved AuroNet2 members.':'Share these contact links with approved members. I can turn this off in my profile.'}</span></label></fieldset>`;
+  return `<fieldset class="member-contact-fields"><legend>${editing?'Contact details':'Message options (optional)'}</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. ${editing?'You can share either option and turn sharing off here anytime.':'Leave both blank if you prefer not to share.'}</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username${editing?' or profile link':''}<input name="contactTelegram" maxlength="${editing?100:33}" placeholder="${editing?'@username or t.me/username':'@username'}" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label>${telegramAutofill?'<button type="button" class="local-action member-contact-import" data-connect-telegram>Connect Telegram</button><p class="member-contact-import-feedback" data-import-status role="status" aria-live="polite"></p>':''}<label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>${editing?'I agree to share these contact links with approved AuroNet2 members.':'Share these contact links with approved members. I can turn this off in my profile.'}</span></label></fieldset>`;
  }
  function choice(form){
   const share=!!form.querySelector('[name="contactShare"]')?.checked;
@@ -24,7 +24,7 @@
   const query=new URLSearchParams(location.search),result=query.get('telegram');
   if(!result)return;
   query.delete('telegram');history.replaceState(null,'',location.pathname+'?'+query.toString()+location.hash);
-  const feedback={missing:'Telegram didn’t return a public username. You can leave this blank or add a username in Telegram Settings.',cancelled:'Nothing changed. You can enter your Telegram username yourself.',expired:'The Telegram request expired. Please try again.',failed:'Couldn’t import your Telegram username. Try again or paste your profile link.'};
+  const feedback={missing:'Telegram didn’t return a public username. You can leave this blank or add a username in Telegram Settings.',cancelled:'Nothing changed. You can enter your Telegram username yourself.',expired:'The Telegram request expired. Please try again.',failed:'Telegram returned you here, but the username wasn’t imported. Try Connect Telegram again or paste your profile link.'};
   if(result!=='ready'){status.textContent=feedback[result]||feedback.failed;return;}
   const field=form.elements.contactTelegram,previous=field.value;
   window.AuroSecurity.request('/api/profile/telegram/take',{method:'POST',data:{}}).then(({username})=>{
@@ -66,7 +66,7 @@
    const {contact,telegramAutofill}=await window.AuroSecurity.request('/api/profile/contact');if(!root.isConnected)return;
    root.innerHTML=`<form class="member-contact-profile">${fields(contact,true,telegramAutofill)}<button type="submit" class="local-action">Save message options</button><p data-status role="status" aria-live="polite"></p></form>`;
    const form=root.querySelector('form'),status=form.querySelector('[data-status]'),button=form.querySelector('[type=submit]'),fieldset=form.querySelector('fieldset');
-   if(telegramAutofill)bindTelegramImport(form,status);
+   if(telegramAutofill)bindTelegramImport(form,form.querySelector('[data-import-status]')||status);
    let sharing=contact.share;
    form.onsubmit=async event=>{
     event.preventDefault();if(button.disabled)return;

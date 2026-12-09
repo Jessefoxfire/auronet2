@@ -57,12 +57,12 @@ test('Profile import uses the registered return, proof key and minimal scope, an
  };
  const result=await post(h,'finish',csrf,{cookie:flow,data:{state,code:'approved-code'}});
  assert.equal(result.status,200);assert.deepEqual(await result.json(),{status:'ready'});
- assert.equal(calls.length,2);assert.match(cookie(result,'__Host-auronet-telegram-flow'),/=$/);
+ assert.equal(calls.length,2);assert.notEqual(cookie(result,'__Host-auronet-telegram-flow'),flow);assert.equal(result.headers.getSetCookie().length,1);
  const saved=await (await h.request('/api/profile/contact')).json();
  assert.deepEqual(saved,{contact:{share:false,whatsapp:'',telegram:''},telegramAutofill:true});
- const take=await post(h,'take',csrf,{cookie:cookie(result,'__Host-auronet-telegram-draft')});
+ const take=await post(h,'take',csrf,{cookie:cookie(result,'__Host-auronet-telegram-flow')});
  assert.deepEqual(await take.json(),{username:'member_example'});
- assert.match(cookie(take,'__Host-auronet-telegram-draft'),/=$/);
+ assert.match(cookie(take,'__Host-auronet-telegram-flow'),/=$/);
  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM auronet_settings WHERE key LIKE 'member-contact:%'").get().n,0);
  assert.deepEqual(await (await post(h,'take',csrf)).json(),{username:''});
 });
