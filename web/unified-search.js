@@ -7,24 +7,25 @@
  const acceptedPath=href=>typeof href==='string'&&href.startsWith('/')&&!href.startsWith('//')&&!/[\u0000-\u001f\\]/.test(href);
  const tabs={all:'All',people:'People',units:'Units',services:'Services'};
  const dirEntry=(item,kind,detail)=>row(item.name,civicPath('/directory/',{kind,entry:item.id}),detail);
- async function queryAll(query,{request,posts,references,member,filter='all'}){
+ async function queryAll(query,{request,posts,references,member,filter='all',onGroup}){
   const text=query.trim().slice(0,80),needle=normal(text),enc=encodeURIComponent(text);
   const matches=(...values)=>normal(values.filter(Boolean).join(' ')).includes(needle);
   const queryPath=(path,params)=>civicPath(path,{q:text,...params});
   const shown=key=>filter==='all'||filter===key;
+  const directoryPath=params=>queryPath('/api/directory',{...params,view:'search'});
   function read(path,options){return Promise.resolve().then(()=>request(path,options));}
   const jobs=[];
   const add=(label,promise,more)=>jobs.push({label,promise,more});
   // Only verified member results can open the consent-aware messaging route.
   if(member&&shown('people')){
    if((text.match(/\p{L}/gu)||[]).length>=2)add('AuroNet2 members',read('/api/member-search',{method:'POST',data:{query:text}}).then(data=>list(data.members).filter(item=>uid(item.id)||item.id==='owner').map(item=>row(item.name,civicPath('/directory/',{member:item.id}),'AuroNet2 member'))));
-   add('People in the directory',read(queryPath('/api/directory',{kind:'people'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'people',[item.aliasOrType,'Directory listing'].filter(Boolean).join(' · ')))),queryPath('/directory/',{kind:'people'}));
+   add('People in the directory',read(directoryPath({kind:'people'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'people',[item.aliasOrType,'Directory listing'].filter(Boolean).join(' · ')))),queryPath('/directory/',{kind:'people'}));
   }
   if(member&&shown('units')){
-   add('Units',read(queryPath('/api/directory',{kind:'units',listing:'unit'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'units',item.category&&item.category!=='None'?item.category:'Directory unit'))),queryPath('/directory/',{kind:'units',listing:'unit'}));
+   add('Units',read(directoryPath({kind:'units',listing:'unit'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'units',item.category&&item.category!=='None'?item.category:'Directory unit'))),queryPath('/directory/',{kind:'units',listing:'unit'}));
   }
   if(member&&shown('services')){
-   add('Services',read(queryPath('/api/directory',{kind:'units',listing:'service'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'units',item.category&&item.category!=='None'?item.category:'Directory service'))),queryPath('/directory/',{kind:'units',listing:'service'}));
+   add('Services',read(directoryPath({kind:'units',listing:'service'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'units',item.category&&item.category!=='None'?item.category:'Directory service'))),queryPath('/directory/',{kind:'units',listing:'service'}));
    const guide=read(queryPath('/api/local-guide',{scope:'published'}));
    const guideRows=(data,kind)=>list(data.entries).filter(item=>item.kind===kind&&uid(item.id)).map(item=>row(item.title,civicPath('/directory/',{guideEntry:item.id}),item.provider||item.kind));
    add('Services in the local guide',guide.then(data=>guideRows(data,'Service')),civicPath('/directory/',{guideq:text,guideKind:'Service'}));
@@ -40,25 +41,30 @@
    }
    add('Events',read('/api/events').then(data=>list(data.events).filter(item=>uid(item.id)&&matches(item.title,item.description,item.venue,item.location)).map(item=>row(item.title,'/events/'+item.id+'/',item.location||item.venue))));
   }
-  const settled=await Promise.allSettled(jobs.map(job=>job.promise));
+  const settled=await Promise.allSettled(jobs.map(async (job,index)=>{
+   const entries=await job.promise;
+   const items=entries.filter(item=>typeof item.title==='string'&&item.title.trim()&&acceptedPath(item.href));
+   if(!items.length)return null;
+   const group={label:job.label,items:items.slice(0,6),more:items.length>6?job.more:undefined};
+   onGroup?.(group,index);
+   return group;
+  }));
   return {
-   groups:jobs.flatMap((job,index)=>{
-    const result=settled[index];
-    if(result.status==='rejected')return [];
-    const items=result.value.filter(item=>typeof item.title==='string'&&item.title.trim()&&acceptedPath(item.href));
-    return items.length?[{label:job.label,items:items.slice(0,6),more:items.length>6?job.more:undefined}]:[];
-   }),
+   groups:settled.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[]),
    unavailable:settled.filter(result=>result.status==='rejected').length
   };
  }
  async function queryWithAlternatives(query,options){
   const current=await queryAll(query,options);
   const {filter='all',member}=options;
-  if(!member||!Object.hasOwn(tabs,filter)||filter==='all'||current.groups.length||current.unavailable)return {...current,alternatives:[]};
+  if(options.isCurrent?.()===false||!member||!Object.hasOwn(tabs,filter)||filter==='all'||current.groups.length||current.unavailable)return {...current,alternatives:[]};
+  options.onFallback?.();
   const others=Object.keys(tabs).filter(key=>key!=='all'&&key!==filter);
   const alternatives=await Promise.all(others.map(async key=>{
-   const result=await queryAll(query,{...options,filter:key});
-   return result.groups.length?key:null;
+   const result=await queryAll(query,{...options,filter:key,onGroup:undefined});
+   if(!result.groups.length)return null;
+   options.onAlternative?.(key,result);
+   return key;
   }));
   return {...current,alternatives:alternatives.filter(Boolean)};
  }
@@ -86,7 +92,25 @@
   window.AuroSecurity.ready.then(session=>{group.hidden=!approved(session);}).catch(()=>{group.hidden=true;});
   const setFilter=value=>{filter=value;filters.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.searchFilter===value)));};
   const clear=()=>{results.replaceChildren();results.setAttribute('aria-busy','false');status.textContent='';};
-  async function search(focusIfEmpty=false){
+  function renderGroup(section,found,rev){
+   add(section,found.label,'h3');const ul=add(section,null,'ul');
+   for(const item of found.items){
+    const li=add(ul,null,'li'),content=add(li,null,'div'),a=add(content,item.title,'a');a.href=item.href;
+    if(item.detail)add(content,item.detail,'small');
+    const share=add(li,'Share','button');share.type='button';share.className='unified-result-share';share.setAttribute('aria-label','Share '+item.title);
+    share.onclick=async()=>{
+     const out=await shareResult(item.href,location.origin,navigator);
+     if(!out||rev!==run)return;
+     let feedback=li.querySelector('.unified-share-feedback');
+     if(!feedback){feedback=add(li,null,'div');feedback.className='unified-share-feedback';}
+     feedback.replaceChildren();
+     add(feedback,out.message,'span').setAttribute('role','status');
+     if(out.url){const field=add(feedback,null,'input');field.type='url';field.readOnly=true;field.value=out.url;field.setAttribute('aria-label','Result link');field.focus();field.select();}
+    };
+   }
+   if(found.more){const a=add(section,'See more '+found.label.toLocaleLowerCase(),'a');a.className='unified-search-more';a.href=found.more;}
+  }
+  async function search(focusIfEmpty=false,preloaded){
    const q=input.value.trim(),rev=++run;
    clear();if(q.length<2){if(focusIfEmpty){status.textContent='Enter at least two characters to search.';input.focus();}return;}
    status.textContent='Searching AuroNet2…';results.setAttribute('aria-busy','true');
@@ -95,44 +119,48 @@
     if(rev!==run)return;
     const member=approved(session);
     if(!member&&filter!=='all')setFilter('all');
-    const active=filter;
-    const value=await queryWithAlternatives(q,{...providers,request,member,filter:active});
-    if(rev!==run)return;
-    const heading=active==='all'?'Results':tabs[active];
-    status.textContent=value.groups.length?(heading+' for “'+q+'”'+(value.unavailable?' · Some sections couldn’t load.':'')):value.unavailable?'Some sections couldn’t load. Try the search again.':active==='all'?'No matches. Try a shorter name or another word.':'No '+tabs[active].toLocaleLowerCase()+' match “'+q+'”. Try All or another word.';
-    if(value.alternatives.length){
-     const labels=value.alternatives.map(key=>tabs[key]).join(' and ');
-     status.textContent='No matches for “'+q+'” in '+tabs[active]+'. There '+(value.alternatives.length===1?'is a match in ':'are matches in ')+labels+'. Is that what you were looking for?';
-     const choices=add(results,null,'div');choices.className='unified-search-filters unified-search-alternatives';
-     choices.setAttribute('role','group');choices.setAttribute('aria-label','Search in another category');
-     for(const key of value.alternatives){
-      const button=add(choices,'Show '+tabs[key],'button');button.type='button';
-      button.onclick=()=>{
-       if(rev!==run)return;
-       const tab=filters.find(candidate=>candidate.dataset.searchFilter===key);
-       tab?.focus();tab?.click();
-      };
+    const active=filter,heading=active==='all'?'Results':tabs[active];
+    const sections=new Map(),alternatives=new Set();
+    let choices;
+    const onGroup=(found,index)=>{
+     if(rev!==run)return;
+     if(!sections.size){
+      status.textContent=heading+' for “'+q+'” · Looking for more…';
+      results.setAttribute('aria-busy','false');
      }
-    }
-    for(const found of value.groups){
-     const section=add(results,null,'section');section.className='unified-search-section';
-     add(section,found.label,'h3');const ul=add(section,null,'ul');
-     for(const item of found.items){
-      const li=add(ul,null,'li'),content=add(li,null,'div'),a=add(content,item.title,'a');a.href=item.href;
-      if(item.detail)add(content,item.detail,'small');
-      const share=add(li,'Share','button');share.type='button';share.className='unified-result-share';share.setAttribute('aria-label','Share '+item.title);
-      share.onclick=async()=>{
-       const out=await shareResult(item.href,location.origin,navigator);
-       if(!out||rev!==run)return;
-       let feedback=li.querySelector('.unified-share-feedback');
-       if(!feedback){feedback=add(li,null,'div');feedback.className='unified-share-feedback';}
-       feedback.replaceChildren();
-       add(feedback,out.message,'span').setAttribute('role','status');
-       if(out.url){const field=add(feedback,null,'input');field.type='url';field.readOnly=true;field.value=out.url;field.setAttribute('aria-label','Result link');field.focus();field.select();}
-      };
+     const section=document.createElement('section');section.className='unified-search-section';
+     renderGroup(section,found,rev);
+     const before=[...sections].filter(([key])=>key>index).sort(([a],[b])=>a-b)[0]?.[1];
+     if(before)results.insertBefore(section,before);else results.append(section);
+     sections.set(index,section);
+    };
+    const onFallback=()=>{
+     if(rev===run)status.textContent='No matches in '+tabs[active]+'. Checking the other filters…';
+    };
+    const onAlternative=(key,result)=>{
+     if(rev!==run)return;
+     if(!choices){
+      choices=add(results,null,'div');choices.className='unified-search-filters unified-search-alternatives';
+      choices.setAttribute('role','group');choices.setAttribute('aria-label','Search in another category');
+      results.setAttribute('aria-busy','false');
      }
-     if(found.more){const a=add(section,'See more '+found.label.toLocaleLowerCase(),'a');a.className='unified-search-more';a.href=found.more;}
-    }
+     alternatives.add(key);
+     const labels=[...alternatives].map(filter=>tabs[filter]).join(' and ');
+     status.textContent='No matches for “'+q+'” in '+tabs[active]+'. Try '+labels+' instead.';
+     const button=add(choices,'Show '+tabs[key],'button');button.type='button';
+     button.onclick=()=>{
+      if(rev!==run)return;
+      const tab=filters.find(candidate=>candidate.dataset.searchFilter===key);
+      setFilter(key);tab?.focus();void search(false,{q,filter:key,result});
+     };
+    };
+    let value;
+    if(member&&preloaded?.q===q&&preloaded.filter===active){
+     value=preloaded.result;
+     value.groups.forEach(onGroup);
+    }else value=await queryWithAlternatives(q,{...providers,request,member,filter:active,onGroup,onFallback,onAlternative,isCurrent:()=>rev===run});
+    if(rev!==run||alternatives.size)return;
+    status.textContent=value.groups.length?(heading+' for “'+q+'”'+(value.unavailable?' · Some sections couldn’t load.':'')):value.unavailable?'Some sections couldn’t load. Try again.':active==='all'?'No matches. Try a shorter name or another word.':'No matches for “'+q+'” in '+tabs[active]+'. Try another word.';
    }catch(error){if(rev===run)status.textContent=error.message||'Search couldn’t load.';}
    finally{if(rev===run)results.setAttribute('aria-busy','false');}
   }

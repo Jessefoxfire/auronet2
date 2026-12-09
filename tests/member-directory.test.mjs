@@ -133,3 +133,24 @@ test('Unit and service searches classify before pagination and accept compact AV
   assert.equal((await h.request('/api/directory?kind=units&entry=avd-service',{},member)).status,200);
  }finally{h.sqlite.close();}
 });
+
+test('Fast unified search shares the snapshot read and returns only bounded, approved directory summaries',async()=>{
+ const h=await harness();
+ try{
+  await sessions(h);
+  const root='/api/directory?view=search&',people=root+'kind=people&q=Person',units=root+'kind=units&listing=unit&q=Workshop';
+  assert.equal((await h.request(people,{},{})).status,401);
+  let reads=0;
+  const original=h.env.BUCKET.get.bind(h.env.BUCKET);
+  h.env.BUCKET.get=key=>{if(key==='directory-private/fixture.json')reads++;return original(key);};
+  const [p,u]=await Promise.all([h.request(people,{},member),h.request(units,{},member)]);
+  assert.equal(p.status,200);assert.equal(u.status,200);assert.equal(reads,1);
+  const records=await p.json(),unitResult=await u.json();
+  assert.deepEqual(Object.keys(records),['entries']);
+  assert.equal(records.entries.length,7);
+  assert.deepEqual(Object.keys(records.entries[0]).sort(),['aliasOrType','id','name']);
+  assert.equal(unitResult.entries[0].id,'unit1');
+  assert.ok(!JSON.stringify(records).includes('@example.test'));
+  assert.equal((await(await h.request(root+'kind=people&q=P',{},member)).json()).entries.length,0);
+ }finally{h.sqlite.close();}
+});

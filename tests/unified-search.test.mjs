@@ -35,7 +35,9 @@ test('All keeps people, units, services and posts, with directory matches ahead 
   '/directory/?kind=units&entry=service-3','/directory/?guideEntry='+service,'/directory/?guideEntry='+product,
   '/posts/'+post+'/','/news-notes/?issue=12&page=3'
  ]);
- assert.equal(seen.filter(([path])=>path.startsWith('/api/directory?')).length,3);
+ const directoryQueries=seen.filter(([path])=>path.startsWith('/api/directory?'));
+ assert.equal(directoryQueries.length,3);
+ assert.ok(directoryQueries.every(([path])=>new URL(path,'https://example.test').searchParams.get('view')==='search'));
  assert.equal(seen.find(([path])=>path==='/api/member-search')[1].data.query,'Avd');
 });
 
@@ -156,33 +158,63 @@ test('Empty People, Units and Services suggest only other categories with confir
  assert.equal(guest.unavailable,0);assert.equal(guest.alternatives.length,0);
 });
 
-test('A suggested People button keeps the name and immediately shows the person listing',async()=>{
+function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})}){
  const make=()=>({children:[],attrs:{},dataset:{},textContent:'',append(child){this.children.push(child);},
-  replaceChildren(){this.children=[];},setAttribute(key,value){this.attrs[key]=value;},
+  replaceChildren(){this.children=[];},insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);},setAttribute(key,value){this.attrs[key]=value;},
   addEventListener(){},focus(){this.focused=true;},click(){this.onclick?.();}});
  const form=make(),input=make(),status=make(),results=make(),group=make();
  const filters=['all','people','units','services'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
  const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
  const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
- const queries=[];
  const session={role:'User'};
- const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),async request(path){
+ const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent};
+ runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
+ sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
+ return {form,input,status,results,filters};
+}
+
+test('A suggested People button keeps the name and shows the preloaded listing without another request',async()=>{
+ const queries=[];
+ const {input,status,results,filters}=searchUI(async path=>{
   const url=new URL(path,'https://example.test');queries.push(url.searchParams.get('q'));
   if(url.pathname==='/api/directory'&&url.searchParams.get('kind')==='people')return {entries:[{id:'p-1',name:'Example Resident'}]};
   return {};
- }}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent};
- runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
- sandbox.window.AuroUnifiedSearch.bind(dialog,{posts:()=>[],references:()=>({pages:{}})});
+ });
  input.value='Example Resident';filters[3].click();
  await new Promise(setImmediate);
- assert.match(status.textContent,/No matches.*Services.*match in People/);
+ assert.match(status.textContent,/No matches.*Services.*Try People instead/);
  assert.equal(results.children[0].children[0].textContent,'Show People');
+ const before=queries.length;
  results.children[0].children[0].click();
  await new Promise(setImmediate);
+ assert.equal(queries.length,before);
  assert.equal(input.value,'Example Resident');
  assert.equal(filters[1].focused,true);
  assert.equal(filters[1].attrs['aria-pressed'],'true');
  assert.equal(filters[3].attrs['aria-pressed'],'false');
  assert.equal(results.children[0].children[1].children[0].children[0].children[0].href,'/directory/?kind=people&entry=p-1');
  assert.ok(queries.filter(Boolean).every(q=>q===input.value));
+});
+
+test('Directory matches are clickable while a slower News & Notes request is still pending',async()=>{
+ let finishNews;
+ const news=new Promise(resolve=>{finishNews=resolve;});
+ const {input,form,status,results}=searchUI(async path=>{
+  const url=new URL(path,'https://example.test');
+  if(url.pathname==='/api/news-notes/search')return news;
+  if(url.pathname==='/api/directory'&&url.searchParams.get('kind')==='people')return {entries:[{id:'p-1',name:'Example Resident'}]};
+  return {};
+ });
+ input.value='Example Resident';
+ form.onsubmit({preventDefault(){}});
+ await new Promise(setImmediate);
+ assert.match(status.textContent,/Looking for more/);
+ assert.equal(results.children.length,1);
+ const first=results.children[0];
+ assert.equal(first.children[1].children[0].children[0].children[0].href,'/directory/?kind=people&entry=p-1');
+ finishNews({results:[{title:'Example article',url:'/news-notes/?issue=4&page=1',issueNumber:4,pageNumber:1}]});
+ await new Promise(setImmediate);
+ assert.equal(results.children.length,2);
+ assert.strictEqual(results.children[0],first);
+ assert.doesNotMatch(status.textContent,/Looking for more/);
 });
