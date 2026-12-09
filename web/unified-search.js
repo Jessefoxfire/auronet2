@@ -82,7 +82,7 @@
  }
  function bind(dialog,providers){
   const form=dialog.querySelector('#global-search'),input=dialog.querySelector('#global-query'),status=dialog.querySelector('[data-search-status]'),results=dialog.querySelector('[data-search-results]'),filters=[...dialog.querySelectorAll('[data-search-filter]')],group=dialog.querySelector('[data-search-filters]');
-  let run=0,filter='all';
+  let run=0,filter='all',typingTimer=null,composing=false,inFlight=null;
   const add=(element,text,tag)=>{
    const node=document.createElement(tag);
    if(text!==null)node.textContent=text;element.append(node);return node;
@@ -110,9 +110,15 @@
    }
    if(found.more){const a=add(section,'See more '+found.label.toLocaleLowerCase(),'a');a.className='unified-search-more';a.href=found.more;}
   }
+  const cancelTyping=()=>{if(typingTimer!==null){clearTimeout(typingTimer);typingTimer=null;}};
   async function search(focusIfEmpty=false,preloaded){
-   const q=input.value.trim(),rev=++run;
+   if(composing)return;
+   cancelTyping();
+   const q=input.value.trim();
+   if(!preloaded&&inFlight?.rev===run&&inFlight.q===q&&inFlight.filter===filter)return;
+   const rev=++run;
    clear();if(q.length<2){if(focusIfEmpty){status.textContent='Enter at least two characters to search.';input.focus();}return;}
+   inFlight={q,rev,filter};
    status.textContent='Searching AuroNet2…';results.setAttribute('aria-busy','true');
    try{
     const session=await window.AuroSecurity.ready;
@@ -162,11 +168,21 @@
     if(rev!==run||alternatives.size)return;
     status.textContent=value.groups.length?(heading+' for “'+q+'”'+(value.unavailable?' · Some sections couldn’t load.':'')):value.unavailable?'Some sections couldn’t load. Try again.':active==='all'?'No matches. Try a shorter name or another word.':'No matches for “'+q+'” in '+tabs[active]+'. Try another word.';
    }catch(error){if(rev===run)status.textContent=error.message||'Search couldn’t load.';}
-   finally{if(rev===run)results.setAttribute('aria-busy','false');}
+   finally{
+    if(inFlight?.rev===rev)inFlight=null;
+    if(rev===run)results.setAttribute('aria-busy','false');
+   }
   }
+  const queueSearch=()=>{
+   cancelTyping();run++;clear();
+   // Wait briefly for a typing pause instead of hitting every source for each character.
+   if(input.value.trim().length>=2)typingTimer=setTimeout(()=>{typingTimer=null;void search();},300);
+  };
   form.onsubmit=event=>{event.preventDefault();void search(true);};
   filters.forEach(button=>button.onclick=()=>{const value=button.dataset.searchFilter;if(value!==filter){setFilter(value);void search();}});
-  input.addEventListener('input',()=>{run++;clear();});
+  input.addEventListener('compositionstart',()=>{composing=true;cancelTyping();run++;clear();});
+  input.addEventListener('compositionend',()=>{composing=false;queueSearch();});
+  input.addEventListener('input',event=>{if(!composing&&!event.isComposing)queueSearch();});
  }
  function bindLaunchers(dialog){
   const input=dialog.querySelector('#global-query');

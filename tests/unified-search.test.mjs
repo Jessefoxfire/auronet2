@@ -90,6 +90,8 @@ test('Search filter controls are directly underneath the single search form',()=
  const markup=readFileSync('web/index.html','utf8').split('<dialog class="search-dialog"')[1].split('</dialog>')[0];
  assert.equal((markup.match(/type="search"/g)||[]).length,1);
  assert.ok(markup.indexOf('</form>')<markup.indexOf('data-search-filters'));
+ assert.doesNotMatch(markup,/<button[^>]*type="submit"/);
+ assert.match(markup,/enterkeyhint="search"/);
  assert.deepEqual(Array.from(markup.matchAll(/data-search-filter="([^"]+)"/g),m=>m[1]),['all','people','units','services']);
 });
 
@@ -159,18 +161,21 @@ test('Empty People, Units and Services suggest only other categories with confir
 });
 
 function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})}){
- const make=()=>({children:[],attrs:{},dataset:{},textContent:'',append(child){this.children.push(child);},
+ const make=()=>({children:[],attrs:{},dataset:{},events:{},textContent:'',append(child){this.children.push(child);},
   replaceChildren(){this.children=[];},insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);},setAttribute(key,value){this.attrs[key]=value;},
-  addEventListener(){},focus(){this.focused=true;},click(){this.onclick?.();}});
+  addEventListener(type,listener){this.events[type]=listener;},emit(type,e={}){this.events[type]?.(e);},focus(){this.focused=true;},click(){this.onclick?.();}});
  const form=make(),input=make(),status=make(),results=make(),group=make();
  const filters=['all','people','units','services'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
  const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
  const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
- const session={role:'User'};
- const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent};
+ const session={role:'User'},timers=new Map();
+ let nextId=0;
+ const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent,
+  setTimeout(cb,delay){const id=++nextId;timers.set(id,{cb,delay});return id;},clearTimeout:id=>timers.delete(id)};
+
  runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
  sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
- return {form,input,status,results,filters};
+ return {form,input,status,results,filters,timers,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
 }
 
 test('A suggested People button keeps the name and shows the preloaded listing without another request',async()=>{
@@ -217,4 +222,57 @@ test('Directory matches are clickable while a slower News & Notes request is sti
  assert.equal(results.children.length,2);
  assert.strictEqual(results.children[0],first);
  assert.doesNotMatch(status.textContent,/Looking for more/);
+});
+
+test('Typing a name shows matches without submission and quick keystrokes send only the last query',async()=>{
+ const queries=[];
+ const ui=searchUI(async(path,{data}={})=>{
+  const url=new URL(path,'https://example.test'),q=data?.query||url.searchParams.get('q');
+  if(q)queries.push(q);
+  return url.pathname==='/api/directory'&&url.searchParams.get('kind')==='people'?{entries:[{id:'p-1',name:'Jesse'}]}:{};
+ });
+ for(const value of ['J','Je','Jes','Jesse']){ui.input.value=value;ui.input.emit('input');}
+ assert.equal(ui.timers.size,1);
+ assert.equal([...ui.timers.values()][0].delay,300);
+ assert.equal(queries.length,0);
+ ui.runTypingTimer();
+ await new Promise(setImmediate);
+ assert.deepEqual([...new Set(queries)],['Jesse']);
+ assert.match(ui.status.textContent,/Results for “Jesse”/);
+ assert.equal(ui.results.children[0].children[1].children[0].children[0].children[0].textContent,'Jesse');
+ ui.input.value='';ui.input.emit('input');ui.runTypingTimer();
+ assert.equal(ui.results.children.length,0);
+ assert.equal(ui.status.textContent,'');
+});
+
+test('Input composition waits for a complete name and the keyboard can start the queued search once',async()=>{
+ const queries=[];
+ const ui=searchUI(async(path,{data}={})=>{
+  if(path==='/api/member-search')queries.push(data.query);
+  return {};
+ });
+ ui.input.emit('compositionstart');
+ ui.input.value='Ex';ui.input.emit('input',{isComposing:true});
+ ui.runTypingTimer();
+ assert.equal(ui.timers.size,0);assert.equal(queries.length,0);
+ ui.input.value='Example';ui.input.emit('compositionend');
+ assert.equal(ui.timers.size,1);
+ ui.form.onsubmit({preventDefault(){}});
+ ui.form.onsubmit({preventDefault(){}});
+ ui.runTypingTimer();
+ await new Promise(setImmediate);
+ assert.deepEqual(queries,['Example']);
+});
+
+test('Clearing a live search ignores matches from a previous request that finish later',async()=>{
+ let finish;
+ const directory=new Promise(resolve=>{finish=resolve;});
+ const ui=searchUI(async path=>path.includes('kind=people')?directory:{});
+ ui.input.value='Jesse';ui.input.emit('input');ui.runTypingTimer();
+ await new Promise(setImmediate);
+ ui.input.value='';ui.input.emit('input');
+ finish({entries:[{id:'p-1',name:'Jesse'}]});
+ await new Promise(setImmediate);
+ assert.equal(ui.results.children.length,0);
+ assert.equal(ui.status.textContent,'');
 });
