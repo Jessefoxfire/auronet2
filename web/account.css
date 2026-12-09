@@ -41,3 +41,15 @@
 .contact-request-compose textarea{width:100%;box-sizing:border-box;resize:vertical;padding:.55rem;border:1px solid #bdcbe0;border-radius:7px;font:inherit}
 .contact-request-compose p{margin:0}
 .contact-request-compose button{justify-self:start}
+
+.contact-channel[data-channel="whatsapp"]>.contact-channel-toggle{background:#167447;color:#fff;border-color:#167447}
+.contact-channel[data-channel="whatsapp"]>.contact-channel-toggle:hover{background:#105c38;border-color:#105c38}
+.contact-channel[data-channel="telegram"]>.contact-channel-toggle,.contact-request-setup>.local-action{background:#166d98;color:#fff;border-color:#166d98}
+.contact-channel[data-channel="telegram"]>.contact-channel-toggle:hover,.contact-request-setup>.local-action:hover{background:#12597c;border-color:#12597c}
+
+.signup-contact-channels{display:grid;gap:.6rem}
+.signup-contact-choice>summary.contact-channel-toggle{display:inline-flex;align-items:center;gap:.5rem;list-style:none;cursor:pointer}
+.signup-contact-choice>summary::-webkit-details-marker{display:none}
+.signup-contact-choice>summary svg{width:1.15rem;height:1.15rem}
+.signup-contact-choice>p,.signup-contact-choice>.member-contact-fields{margin:.55rem 0 .15rem}
+.account-form fieldset.member-contact-signup{min-width:0}

@@ -2,17 +2,36 @@
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const id=/^[a-f0-9-]{36}$/;
  function signupFields(){
-  return `<details class="member-contact-signup"><summary>Set how members can message you (optional)</summary><fieldset class="member-contact-fields"><legend>Message options (optional)</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. Leave both blank if you prefer not to share.</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value=""></label><label>Telegram username<input name="contactTelegram" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" value=""></label><label class="member-contact-check"><input type="checkbox" name="contactShare"><span>Share these contact links with approved members. I can turn this off in my profile.</span></label></fieldset></details>`;
+  return `<fieldset class="member-contact-signup" aria-describedby="signup-contact-help">
+   <legend>Messaging (optional)</legend>
+   <p id="signup-contact-help">You can skip this and set it up later in My profile.</p>
+   <div class="signup-contact-channels">
+    <details class="contact-channel signup-contact-choice" data-channel="whatsapp">
+     <summary class="local-action contact-channel-toggle">${channelIcon('whatsapp')} WhatsApp</summary>
+     <div class="member-contact-fields"><p>A WhatsApp link reveals the phone number you enter to approved members.</p>
+      <label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off"></label>
+      <label class="member-contact-check"><input type="checkbox" name="contactShare"><span>Share my WhatsApp link with approved members once my account is approved.</span></label>
+     </div>
+    </details>
+    <details class="contact-channel signup-contact-choice" data-channel="telegram">
+     <summary class="local-action contact-channel-toggle">${channelIcon('telegram')} Telegram</summary>
+     <p>Once your account is approved, go to <strong>My profile → Message options</strong> to connect Telegram and allow contact requests. No username or phone number needed.</p>
+    </details>
+   </div>
+  </fieldset>`;
  }
  function choice(form){
   const share=!!form.querySelector('[name="contactShare"]')?.checked;
-  return share?{share:true,whatsapp:form.querySelector('[name="contactWhatsapp"]').value.trim(),telegram:form.querySelector('[name="contactTelegram"]').value.trim()}:{share:false};
+  return share?{share:true,whatsapp:form.querySelector('[name="contactWhatsapp"]').value.trim(),telegram:form.querySelector('[name="contactTelegram"]')?.value.trim()||''}:{share:false};
  }
  const channelNames={whatsapp:'WhatsApp',telegram:'Telegram'};
  const icons={
   whatsapp:'<path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5l-4.4 1.1 1.2-4.2a8.5 8.5 0 1 1 15.8-4.4Z"/><path d="M9 8.8c-.5.3-.8.9-.6 1.5.5 1.9 2.2 3.6 4.1 4.1.6.2 1.2-.1 1.5-.6l.3-.6-1.4-.7-.6.6a6.9 6.9 0 0 1-2.5-2.5l.6-.6-.7-1.4-.7.2Z"/>',
   telegram:'<path d="m21 4-5 16-5-5-4 3v-5l-4-2 18-7Z"/><path d="m7 13 10-5-6 7"/>'
  };
+ function channelIcon(channel){
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[channel]}</svg>`;
+ }
  function channelPanel(channel,connected,requests){
   const name=channelNames[channel],wa=channel==='whatsapp';
   const requestSetup=requests?'<section class="contact-request-setup" data-request-setup><p>Approved members can ask to message you. You can accept or decline in Telegram. No username or phone number is shared.</p><button type="button" class="local-action" data-pair-contact></button><a class="local-action" hidden data-open-contact-bot target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-external>Open Telegram</a><p role="status"></p></section>':'';
@@ -24,7 +43,7 @@
    ${connected?'<p>Telegram sends basic profile details, but AuroNet2 uses only your @username. It won’t change your sign-in.</p><button type="button" class="local-action" data-connect-telegram>Find my Telegram username</button><p data-import-status role="status"></p>':''}
    ${editor}<p data-status role="status"></p>`;
   return `<section class="contact-channel" data-channel="${channel}">
-  <button type="button" class="local-action contact-channel-toggle" aria-expanded="false" aria-controls="channel-${channel}" data-open><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[channel]}</svg><span data-toggle-text></span></button>
+  <button type="button" class="local-action contact-channel-toggle" aria-expanded="false" aria-controls="channel-${channel}" data-open>${channelIcon(channel)}<span data-toggle-text></span></button>
   <div id="channel-${channel}" class="contact-channel-panel" data-panel hidden>
    ${wa?'<p>Enter your WhatsApp number with its country code. If you agree and enable it, approved AuroNet2 members can see your number when they choose to message you.</p>'+editor:requestSetup+(requests?'<details class="contact-direct-option" data-direct-option><summary>Direct chat with a username (optional)</summary>'+direct+'</details>':direct)}
    ${wa?'<p data-status role="status"></p>':''}

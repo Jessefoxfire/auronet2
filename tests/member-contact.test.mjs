@@ -242,7 +242,7 @@ test('Telegram starts with one main control and one next action; direct chat sta
  assert.equal(whatsapp.field.value,'+12025550123');
  await action.onclick();assert.equal(label.textContent,'Enable Telegram');
  assert.ok(!calls.some(c=>c.method==='PUT'));
- const css=readFileSync('web/profile.css','utf8');
+ const css=readFileSync('web/account.css','utf8');
  assert.match(css,/data-channel="whatsapp"\]>\.contact-channel-toggle\{background:#167447;color:#fff/);
  assert.match(css,/data-channel="telegram"\]>\.contact-channel-toggle,.contact-request-setup>\.local-action\{background:#166d98;color:#fff/);
 });
@@ -256,4 +256,23 @@ test('Returning from a direct username import opens only the relevant Telegram o
  assert.equal(ui.whatsapp.nodes['[data-panel]'].hidden,true);
  assert.equal(ui.requestNodes['[data-pair-contact]'].textContent,'Turn off contact requests');
  assert.ok(!ui.calls.some(c=>c.method==='PUT'));
+});
+
+test('Create account shows WhatsApp and Telegram without adding fields to sign-in',()=>{
+ const document={addEventListener(){}},window={},location={search:''};
+ const context={window,document,location,URLSearchParams};
+ runInNewContext(readFileSync('web/member-contact.js','utf8'),context);
+ runInNewContext(readFileSync('web/account.js','utf8'),context);
+ const signup=window.AuroAccount.markup('create-account'),login=window.AuroAccount.markup('sign-in');
+ assert.match(signup,/Messaging \(optional\)/);
+ assert.match(signup,/<details[^>]+data-channel="whatsapp">\s*<summary[^>]*>[\s\S]*WhatsApp<\/summary>/);
+ assert.match(signup,/<details[^>]+data-channel="telegram">\s*<summary[^>]*>[\s\S]*Telegram<\/summary>/);
+ assert.match(signup,/Once your account is approved/);
+ assert.doesNotMatch(signup,/name="contactTelegram"|name="contactShare" checked/);
+ assert.doesNotMatch(login,/signup-contact-channels|name="contactWhatsapp"|data-channel="telegram"/);
+ const fields={'[name="contactShare"]':{checked:false},'[name="contactWhatsapp"]':{value:'+91 1234567890'}};
+ const form={querySelector:key=>fields[key]};
+ assert.equal(JSON.stringify(window.AuroMemberContact.choice(form)),JSON.stringify({share:false}));
+ fields['[name="contactShare"]'].checked=true;
+ assert.equal(JSON.stringify(window.AuroMemberContact.choice(form)),JSON.stringify({share:true,whatsapp:'+91 1234567890',telegram:''}));
 });
