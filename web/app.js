@@ -73,8 +73,8 @@ function render() {
  $$('.scope-tab').forEach(button=>{const selected=button.dataset.scope===state.scope;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));});
  $$('.feed-tabs button').forEach(button=>{const selected=button.dataset.tab===state.tab;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;});
  panel.setAttribute('aria-labelledby','tab-'+state.tab);
- $('#feed-query').value=state.query;
- $('.clear-search').hidden=!state.query;
+ const caption=$('[data-feed-query-caption]');caption.textContent=state.query?'Post results for “'+state.query+'”':'';
+ $('[data-feed-query-summary]').hidden=!state.query;
  $('#type-filter').value=state.filter;
  $('#feed-eyebrow').textContent=state.scope==='private'?'YOUR GROUPS, YOUR COMMUNITY':'THE COMMUNITY BOARD';
  document.title=(state.scope==='private'?'Home — Private':state.tab==='hot'?'Hot Topics':state.tab==='comments'?'Latest Comments':'Home')+' | Auronet2';
@@ -121,8 +121,7 @@ $('.feed-tabs').addEventListener('keydown',event=>{
  let next;if(event.key==='ArrowRight')next=(index+1)%buttons.length;else if(event.key==='ArrowLeft')next=(index+buttons.length-1)%buttons.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else return;
  event.preventDefault();buttons[next].click();buttons[next].focus();
 });
-$('#feed-query').addEventListener('input',event=>{state.query=event.target.value;state.tab='latest';state.expanded.clear();writeURL();render();});
-$('.clear-search').addEventListener('click',()=>{setState({query:''});$('#feed-query').focus();});
+$('[data-clear-feed-query]').addEventListener('click',()=>{setState({query:''});$('.header-search').focus();});
 $('#type-filter').addEventListener('change',event=>setState({filter:event.target.value,tab:'latest'}));
 $$('[data-filter]').forEach(button=>button.addEventListener('click',event=>{event.preventDefault();setState({filter:button.dataset.filter,tab:'latest',scope:'public',query:''});$('#main-nav').classList.remove('expanded');$('.nav-toggle').setAttribute('aria-expanded','false');$('.nav-toggle').setAttribute('aria-label','Show navigation');$('#main').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}));
 panel.addEventListener('click',event=>{
@@ -133,8 +132,15 @@ panel.addEventListener('click',event=>{
 $('.groups-more').addEventListener('click',event=>{const expanded=$('.groups-card').classList.toggle('expanded');event.target.textContent=expanded?'Show fewer groups':'Show all groups';event.target.setAttribute('aria-expanded',String(expanded));});
 const publishDialog=$('.publish-dialog'),searchDialog=$('.search-dialog');
 $('.account-actions>.publish-button').addEventListener('click',()=>{if(window.AuroSecurity.session?.role==='Visitor'){if(window.AuroSecurity.session.authenticated)window.AuroNetNavigation.go('/account/');else $('.sign-in-dialog').showModal();return;}publishDialog.showModal();});
-window.AuroMemberContact?.bindMemberSearch(searchDialog);
-$('.header-search').addEventListener('click',()=>{searchDialog.showModal();($('#member-search-panel').hidden?$('#global-query'):$('#member-search-query')).focus();});
+window.AuroUnifiedSearch.bind(searchDialog,{
+ posts:()=>postsReady?managedPosts:window.AuroSecurity.request('/api/content').then(result=>result.posts),
+ references:async()=>{const response=await fetch('/assets/references.json',{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Reference library unavailable');return response.json();}
+});
+document.addEventListener('click',event=>{
+ if(!event.target.closest('.header-search,[data-open-unified-search]'))return;
+ if(!searchDialog.open)searchDialog.showModal();
+ $('#global-query').focus();
+});
 $$('dialog').forEach(dialog=>{
  $$('[data-close]',dialog).forEach(button=>button.addEventListener('click',()=>dialog.close()));
  dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();});
@@ -152,8 +158,6 @@ $$('[name="publish-as"]').forEach(radio=>radio.addEventListener('change',()=>{
   $('#publish-options').innerHTML='<div class="publish-types">'+types.map(type=>`<a href="${escapeHTML(type[2])}" ${external}><span><strong>${escapeHTML(type[0])}</strong><small>${escapeHTML(type[1])}</small><small class="publish-placement">${escapeHTML(publicationPlacement(type[0]))}</small></span>${icon('chevron')}</a>`).join('')+'</div>';
  }
 }));
-$('#global-search').addEventListener('submit',event=>{event.preventDefault();const query=$('#global-query').value.trim();if(!query)return;if(window.AuroNetNavigation)window.AuroNetNavigation.go('/?q='+encodeURIComponent(query));else setState({query,tab:'latest',filter:'all'});searchDialog.close();$('#main').scrollIntoView();$('#feed-query').focus({preventScroll:true});});
-$('#global-query').addEventListener('input',event=>$('.original-search').href='/references/?q='+encodeURIComponent(event.target.value.trim()));
 $('.nav-toggle').addEventListener('click',event=>{const button=event.currentTarget;const expanded=$('#main-nav').classList.toggle('expanded');button.setAttribute('aria-expanded',String(expanded));button.setAttribute('aria-label',expanded?'Hide navigation':'Show navigation');});
 $('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
 window.addEventListener('popstate',()=>{readURL();render();});

@@ -60,7 +60,10 @@
    if(!doc)return header('Reference document','',true)+emptyPage('Document not available','This document has not been added to Auronet2 yet.');
    return header(doc.title,'Reference library',true)+`<div class="reference-layout"><article class="reference-document">${doc.html||'<p>No document text is available.</p>'}${doc.children.length?'<h2 class="related-title">In this section</h2><div class="related-links">'+referenceCards(doc.children)+'</div>':''}</article><aside class="reference-sidebar"><h2>Reference categories</h2>${library.roots.map(r=>`<a class="${slug===r.slug?'selected':''}" href="/references/${r.slug}/">${escapeHTML(r.title)}</a>`).join('')}</aside></div>`;
   }
-  return header('References','Documents, resources, and knowledge for our shared community.')+`<div class="reference-search"><label for="reference-query">Find a reference</label><div class="feed-search">${icon('search')}<input type="search" id="reference-query" placeholder="Search categories and documents…" value="${escapeHTML(new URLSearchParams(location.search).get('q')||'')}"></div></div><div id="reference-results" class="reference-grid">${referenceCards(library.roots)}</div>`;
+  const query=new URLSearchParams(location.search).get('q')||'',q=normal(query.trim());
+  const found=q?Object.entries(library.pages).filter(([key,item])=>!['about','help','guidelines'].includes(key)&&normal(item.title+' '+item.html.replace(/<[^>]*>/g,' ')).includes(q)).map(([slug,item])=>({slug,title:item.title})):library.roots;
+  const summary=q?'<p class="reference-query-summary">Reference results for “'+escapeHTML(query)+'” · <a href="/references/">Clear results</a></p>':'';
+  return header('References','Documents, resources, and knowledge for our shared community.')+summary+'<div id="reference-results" class="reference-grid">'+(found.length?referenceCards(found):'<p class="local-no-results">No reference documents match your search.</p>')+'</div>';
  }
  function draftCards(){return drafts().map(d=>`<a class="draft-card" href="/compose/?draft=${encodeURIComponent(d.id)}"><span class="post-badge">${escapeHTML(d.type)}</span><strong>${escapeHTML(d.title)}</strong><small>Private account draft · ${escapeHTML(d.visibility)}</small></a>`).join('');}
  function composer(){
@@ -116,7 +119,6 @@
   if(name==='posts'&&selectedPost){window.AuroPostEditor.bindPost(selectedPost,page.querySelector('.post-detail'));window.AuroPostComments.bind(selectedPost,page.querySelector('.post-comments'));}
   if(name==='posts'&&selectedPost?.body)window.AuroPostActions?.bind(selectedPost,page.querySelector('.post-actions'));
   if(['bazaar','buy-sell-donate'].includes(name))window.AuroMarketplace.bind(page.querySelector('.marketplace'));
-  if(name==='references'&&!slug)bindReferenceSearch();
   if(name==='news-notes')window.AuroNewsletterSearch.bindReader();
   if(name==='profile')window.AuroProfile.bind();
   if(name==='notifications')window.AuroNotifications.bind();
@@ -151,11 +153,6 @@
   create.onclick=async()=>{create.disabled=true;try{await window.AuroSecurity.request('/api/backups',{method:'POST',data:{}});status.textContent='Encrypted backup saved.';await refresh();}catch(error){status.textContent=error.message;}finally{create.disabled=false;}};
   list.onclick=async event=>{const button=event.target.closest('[data-restore]');if(!button)return;button.disabled=true;try{const result=await window.AuroSecurity.request('/api/backups/'+button.dataset.restore+'/restore',{method:'POST',data:{confirm:true}});status.textContent=result.restored+' draft copies restored. Current drafts were kept.';await loadDrafts();await refresh();}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
   await refresh();
- }
- function bindReferenceSearch(){
-  const input=$('#reference-query'),results=$('#reference-results');
-  const search=()=>{const q=normal(input.value.trim());const found=q?Object.entries(library.pages).filter(([slug,p])=>!['about','help','guidelines'].includes(slug)&&normal(p.title+' '+p.html.replace(/<[^>]*>/g,' ')).includes(q)).map(([slug,p])=>({slug,title:p.title})):library.roots;results.innerHTML=found.length?referenceCards(found):'<p class="local-no-results">No reference documents match your search.</p>';};
-  input.addEventListener('input',search);search();
  }
  function sync(){
   ensureRouteResources();

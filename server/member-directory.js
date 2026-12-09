@@ -33,11 +33,32 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   const result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();if(!result.meta.changes)throw new HttpError(409,'You already have a directory listing. Use Edit my listing.');
   await audit(env,user,'directory.entry.create','success',requestId);return json({entry:visible({id,sourceUrl:'',createdByMember:true},next,user,{owns:()=>true})},201);
  }
- async function identity(env,user,data,overrides){
-  const member=await env.DB.prepare('SELECT email FROM auronet_members WHERE id=?').bind(user.memberId).first(),email=member?.email?.toLowerCase();
+ function ownership(memberId,email,data,overrides){
   // Match the original import, never editable contact fields or a similar name.
-  const matched=data.people.filter(r=>!r.createdByMember&&emails(r.email).includes(email)),own=matched.length===1?matched[0].id:null;
-  return {owns:r=>overrides.get(r.id)?.ownerMemberId?overrides.get(r.id).ownerMemberId===user.memberId:r.id===own};
+  const matched=data.people.filter(r=>!r.createdByMember&&emails(r.email).includes(email?.trim().toLowerCase())),own=matched.length===1?matched[0].id:null;
+  return {owns:r=>overrides.get(r.id)?.ownerMemberId?overrides.get(r.id).ownerMemberId===memberId:r.id===own};
+ }
+ async function identity(env,user,data,overrides){
+  const member=await env.DB.prepare('SELECT email FROM auronet_members WHERE id=?').bind(user.memberId).first();
+  return ownership(user.memberId,member?.email,data,overrides);
+ }
+ // Only associate an account with an existing directory listing if ownership is unique.
+ // The caller supplies the target account's verified identity, not user-entered search data.
+ async function linkedPerson(env,viewer,{memberId,email}={}){
+  allowed(viewer);
+  if(!memberId)return null;
+  const overrides=await edits(env),data=await directoryData(env,overrides),who=ownership(memberId,email,data,overrides),matches=data.people.filter(who.owns);
+  if(matches.length!==1)return null;
+  const record=matches[0];
+  return visible(record,overrides.get(record.id),viewer,{owns:()=>viewer.memberId===memberId},await sourcePhotos(env));
+ }
+ async function linkedAccountId(env,viewer,entryId){
+  allowed(viewer);
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(entryId||''))return null;
+  const key=entryKey(entryId,'people'),row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();
+  if(!row)return null;
+  const {ownerMemberId}=await decrypt(env,row.value,key);
+  return typeof ownerMemberId==='string'?ownerMemberId:null;
  }
  const sourcePhotosKey='directory:source-photos';
  async function sourcePhotos(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(sourcePhotosKey).first();return row?await decrypt(env,row.value,sourcePhotosKey):{};}
@@ -92,6 +113,14 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   allowed(user);if(path.startsWith('/api/directory/units/'))return unitApi(request,env,user,path,requestId);if(path==='/api/directory/people')return createEntry(request,env,user,requestId);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
   if(request.method!=='GET')throw new HttpError(405,'The copied directory is read-only.');
   const url=new URL(request.url),kind=url.searchParams.get('kind')||'people',rawPage=url.searchParams.get('page')||'1',q=(url.searchParams.get('q')||'').slice(0,200).trim(),category=(url.searchParams.get('category')||'').slice(0,200),address=(url.searchParams.get('address')||'').slice(0,200);
+  if(url.searchParams.has('entry')){
+   const id=url.searchParams.get('entry');
+   if(!['people','units'].includes(kind)||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new HttpError(404,'Directory entry not found.');
+   const overrides=await edits(env),data=await directoryData(env,overrides),record=data[kind].find(r=>r.id===id);
+   if(!record)throw new HttpError(404,'Directory entry not found.');
+   if(kind==='units')return json({entry:unitVisible(record,(await edits(env,'units')).get(id),user)});
+   return json({entry:visible(record,overrides.get(id),user,await identity(env,user,data,overrides),await sourcePhotos(env))});
+  }
   if(!['people','units','all'].includes(kind)||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
   const overrides=await edits(env),data=await directoryData(env,overrides),importedPhotos=kind!=='units'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),unitOverrides=await edits(env,'units'),units=data.units.map(r=>index(unitVisible(r,unitOverrides.get(r.id),user))),people=kind!=='units'?data.people.map(r=>index({...visible(r,overrides.get(r.id),user,who,importedPhotos),...(kind==='all'?{entryKind:'people'}:{})})):[],all=kind==='all'?[...people,...units]:kind==='people'?people:units,query=clean(q),categoryOf=r=>kind==='people'||r.entryKind==='people'?r.subtitle:r.category;
   const matches=all.filter(r=>(!query||r._search.includes(query))&&(!category||categoryOf(r)===category)&&(!address||r.address===address)),pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
@@ -139,5 +168,5 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   if(added){const value=await encrypt(env,next,sourcePhotosKey),result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,sourcePhotosKey,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(sourcePhotosKey,value).run();if(!result.meta.changes)throw new HttpError(409,'The photo import changed. Retry this batch.');}
   await audit(env,user,'directory.photos.import','success',requestId);return json({added,importedCount:Object.keys(next).length});
  }
- return {api,importApi,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
+ return {api,linkedPerson,linkedAccountId,importApi,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
 }

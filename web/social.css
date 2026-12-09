@@ -29,3 +29,14 @@ html.social-context body{background:#211c29 url('/assets/social-atmosphere.svg')
 
 .social-post .post-media-view .post-photo-gallery{margin:0 0 14px}.social-post .post-media-view .post-photo-gallery figure{margin:0}.social-post .post-media-view .post-photo-gallery img{height:100%;max-height:560px;object-fit:contain;border-radius:0}
 @media(max-width:600px){.social-post .post-media-view .post-photo-gallery img{height:350px;max-height:65vh;object-fit:contain}}
+
+/* The primary site header is hidden in AuroSocial. Use one responsive search entry point. */
+.social-header-search,.social-nav-search{display:none}
+html.social-context .social-header-search{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.social-header-search:hover{background:#ffffff18}
+.social-header-search svg{width:21px;height:21px}
+.social-app-nav .social-nav-search{display:none}
+@media(max-width:760px){
+ html.social-context .social-header-search{display:none}
+ html.social-context .social-app-nav .social-nav-search{display:grid}
+}

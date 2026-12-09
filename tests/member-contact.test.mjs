@@ -312,7 +312,19 @@ test('Find a member only returns approved, explicitly discoverable members with 
  await preferences(h,monica.identity,monica.csrf,{share:true,whatsapp:'',telegram:'monica_public'});
  await preferences(h,hidden.identity,hidden.csrf,{share:true,whatsapp:'',telegram:'not_listed'});
  assert.deepEqual((await(await find('Mon')).json()).members,[]);
+ const listing=await h.request('/api/directory/people',{method:'POST',identity:mona.identity,csrf:mona.csrf,data:{name:'Mona Singh',aliasOrType:'',subtitle:'',address:'',email:'',phone:'',photo:''}});
+ assert.equal(listing.status,201,await listing.clone().text());
+ const directory='/api/directory?'+new URLSearchParams({kind:'people',entry:(await listing.json()).entry.id});
+ const memberListing=user=>search+'/'+user.id+'/entry';
+ assert.equal((await h.request(memberListing(mona))).status,404);
+ assert.equal((await(await h.request(directory)).json()).messageMember,undefined);
  for(const user of [mona,monica,inactive])assert.equal((await opt(user,true)).status,200);
+ const owned=await(await h.request(memberListing(mona))).json();
+ assert.equal(owned.name,'Mona Singh');
+ assert.equal(owned.entry.name,'Mona Singh');
+ assert.deepEqual((await(await h.request(directory)).json()).messageMember,{id:mona.id,name:'Mona Singh'});
+ assert.deepEqual(await(await h.request(memberListing(monica))).json(),{name:'Monica Rao',entry:null});
+ assert.equal((await h.request(memberListing(mona),{identity:{}})).status,401);
  const list=await(await find('mon')).json();
  assert.deepEqual(list.members,[{id:mona.id,name:'Mona Singh'},{id:monica.id,name:'Monica Rao'}]);
  assert.doesNotMatch(JSON.stringify(list),/example\.test|12025550123|monica_public|Monique|Monal/);
@@ -325,6 +337,8 @@ test('Find a member only returns approved, explicitly discoverable members with 
  assert.equal((await h.request(profile,{method:'PUT',identity:mona.identity,csrf:mona.csrf,data:{enabled:true,memberId:monica.id}})).status,400);
  assert.equal((await opt(mona,false)).status,200);
  assert.equal((await h.request(contactInfo(mona))).status,404);
+ assert.equal((await(await h.request(directory)).json()).messageMember,undefined);
+ assert.equal((await h.request(memberListing(mona))).status,404);
  assert.deepEqual((await(await find('Mon')).json()).members,[{id:monica.id,name:'Monica Rao'}]);
  const byThemselves=await(await find('Mon',monica.identity,monica.csrf)).json();
  assert.deepEqual(byThemselves.members,[]);
@@ -333,10 +347,13 @@ test('Find a member only returns approved, explicitly discoverable members with 
  assert.equal((await h.request(contactInfo(monica))).status,404);
 });
 
-test('The search dialog offers a private Find a member mode without replacing post search',()=>{
+test('The shared search dialog covers people and posts without separate inputs',()=>{
  const index=readFileSync('web/index.html','utf8'),script=readFileSync('web/app.js','utf8');
- assert.match(index,/<form id="global-search">/);
- assert.match(index,/data-member-search-tabs hidden><button[^>]+data-find-member[^>]*>Find a member/);
- assert.match(index,/id="member-search-panel" data-member-search-panel hidden/);
- assert.match(script,/AuroMemberContact\?\.bindMemberSearch\(searchDialog\)/);
+ assert.match(index,/<form id="global-search" role="search"/);
+ assert.equal((index.match(/<input[^>]+type="search"/g)||[]).length,1);
+ assert.match(index,/Search for people, posts,/);
+ assert.match(index,/class="home-gas-booking"/);
+ assert.match(index,/class="home-emergency-call"/);
+ assert.match(script,/AuroUnifiedSearch.bind\(searchDialog/);
+ assert.ok(index.indexOf('src="/unified-search.js"')<index.indexOf('src="/app.js'));
 });

@@ -10,11 +10,10 @@
   return /^\+?\d{7,17}$/.test(phone)?phone:'';
  }
  function bind(root){
-  const input=root.querySelector('[name="q"]'),link=root.querySelector('.home-gas-booking'),wrap=root.querySelector('.home-directory-input');
-  if(!input||!link||!wrap)return;
+  const link=root.querySelector('.home-gas-booking');
+  if(!link)return;
   let enabled=false,pending=false;
-  const update=()=>{link.hidden=!enabled||input.value.length>0;wrap.classList.toggle('has-shortcut',!link.hidden);};
-  input.addEventListener('input',update);input.addEventListener('search',update);
+  const update=()=>{link.hidden=!enabled;};
   async function refresh(){
    if(!enabled||pending)return;
    pending=true;
@@ -28,5 +27,5 @@
   document.addEventListener('auronet:directory-saved',refresh);
  }
  window.AuroDirectoryShortcuts={bookingNumber,bind};
- const root=document.querySelector('.home-directory-search');if(root)bind(root);
+ const root=document.querySelector('.home-quick-services');if(root)bind(root);
 })();

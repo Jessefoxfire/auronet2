@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
-import {createWorker,encrypt} from '../server/worker.js';
+import {createWorker,encrypt,decrypt} from '../server/worker.js';
+import {createMemberDirectory} from '../server/member-directory.js';
 import {setup} from './support.mjs';
 const origin='https://test.example',owner={'oai-authenticated-user-id':'owner-subject','oai-authenticated-user-email':'owner@example.test'},member={'oai-authenticated-user-id':'member-subject','oai-authenticated-user-email':'member@example.test'};
 async function harness(){const h=setup();h.env.AIIS_DIRECTORY_IMPORT_KEY=randomBytes(32).toString('base64');const people=Array.from({length:65},(_,i)=>({id:String(i),name:'Person '+i,subtitle:i%2?'Aurovilian':'New comer',aliasOrType:'Community name '+i,address:i%2?'Aspiration':'Aurelec',email:i===31?'member@example.test':'person'+i+'@example.test',phone:'900000'+String(i).padStart(4,'0'),sourceUrl:'https://aiis.auroville.org.in/directory?page='+Math.floor(i/9+1),photoSourceUrl:i===31?'https://aiis.auroville.org.in/private/files/member.jpg':''})),units=[{id:'unit1',name:'Workshop',subtitle:'Service Trust',aliasOrType:'Unit',category:'Equipment Sales, Repairs and Rentals',scope:'Bicycle repair and servicing',address:'Service Area',email:'workshop@example.test',phone:'0413 1234567',executives:[{name:'Executive name',details:'Executive name\nmanager@example.test\n9888888888'}],sourceUrl:'https://aiis.auroville.org.in/units?page=1'}];const payload=await encrypt({DATA_ENCRYPTION_KEY:h.env.AIIS_DIRECTORY_IMPORT_KEY},{copiedAt:'2026-12-03',people,units},'aiis-directory-v1'),app=createWorker({assets:{},routes:{},privateData:{}});await h.env.BUCKET.put('directory-private/fixture.json',JSON.stringify({v:1,copiedAt:'2026-12-03',counts:{people:65,units:1},payload}));await h.env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?)').bind('directory:current',JSON.stringify({key:'directory-private/fixture.json',revision:'fixture',counts:{people:65,units:1},copiedAt:'2026-12-03'})).run();return {...h,payload,async request(path,{method='GET',data,token,form}={},identity=owner){return app.fetch(new Request(origin+path,{method,headers:{...identity,...(method==='GET'?{}:{origin,'sec-fetch-site':'same-origin','x-csrf-token':token||'',...(!form?{'content-type':'application/json'}:{})})},...(form?{body:form}:data===undefined?{}:{body:JSON.stringify(data)})}),h.env);}};}
@@ -76,5 +77,38 @@ test('Additional contacts validate labels, kinds and values and cannot transfer 
  const h=await harness();try{const {user}=await sessions(h),entry=(await(await h.request('/api/directory/people/31',{},member)).json()).entry,send=contacts=>h.request('/api/directory/people/31',{method:'PUT',token:user.csrfToken,data:{...editFields(entry),contacts}},member);
  for(const contacts of [null,{},Array.from({length:21},()=>({kind:'phone',label:'Desk',value:'9876543210'})),[{kind:'website',label:'Office',value:'https://example.test'}],[{kind:'phone',label:'Bookings',value:'call this number'}],[{kind:'email',label:'Bookings',value:'not-an-email'}],[{kind:'phone',label:'x'.repeat(81),value:'9876543210'}],[{kind:'phone',label:'Desk',value:'9876543210',ownerMemberId:'owner'}]])assert.equal((await send(contacts)).status,400);
  const contacts=[{kind:'phone',label:'Mobile',value:'+91 9876543210'},{kind:'email',label:'Office',value:'other@example.test'}];let r=await send(contacts);assert.equal(r.status,200,await r.clone().text());let data=await(await h.request('/api/directory?q=Office',{},member)).json();assert.equal(data.ownEntryId,'31');assert.equal(data.entries[0].canEdit,true);r=await h.request('/api/directory/people/31',{method:'PUT',token:user.csrfToken,data:{...editFields(entry),version:1,contacts:[]}},member);assert.equal(r.status,200);assert.deepEqual((await r.json()).entry.contacts,[]);
+ }finally{h.sqlite.close();}
+});
+
+test('Read-only directory detail does not grant access to editing routes',async()=>{
+ const h=await harness();try{await sessions(h);
+  for(const [kind,id,name] of [['people','30','Person 30'],['units','unit1','Workshop']]){
+   const url='/api/directory?kind='+kind+'&entry='+id,response=await h.request(url,{},member);
+   assert.equal(response.status,200);const {entry}=await response.json();
+   assert.equal(entry.name,name);assert.equal(entry.canEdit,false);assert.equal(entry._search,undefined);
+   assert.equal((await h.request('/api/directory/'+kind+'/'+id,{},member)).status,403);
+   assert.equal((await h.request(url,{},{})).status,401);
+  }
+  assert.equal((await h.request('/api/directory?kind=all&entry=30',{},member)).status,404);
+  assert.equal((await h.request('/api/directory?kind=people&entry=not-found',{},member)).status,404);
+ }finally{h.sqlite.close();}
+});
+test('Member links use existing protected ownership, not display name or edited email',async()=>{
+ const h=await harness();try{const {user}=await sessions(h);
+  const directory=createMemberDirectory({HttpError:class extends Error{constructor(status,message){super(message);this.status=status;}},decrypt});
+  const id=h.sqlite.prepare('SELECT id FROM auronet_members WHERE email=?').get('member@example.test').id,viewer={role:'User',memberId:'another-member'},target={memberId:id,email:'MEMBER@example.test'};
+  const original=await directory.linkedPerson(h.env,viewer,target);
+  assert.equal(original.id,'31');assert.equal(original.canEdit,false);
+  assert.equal(await directory.linkedPerson(h.env,viewer,{memberId:'other',name:original.name}),null);
+  await assert.rejects(directory.linkedPerson(h.env,{role:'User',isPublic:true},target),{status:403});
+  const entry=(await(await h.request('/api/directory/people/31',{},member)).json()).entry;
+  const r=await h.request('/api/directory/people/31',{method:'PUT',token:user.csrfToken,data:{...editFields(entry),email:'changed@example.test'}},member);
+  assert.equal(r.status,200);
+  assert.equal((await directory.linkedPerson(h.env,viewer,{memberId:id})).email,'changed@example.test');
+  assert.equal(await directory.linkedPerson(h.env,viewer,{memberId:'other',email:'changed@example.test'}),null);
+  assert.equal(await directory.linkedPerson(h.env,viewer,{memberId:'other',email:'member@example.test'}),null);
+  const key='directory:entry:people:32',duplicate=await encrypt(h.env,{ownerMemberId:id,fields:{}},key);
+  await h.env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?)').bind(key,duplicate).run();
+  assert.equal(await directory.linkedPerson(h.env,viewer,target),null);
  }finally{h.sqlite.close();}
 });

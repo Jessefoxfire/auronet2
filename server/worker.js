@@ -288,7 +288,17 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/directory-import')response=await memberDirectory.importApi(request,env,user,requestId);
     else if(path==='/api/admin/directory-photos')response=await memberDirectory.importPhotos(request,env,user,requestId);
-    else if(path==='/api/directory'||path.startsWith('/api/directory/'))response=await memberDirectory.api(request,env,user,path,requestId);
+    else if(path==='/api/directory'||path.startsWith('/api/directory/')){
+     response=await memberDirectory.api(request,env,user,path,requestId);
+     if(request.method==='GET'&&path==='/api/directory'&&url.searchParams.get('kind')==='people'&&url.searchParams.has('entry')&&response.ok){
+      const memberId=await memberDirectory.linkedAccountId(env,user,url.searchParams.get('entry'));
+      const matched=memberId&&memberId!==user.memberId?await discoverableMember(env,memberId):null;
+      if(matched){
+       const options=await enabledContactMethods(request,env,user,await digest(env,matched.provider_user_id));
+       if(options.links.length||options.telegramRequest)response=json({...await response.json(),messageMember:{id:memberId,name:matched.name}});
+      }
+     }
+    }
     else if(path==='/api/local-guide/assist')response=await marketplaceService.interpret(request,env,user,requestId,{guide:true});
     else if(path==='/api/local-guide'||path.startsWith('/api/local-guide/'))response=await localGuide.api(request,env,user,path,requestId,privateData.localGuideSuggestions||[]);
     else if(path==='/api/marketplace'||path.startsWith('/api/marketplace/'))response=await marketplaceService.api(request,env,user,path,requestId);
@@ -663,6 +673,10 @@ async function saveMemberSearch(request,env,user){
  else await env.DB.prepare("DELETE FROM auronet_settings WHERE key=?").bind(key).run();
  return json({enabled:data.enabled});
 }
+async function discoverableMember(env,id){
+ const record=await env.DB.prepare("SELECT m.name,m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.id=? AND m.status='Approved'").bind(id).first();
+ return record?.provider_user_id?record:null;
+}
 async function memberSearchApi(request,env,user,path){
  requireMessagingMember(user);
  if(path==='/api/member-search'&&request.method==='POST'){
@@ -679,12 +693,21 @@ async function memberSearchApi(request,env,user,path){
   }));
   return json({members:list.filter(Boolean).slice(0,10)});
  }
- const id=/^\/api\/member-search\/(owner|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/contact$/.exec(path)?.[1];
- if(!id||id===user.memberId||!['GET','POST'].includes(request.method))throw new HttpError(404,'Member not found.');
+ const match=/^\/api\/member-search\/(owner|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(entry|contact)$/.exec(path);
+ const id=match?.[1],entry=match?.[2]==='entry';
+ if(!id||id===user.memberId||!(entry?['GET']:['GET','POST']).includes(request.method))throw new HttpError(404,'Member not found.');
  await rateLimit(env,user,'author-contact',24,60);
- const m=await env.DB.prepare("SELECT m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.id=? AND m.status='Approved'").bind(id).first();
+ const m=await discoverableMember(env,id);
  if(!m?.provider_user_id)throw new HttpError(404,'Member not found.');
  const actor=await digest(env,m.provider_user_id);
+ if(entry){
+  const available=await enabledContactMethods(request,env,user,actor);
+  if(!available.links.length&&!available.telegramRequest)throw new HttpError(404,'This member’s messaging options are not available.');
+  // Only an explicitly owned listing can be used. Do not infer identity from a name or an unverified email.
+  let linked=null;
+  try{linked=await memberDirectory.linkedPerson(env,user,{memberId:id,actor});}catch(error){if(error.status!==503)throw error;}
+  return json({name:m.name,entry:linked});
+ }
  if(request.method==='POST')return telegramRequests.send(request,env,user,actor,async()=>(await env.DB.prepare("SELECT 1 AS enabled FROM auronet_settings WHERE key=? AND value='enabled'").bind('find-member:'+id).first())?.enabled===1);
  return json(await enabledContactMethods(request,env,user,actor));
 }
