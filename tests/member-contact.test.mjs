@@ -138,7 +138,10 @@ test('Existing-member editor requires consent for new links and saves withdrawal
 
 test('Only approved sessions show the home hero shortcut and its target stays on the member’s profile',async()=>{
  const home=readFileSync('web/index.html','utf8');
- assert.match(home,/<\/figure><\/div><a class="hero-message-link" href="\/profile\/\?edit=contact" data-enable-messaging hidden>Enable messaging<\/a>/);
+ const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
+ assert.ok(hero,"The homepage has a hero");
+ assert.match(hero,/quote of the day again<\/button><\/div><a class="hero-message-link" href="\/profile\/\?edit=contact" data-enable-messaging hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#chat"\/><\/svg>Enable messaging<\/a><\/section>$/);
+ assert.equal((home.match(/data-enable-messaging hidden/g)||[]).length,1);
  const code=readFileSync('web/security-client.js','utf8');
  for(const role of ['Admin','Moderator','User','Visitor']){
   const link={hidden:true},listeners={},document={
