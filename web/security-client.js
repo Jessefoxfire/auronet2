@@ -34,6 +34,7 @@
  window.addEventListener('auronet:session',({detail:value})=>{
   const allowed=['Admin','Moderator','User'].includes(value?.role);
   document.querySelectorAll('[data-enable-messaging]').forEach(link=>{link.hidden=!allowed;});
+  document.querySelectorAll('[data-member-chat]').forEach(link=>{link.hidden=!allowed;});
  });
  ready.then(value=>{
   const visitor=value.role==='Visitor';
@@ -54,7 +55,7 @@
   const privateTab=event.target.closest('[data-scope="private"]');
   const link=event.target.closest('a[href]');let target;
   if(link){try{target=new URL(link.href);}catch{return;}}
-  const protectedLink=target?.origin===location.origin&&(/^\/(?:admin|security|profile|drafts|compose|issues|groups|references|resources|directory)(?:\/|$)/.test(target.pathname)||target.searchParams.get('scope')==='private');
+  const protectedLink=target?.origin===location.origin&&(/^\/(?:admin|security|profile|chatroom|drafts|compose|issues|groups|references|resources|directory)(?:\/|$)/.test(target.pathname)||target.searchParams.get('scope')==='private');
   if(!privateTab&&!protectedLink)return;
   event.preventDefault();event.stopImmediatePropagation();
   const returnTo=privateTab?'/?scope=private':target.pathname+target.search;

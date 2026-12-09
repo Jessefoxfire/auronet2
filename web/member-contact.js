@@ -95,16 +95,66 @@
   };
   render();
  }
+ function bindMemberSearch(dialog){
+  const tabs=dialog.querySelector('[data-member-search-tabs]'),showPeople=dialog.querySelector('[data-find-member]');
+  const panel=dialog.querySelector('[data-member-search-panel]'),terms=panel.querySelector('input'),form=panel.querySelector('form'),status=panel.querySelector('[role=status]'),results=panel.querySelector('[data-member-results]');
+  const original=[dialog.querySelector('#global-search'),dialog.querySelector('.search-hint'),dialog.querySelector('.original-search')];
+  let revision=0;
+  const setMode=people=>{
+   panel.hidden=!people;original.forEach(el=>el.hidden=people);
+   showPeople.setAttribute('aria-expanded',String(people));showPeople.textContent=people?'Search posts instead':'Find a member';
+   (people?terms:original[0].querySelector('input')).focus();
+  };
+  showPeople.onclick=()=>setMode(panel.hidden);
+  function available(session){
+   const allowed=['Admin','Moderator','User'].includes(session?.role);tabs.hidden=!allowed;
+   if(!allowed&&!panel.hidden){revision++;results.replaceChildren();terms.value='';status.textContent='';setMode(false);}
+  }
+  available(window.AuroSecurity.session);
+  window.addEventListener('auronet:session',event=>available(event.detail));
+  form.onsubmit=async event=>{
+   event.preventDefault();const query=terms.value.trim(),version=++revision;
+   results.replaceChildren();
+   if((query.match(/\p{L}/gu)||[]).length<2){status.textContent='Enter at least two letters of their name.';terms.focus();return;}
+   status.textContent='Looking for members…';
+   try{
+    const {members}=await window.AuroSecurity.request('/api/member-search',{method:'POST',data:{query}});
+    if(version!==revision)return;
+    status.textContent=members.length?'Choose a member to see how they can be reached.':'No matching members have enabled messaging by name.';
+    for(const member of members){
+     if(!/^(?:owner|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(member.id)||typeof member.name!=='string')continue;
+     const item=document.createElement('li'),button=document.createElement('button');
+     button.type='button';button.className='local-action';button.textContent='Message '+member.name;
+     button.onclick=()=>{dialog.close();openContact(member.name,'/api/member-search/'+member.id+'/contact',()=>{if(!dialog.isConnected)return;dialog.showModal();button.focus();});};
+     item.append(button);results.append(item);
+    }
+   }catch(error){if(version===revision)status.textContent=error.message;}
+  };
+ }
+ function bindSearchVisibility(root,enabled){
+  const button=root.querySelector('button'),status=root.querySelector('[role=status]');
+  function render(){button.textContent=enabled?'Stop letting members find me':'Allow members to find me';status.textContent=enabled?'Members can find you by your display name.':'Name search is off.';}
+  button.onclick=async()=>{
+   if(button.disabled)return;
+   button.disabled=true;
+   try{({enabled}=await window.AuroSecurity.request('/api/profile/member-search',{method:'PUT',data:{enabled:!enabled}}));render();}
+   catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };
+  render();
+ }
  async function openAuthor(button){
   const postId=button.dataset.contactAuthor,commentId=button.dataset.contactComment;
-  if(!id.test(postId)||commentId&&!id.test(commentId)||document.querySelector('.member-contact-dialog'))return;
+  if(!id.test(postId)||commentId&&!id.test(commentId))return;
+  return openContact(button.textContent.trim(),'/api/posts/'+postId+(commentId?'/comments/'+commentId:'')+'/contact',()=>{if(button.isConnected)button.focus();});
+ }
+ async function openContact(name,endpoint,onClose){
+  if(document.querySelector('.member-contact-dialog'))return;
   const dialog=document.createElement('dialog');dialog.className='member-contact-dialog';dialog.setAttribute('aria-labelledby','member-contact-title');
-  dialog.innerHTML=`<header><h2 id="member-contact-title">Message ${esc(button.textContent.trim())}</h2><button type="button" data-close>Close</button></header><div data-contact-links><p role="status">Checking shared contact links…</p></div>`;
-  const close=dialog.querySelector('[data-close]');close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();if(button.isConnected)button.focus();},{once:true});
+  dialog.innerHTML=`<header><h2 id="member-contact-title">Message ${esc(name)}</h2><button type="button" data-close>Close</button></header><div data-contact-links><p role="status">Checking shared contact links…</p></div>`;
+  const close=dialog.querySelector('[data-close]');close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();onClose();},{once:true});
   document.body.append(dialog);dialog.showModal();close.focus();
   const body=dialog.querySelector('[data-contact-links]');
   try{
-   const endpoint='/api/posts/'+postId+(commentId?'/comments/'+commentId:'')+'/contact';
    const {links,telegramRequest}=await window.AuroSecurity.request(endpoint);
    if(!dialog.isConnected)return;
    body.replaceChildren();
@@ -125,8 +175,9 @@
   const request=(path,opts)=>window.AuroSecurity.request(path,opts);
   const contactPath='/api/profile/contact',importPath='/api/profile/telegram/';
   try{
-   const {contact,telegramAutofill,contactRequests}=await request(contactPath);if(!root.isConnected)return;
-   root.innerHTML=`<div class="member-contact-profile"><p>Messaging is optional. You can turn either option off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill,contactRequests)}</div></div>`;
+   const {contact,telegramAutofill,contactRequests,findByName}=await request(contactPath);if(!root.isConnected)return;
+   root.innerHTML=`<div class="member-contact-profile"><p>Messaging is optional. You can turn either option off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill,contactRequests)}</div><section class="contact-request-setup member-search-setting" data-member-search-setting><h3>Find me by name</h3><p>Let approved members find your display name in search and use the messaging options you’ve enabled. Nothing is listed unless you allow it.</p><button type="button" class="local-action"></button><p role="status"></p></section></div>`;
+   const searchSetting=root.querySelector('[data-member-search-setting]');if(searchSetting)bindSearchVisibility(searchSetting,!!findByName);
    let saved=contact,busy=false,requestsEnabled=!!contactRequests?.enabled;
    const channels={};
    const name=channel=>channelNames[channel];
@@ -208,5 +259,5 @@
   }
  }
  document.addEventListener('click',event=>{const button=event.target.closest?.('[data-contact-author]');if(button){event.preventDefault();openAuthor(button);}});
- window.AuroMemberContact={choice,signupFields,author,bindProfile};
+ window.AuroMemberContact={choice,signupFields,author,bindProfile,bindMemberSearch};
 })();

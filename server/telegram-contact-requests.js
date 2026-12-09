@@ -22,7 +22,7 @@ export function createTelegramContactRequests({link,HttpError,json,readBody,exac
  async function available(request,env,user,actor){
   return link.ready(env)&&link.canonical(request)&&actor!==user.actor&&!!(await recipient(env,actor));
  }
- async function send(request,env,user,actor){
+ async function send(request,env,user,actor,stillAvailable){
   if(!link.ready(env)||!link.canonical(request)||!actor||actor===user.actor)throw new HttpError(404,'Telegram requests are not available for this member.');
   const target=await recipient(env,actor);
   if(!target)throw new HttpError(404,'Telegram requests are not available for this member.');
@@ -40,7 +40,7 @@ export function createTelegramContactRequests({link,HttpError,json,readBody,exac
   const value={actor,memberId:target.memberId,linkId:target.linkId,sender,body,status:'pending'};
   const pending=await envelope(value);
   await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?)').bind(key,pending).run();
-  if((await recipient(env,actor))?.linkId!==target.linkId)throw new HttpError(409,'This member turned off contact requests.');
+  if((await recipient(env,actor))?.linkId!==target.linkId||stillAvailable&&!await stillAvailable())throw new HttpError(409,'This member is no longer available for contact requests.');
   const outcome=await telegram(env,'sendMessage',{
    chat_id:target.chat,text:sender+' wants to send you a message from AuroNet2. Accept?',
    link_preview_options:{is_disabled:true},

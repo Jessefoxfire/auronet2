@@ -59,3 +59,11 @@
 .account-links a.join-request-link{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:.65rem;width:100%;min-height:46px;padding:8px 16px;border:1px solid #36705c;border-radius:8px;background:#ebf6ee;color:#204e40;font-size:.96rem;font-weight:660;line-height:1.25;text-decoration:none}
 .account-links a.join-request-link:hover{background:#dfefe4;border-color:#255b49}
 .account-links a.join-request-link:focus-visible{outline:2px solid #255b49;outline-offset:3px}
+.search-dialog [hidden]{display:none!important}
+.member-search-tabs{margin-top:14px}
+#member-search-panel{margin-top:15px}
+#member-search-panel form label{display:block;margin-bottom:4px}
+#member-search-panel [role=status]{font-size:.9rem;color:#465e78}
+.member-search-results{list-style:none;padding:0;margin:.65rem 0 0;display:grid;gap:.5rem}
+.member-search-results .local-action{min-height:44px;white-space:normal;text-align:left;width:100%;justify-content:flex-start;overflow-wrap:anywhere}
+.member-search-setting p{font-size:.9rem;line-height:1.5;margin:.35rem 0 .65rem}

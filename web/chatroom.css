@@ -1,0 +1,20 @@
+.chatroom{width:min(100%,760px);margin:1rem auto 2.5rem;padding:clamp(.85rem,3vw,1.5rem);border:1px solid #dae6e0;border-radius:16px;background:#fff;box-shadow:0 4px 20px #254a3610;color:#263d39;}
+.chatroom-intro{margin:0 0 .9rem;line-height:1.5;color:#445e56}
+.chatroom-messages{box-sizing:border-box;min-width:0;margin:0;padding:.65rem;display:flex;flex-direction:column;gap:.55rem;list-style:none;min-height:9rem;max-height:clamp(14rem,48vh,31rem);overflow-y:auto;border:1px solid #dae6e0;border-radius:10px;background:#f6faf8;overflow-anchor:auto}
+.chatroom-messages li{align-self:flex-start;width:min(95%,34rem);min-width:0;padding:.45rem .7rem;border:1px solid #e2ece6;border-radius:10px;background:#fff}
+.chatroom-messages li.chatroom-mine{align-self:flex-end;border-color:#cfe4d6;background:#eaf5ee}
+.chatroom-meta{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;font-size:.85rem}
+.chatroom-meta strong{min-width:0;overflow-wrap:anywhere}
+.chatroom-meta time{color:#4b625a}
+.chatroom-messages li p{margin:.25rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.chatroom-remove,.chatroom-refresh{padding:.3rem .45rem;border:0;background:transparent;color:#335f55;text-decoration:underline;font-size:.84rem}
+.chatroom-remove{margin-left:auto}
+.chatroom-status{min-height:1.25rem;margin:.5rem 0;color:#445e56;font-size:.9rem}
+.chatroom-compose{display:grid;gap:.4rem}
+.chatroom-compose label{font-weight:650}
+.chatroom-compose textarea{box-sizing:border-box;width:100%;resize:vertical;border:1px solid #b7cdc3;border-radius:8px;padding:.55rem .65rem;font:inherit;color:inherit;background:#fff}
+.chatroom-action{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.chatroom-action button{min-height:44px}
+.chatroom-action span{font-size:.8rem;color:#4b625a}
+.chatroom-refresh{margin-top:.5rem}
+.chatroom button:focus-visible,.chatroom textarea:focus-visible,.chatroom-messages:focus-visible{outline:2px solid #2d6454;outline-offset:2px}

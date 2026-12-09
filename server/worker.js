@@ -26,6 +26,7 @@ import {createMemberContact} from './member-contact.js';
 import {createTelegramProfile} from './telegram-profile.js';
 import {createTelegramReplies} from './telegram-replies.js';
 import {createTelegramContactRequests} from './telegram-contact-requests.js';
+import {createChatroom} from './chatroom.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -182,6 +183,7 @@ const notificationService=createNotifications({encrypt,decrypt});
 const telegramReplies=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit});
 const telegramContactLink=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,contacts:true});
 const telegramRequests=createTelegramContactRequests({link:telegramContactLink,HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,textField});
+const chatroom=createChatroom({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt,telegramReplies});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,memberContact,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
@@ -212,7 +214,7 @@ function publicResource(request,assets,routes){
  if(path.startsWith('/api/'))return publicApiPaths.has(path);
  if(/^\/events\/(?:new|[A-Za-z0-9_-]+\/edit)\/?$/.test(path))return false;
  // The copied reference library and all account/group documents remain restricted.
- if(/^\/(?:admin|moderation|security|profile|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media|group-media|news-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
+ if(/^\/(?:admin|moderation|security|profile|chatroom|drafts|compose|issues|groups|references|resources|directory|bazaar|buy-sell-donate|market-media|post-media|group-media|news-media)(?:\/|$)/.test(path)||/^\/front\/member(?:\/|$)/.test(path)||path==='/assets/references.json')return false;
  if(/^\/carousel-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/carousel-admin-media\/[a-f0-9-]{36}\.jpg$/.test(path))return true;
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(path))return true;
@@ -272,11 +274,14 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path===telegramReplies.base||path.startsWith(telegramReplies.base+'/'))response=await telegramReplies.api(request,env,user,path);
     else if(path===telegramContactLink.base||path.startsWith(telegramContactLink.base+'/'))response=await telegramContactLink.api(request,env,user,path);
     else if(path.startsWith(telegramRequests.root))response=await telegramRequests.open(request,env,user,path.slice(telegramRequests.root.length));
+    else if(path==='/api/chatroom'||path.startsWith('/api/chatroom/'))response=await chatroom.api(request,env,user,path,requestId);
+    else if(path==='/api/member-search'||path.startsWith('/api/member-search/'))response=await memberSearchApi(request,env,user,path);
+    else if(path==='/api/profile/member-search')response=await saveMemberSearch(request,env,user);
     else if(path==='/api/profile/contact'){
      response=await memberContact.myOptions(request,env,user,telegramProfile.enabled(request,env));
-     if(request.method==='GET'&&telegramContactLink.canonical(request)){
-      const contactRequests=await telegramContactLink.status(request,env,user);
-      if(contactRequests.configured||contactRequests.enabled)response=json({...await response.json(),contactRequests});
+     if(request.method==='GET'){
+      const [contactRequests,optIn]=await Promise.all([telegramContactLink.status(request,env,user),env.DB.prepare("SELECT value FROM auronet_settings WHERE key=?").bind('find-member:'+user.memberId).first()]);
+      if(contactRequests.configured||contactRequests.enabled||optIn?.value==='enabled')response=json({...await response.json(),...(contactRequests.configured||contactRequests.enabled?{contactRequests}:{}),...(optIn?.value==='enabled'?{findByName:true}:{})});
      }
     }
     else if(path.startsWith('/api/profile/telegram/'))response=await telegramProfile.api(request,env,user,path);
@@ -440,6 +445,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    env.DB.prepare('DELETE FROM auronet_audit WHERE created_at<?').bind(Date.now()-90*86400000),
    telegramReplies.cleanup(env),
    telegramRequests.cleanup(env),
+   chatroom.cleanup(env),
    env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'idle-session:%' AND json_extract(value,'$.lastActiveAt')<?").bind(Date.now()-86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
   if(response.status<400&&env.__activityActions.length&&user&&!user.isPublic){const work=(async()=>{let path=url.pathname;try{const data=await response.clone().json();if(data.post?.id&&idPattern.test(data.post.id))path='/api/posts/'+data.post.id;else if(data.groupId&&idPattern.test(data.groupId))path='/api/community-groups/'+data.groupId;}catch{}return memberNotifications.activity(env,{id:requestId,user,actions:[...new Set(env.__activityActions)],path});})().catch(()=>console.error('Owner activity notification needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
@@ -636,10 +642,51 @@ async function postAuthorContact(request,env,user,path){
   actor=row.owner_actor;
  }else actor=post.ownerId&&!post.source&&!post.sourceId&&!post.emailStory?await digest(env,post.ownerId):null;
  if(request.method==='POST')return telegramRequests.send(request,env,user,actor);
- const direct=await memberContact.authorOptions(env,user,actor);
- if(!await telegramRequests.available(request,env,user,actor))return direct;
- const options=await direct.json();
- return json({...options,...(options.links.some(item=>item.kind==='telegram')?{}:{telegramRequest:true})});
+ return json(await enabledContactMethods(request,env,user,actor));
+}
+async function enabledContactMethods(request,env,user,actor){
+ const {links}=await (await memberContact.authorOptions(env,user,actor)).json();
+ const telegramRequest=!links.some(item=>item.kind==='telegram')&&await telegramRequests.available(request,env,user,actor);
+ return {links,...(telegramRequest?{telegramRequest:true}:{})};
+}
+function requireMessagingMember(user){
+ if(user.isPublic||!user.memberId||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+}
+async function saveMemberSearch(request,env,user){
+ requireMessagingMember(user);
+ if(request.method!=='PUT')throw new HttpError(405,'Use PUT.');
+ await rateLimit(env,user,'member-find-pref',10,600);
+ const data=await readBody(request,256);exactFields(data,['enabled']);
+ if(typeof data.enabled!=='boolean')throw new HttpError(400,'Choose whether members can find you by name.');
+ const key='find-member:'+user.memberId;
+ if(data.enabled)await env.DB.prepare("INSERT INTO auronet_settings (key,value) VALUES (?,'enabled') ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key).run();
+ else await env.DB.prepare("DELETE FROM auronet_settings WHERE key=?").bind(key).run();
+ return json({enabled:data.enabled});
+}
+async function memberSearchApi(request,env,user,path){
+ requireMessagingMember(user);
+ if(path==='/api/member-search'&&request.method==='POST'){
+  await rateLimit(env,user,'member-find-query',24,60);
+  const input=await readBody(request,512);exactFields(input,['query']);
+  const q=textField(input.query,80,true).normalize('NFC');
+  if(q.length>80||(q.match(/\p{L}/gu)||[]).length<2)throw new HttpError(400,'Enter at least two letters of the member’s name.');
+  const like=q.replace(/[!%_]/g,c=>'!'+c);
+  const {results}=await env.DB.prepare("SELECT m.id,m.name,m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.status='Approved' AND m.provider_user_id IS NOT NULL AND m.id<>? AND m.name LIKE ? ESCAPE '!' ORDER BY m.name COLLATE NOCASE,m.id LIMIT 10").bind(user.memberId,'%'+like+'%').all();
+  const list=await Promise.all(results.map(async m=>{
+   const available=await enabledContactMethods(request,env,user,await digest(env,m.provider_user_id));
+   if(!available.links.length&&!available.telegramRequest)return null;
+   return {id:m.id,name:m.name};
+  }));
+  return json({members:list.filter(Boolean).slice(0,10)});
+ }
+ const id=/^\/api\/member-search\/(owner|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/contact$/.exec(path)?.[1];
+ if(!id||id===user.memberId||!['GET','POST'].includes(request.method))throw new HttpError(404,'Member not found.');
+ await rateLimit(env,user,'author-contact',24,60);
+ const m=await env.DB.prepare("SELECT m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.id=? AND m.status='Approved'").bind(id).first();
+ if(!m?.provider_user_id)throw new HttpError(404,'Member not found.');
+ const actor=await digest(env,m.provider_user_id);
+ if(request.method==='POST')return telegramRequests.send(request,env,user,actor,async()=>(await env.DB.prepare("SELECT 1 AS enabled FROM auronet_settings WHERE key=? AND value='enabled'").bind('find-member:'+id).first())?.enabled===1);
+ return json(await enabledContactMethods(request,env,user,actor));
 }
 async function downloadPostDocument(request,env,user,path){
  const [,postId,commentId,id]=path.match(/^\/api\/posts\/([a-f0-9-]{36})(?:\/comments\/([a-f0-9-]{36}))?\/document\/([a-f0-9-]{36})$/);

@@ -289,3 +289,54 @@ test('Signed-out visitors get a prominent Request to Join link without changing 
  assert.match(css,/a\.join-request-link\{[^}]*width:100%;min-height:46px/);
  assert.match(css,/a\.join-request-link:focus-visible/);
 });
+
+test('Find a member only returns approved, explicitly discoverable members with an active contact method',async t=>{
+ const h=fixture();t.after(()=>h.sqlite.close());const o=await token(h,owner);
+ const profile='/api/profile/member-search',search='/api/member-search';
+ const provision=async(label,display,status='Approved')=>{
+  const identity={'oai-authenticated-user-id':'id-'+label,'oai-authenticated-user-email':label+'@example.test'};
+  const result=await h.request('/api/admin/users',{method:'POST',csrf:o,data:{name:display,email:identity['oai-authenticated-user-email'],role:'User',status,groups:[]}});
+  assert.equal(result.status,201,await result.clone().text());
+  const saved=h.sqlite.prepare('SELECT id FROM auronet_members WHERE email=?').get(identity['oai-authenticated-user-email']);
+  return {id:saved.id,identity,csrf:status==='Approved'?await token(h,identity):''};
+ };
+ const mona=await provision('mona','Mona Singh');
+ const monica=await provision('monica','Monica Rao');
+ const hidden=await provision('hidden','Monique Roy');
+ const inactive=await provision('inactive','Monal Das');
+ const pending=await provision('pending','Moni Shah','Pending');
+ const opt=(user,enabled)=>h.request(profile,{method:'PUT',identity:user.identity,csrf:user.csrf,data:{enabled}});
+ const contactInfo=user=>search+'/'+user.id+'/contact';
+ const find=(query,identity=owner,csrf=o)=>h.request(search,{method:'POST',identity,csrf,data:{query}});
+ await preferences(h,mona.identity,mona.csrf,{share:true,whatsapp:'+12025550123',telegram:''});
+ await preferences(h,monica.identity,monica.csrf,{share:true,whatsapp:'',telegram:'monica_public'});
+ await preferences(h,hidden.identity,hidden.csrf,{share:true,whatsapp:'',telegram:'not_listed'});
+ assert.deepEqual((await(await find('Mon')).json()).members,[]);
+ for(const user of [mona,monica,inactive])assert.equal((await opt(user,true)).status,200);
+ const list=await(await find('mon')).json();
+ assert.deepEqual(list.members,[{id:mona.id,name:'Mona Singh'},{id:monica.id,name:'Monica Rao'}]);
+ assert.doesNotMatch(JSON.stringify(list),/example\.test|12025550123|monica_public|Monique|Monal/);
+ assert.equal((await find('Mon',{},'')).status,401);
+ assert.equal((await find('Mon',pending.identity,'')).status,403);
+ assert.equal((await find('M')).status,400);
+ assert.deepEqual((await(await find('Mon%')).json()).members,[]);
+ assert.equal((await h.request(contactInfo(hidden))).status,404);
+ assert.deepEqual((await(await h.request(contactInfo(monica))).json()).links,[{kind:'telegram',href:'https://t.me/monica_public'}]);
+ assert.equal((await h.request(profile,{method:'PUT',identity:mona.identity,csrf:mona.csrf,data:{enabled:true,memberId:monica.id}})).status,400);
+ assert.equal((await opt(mona,false)).status,200);
+ assert.equal((await h.request(contactInfo(mona))).status,404);
+ assert.deepEqual((await(await find('Mon')).json()).members,[{id:monica.id,name:'Monica Rao'}]);
+ const byThemselves=await(await find('Mon',monica.identity,monica.csrf)).json();
+ assert.deepEqual(byThemselves.members,[]);
+ h.sqlite.prepare("UPDATE auronet_members SET status='Suspended' WHERE id=?").run(monica.id);
+ assert.deepEqual((await(await find('Mon')).json()).members,[]);
+ assert.equal((await h.request(contactInfo(monica))).status,404);
+});
+
+test('The search dialog offers a private Find a member mode without replacing post search',()=>{
+ const index=readFileSync('web/index.html','utf8'),script=readFileSync('web/app.js','utf8');
+ assert.match(index,/<form id="global-search">/);
+ assert.match(index,/data-member-search-tabs hidden><button[^>]+data-find-member[^>]*>Find a member/);
+ assert.match(index,/id="member-search-panel" data-member-search-panel hidden/);
+ assert.match(script,/AuroMemberContact\?\.bindMemberSearch\(searchDialog\)/);
+});

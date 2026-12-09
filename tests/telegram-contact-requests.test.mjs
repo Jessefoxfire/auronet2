@@ -18,7 +18,7 @@ async function fixture(t){
   TELEGRAM_REPLIES_BOT_USERNAME:'AuroNet2ConnectBot',
   TELEGRAM_REPLIES_FETCH:async(url,opts)=>{assert.equal(opts.redirect,'manual');sent.push({method:url.split('/').pop(),data:JSON.parse(opts.body)});return Response.json({ok:true});}
  });
- const req=(path,who=owner,{method='GET',data,csrf,headers={}}={})=>app.fetch(new Request(origin+path,{method,headers:{...who,...headers,...(method==='POST'?{'content-type':'application/json','origin':origin,'sec-fetch-site':'same-origin','x-csrf-token':csrf||''}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})}),h.env,{});
+ const req=(path,who=owner,{method='GET',data,csrf,headers={}}={})=>app.fetch(new Request(origin+path,{method,headers:{...who,...headers,...(['POST','PUT'].includes(method)?{'content-type':'application/json','origin':origin,'sec-fetch-site':'same-origin','x-csrf-token':csrf||''}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})}),h.env,{});
  const session=async who=>(await(await req('/api/session',who)).json()).csrfToken;
  const adminToken=await session(owner);
  assert.equal((await req('/api/admin/users',owner,{method:'POST',csrf:adminToken,data:{name:'Jesse',email:member['oai-authenticated-user-email'],role:'User',status:'Approved',groups:[]}})).status,201);
@@ -102,4 +102,27 @@ test('Decline cannot be reversed; falling back does not bypass post visibility',
  assert.doesNotMatch(JSON.stringify(h.sent),/literal text|Read on AuroNet2/);
  const row=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get('telegram-contact-message:'+key);
  assert.doesNotMatch(row.value,/literal text|55500123|Jesse/);
+});
+
+test('Contact requests from a name search honor both opt-ins and still use Accept or Decline',async t=>{
+ const h=await fixture(t);
+ await h.req('/api/session');
+ const target=h.sqlite.prepare("SELECT id,name FROM auronet_members WHERE status='Approved' AND email='owner@example.test'").get();
+ assert.ok(target?.name);
+ const endpoint='/api/member-search/'+target.id+'/contact';
+ const search=()=>h.request('/api/member-search',{query:target.name});
+ h.enable();await h.start();await h.setting('/confirm');
+ assert.deepEqual((await(await search()).json()).members,[]);
+ assert.equal((await h.request(endpoint)).status,404);
+ const set=enabled=>h.req('/api/profile/member-search',owner,{method:'PUT',csrf:h.adminToken,data:{enabled}});
+ assert.equal((await set(true)).status,200);
+ assert.deepEqual((await(await search()).json()).members,[{id:target.id,name:target.name}]);
+ assert.deepEqual((await(await h.req(endpoint,member)).json()),{links:[],telegramRequest:true});
+ assert.equal((await h.request(endpoint)).status,201);
+ assert.equal(h.sent[0].data.text,'Jesse wants to send you a message from AuroNet2. Accept?');
+ assert.doesNotMatch(JSON.stringify(h.sent[0].data),/literal text/);
+ assert.equal((await set(false)).status,200);
+ assert.deepEqual((await(await search()).json()).members,[]);
+ assert.equal((await h.request(endpoint)).status,404);
+ assert.equal(h.sent.length,1);
 });
