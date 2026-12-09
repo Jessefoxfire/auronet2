@@ -10,10 +10,10 @@ export function createMemberContact({HttpError,json,readBody,exactFields,encrypt
   exactFields(input,['share','whatsapp','telegram']);
   if(typeof input.share!=='boolean')throw new HttpError(400,'Choose whether to share your contact links.');
   if(!input.share)return closed();
-  if(typeof input.whatsapp!=='string'||input.whatsapp.length>40||typeof input.telegram!=='string'||input.telegram.length>33)throw new HttpError(400,'Check your WhatsApp number and Telegram username.');
-  const whatsapp=input.whatsapp.trim().replace(/[ ().-]/g,''),telegram=input.telegram.trim().replace(/^@/,'');
+  if(typeof input.whatsapp!=='string'||input.whatsapp.length>40||typeof input.telegram!=='string'||input.telegram.length>100)throw new HttpError(400,'Check your WhatsApp number and Telegram username.');
+  const whatsapp=input.whatsapp.trim().replace(/[ ().-]/g,''),telegram=input.telegram.trim().replace(/^@/,'').replace(/^(?:https:\/\/)?t\.me\/([A-Za-z0-9_]{5,32})\/?$/i,'$1').replace(/^(?:https:\/\/)?([A-Za-z0-9_]{5,32})\.t\.me\/?$/i,'$1');
   if(whatsapp&&!number.test(whatsapp))throw new HttpError(400,'Enter your WhatsApp number with a + and country code, or leave it blank.');
-  if(telegram&&(!username.test(telegram)||reserved.has(telegram.toLowerCase())))throw new HttpError(400,'Enter your Telegram username, not a number or link, or leave it blank.');
+  if(telegram&&(!username.test(telegram)||reserved.has(telegram.toLowerCase())))throw new HttpError(400,'Enter a Telegram username or public profile link, or leave it blank.');
   if(!whatsapp&&!telegram)throw new HttpError(400,'Add a WhatsApp number or Telegram username to share.');
   return {share:true,whatsapp,telegram};
  }
@@ -26,11 +26,11 @@ export function createMemberContact({HttpError,json,readBody,exactFields,encrypt
   const payload=await encrypt(env,{memberId,...choices},key(actor));
   await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key(actor),payload).run();
  }
- async function myOptions(request,env,user){
+ async function myOptions(request,env,user,telegramAutofill=false){
   if(!allowed(user))throw new HttpError(403,'Sign in with an approved account.');
   if(request.method==='GET'){
    const saved=await read(env,user.actor);
-   return json({contact:saved?{share:saved.share===true,whatsapp:saved.whatsapp||'',telegram:saved.telegram||''}:closed()});
+   return json({contact:saved?{share:saved.share===true,whatsapp:saved.whatsapp||'',telegram:saved.telegram||''}:closed(),...(telegramAutofill?{telegramAutofill:true}:{})});
   }
   if(request.method!=='PUT')throw new HttpError(405,'Use GET or PUT.');
   const contact=validate(await readBody(request,1000));await rateLimit(env,user,'contact-edit',10,600);

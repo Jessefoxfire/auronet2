@@ -23,6 +23,7 @@ import {quoteOfDay} from './daily-quotes.js';
 import {createNewsSync} from './news-sync.js';
 import {createPostDocuments} from './post-documents.js';
 import {createMemberContact} from './member-contact.js';
+import {createTelegramProfile} from './telegram-profile.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -171,6 +172,7 @@ async function listBackups(env,user) {
  return response.objects.map(o=>({date:o.key.split('/').pop().slice(0,10),size:o.size})).sort((a,b)=>b.date.localeCompare(a.date));
 }
 const memberContact=createMemberContact({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit});
+const telegramProfile=createTelegramProfile({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,memberContact});
 const postDocuments=createPostDocuments({HttpError,readBody,requireAdmin,rateLimit,keyBytes});
 const pushService=createPushNotifications({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,audit});
 const suggestionSummaries=createSuggestionSummaries({HttpError,json,encrypt,decrypt,rateLimit,readBody,exactFields});
@@ -223,6 +225,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname==='/api/directory-photo-copy')response=await memberDirectory.photoCopy(request,env,requestId);
    else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
+   else if(url.pathname==='/api/profile/telegram/callback'&&request.method==='GET'){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));response=telegramProfile.returnPage(request,env,nonce);}
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
@@ -256,7 +259,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/push'||path.startsWith('/api/push/'))response=await pushService.api(request,env,user,path,requestId);
     else if(path==='/api/community-stats'&&request.method==='GET'||path==='/api/community-presence'&&request.method==='POST')response=await communityStats(request,env,user);
     else if(path==='/api/notification-preferences')response=await memberNotifications.api(request,env,user,path);
-    else if(path==='/api/profile/contact')response=await memberContact.myOptions(request,env,user);
+    else if(path==='/api/profile/contact')response=await memberContact.myOptions(request,env,user,telegramProfile.enabled(request,env));
+    else if(path.startsWith('/api/profile/telegram/'))response=await telegramProfile.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
     else if(path==='/api/admin/directory-import')response=await memberDirectory.importApi(request,env,user,requestId);
     else if(path==='/api/admin/directory-photos')response=await memberDirectory.importPhotos(request,env,user,requestId);
@@ -406,7 +410,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
   if(emailBrandAssets.has(url.pathname)&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
-  if(user?.nativeCookie)response.headers.set('Set-Cookie',user.nativeCookie);
+  if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
   if(request.method==='HEAD')return new Response(null,{status:response.status,headers:response.headers});
   // Bounded housekeeping is not on the request's critical path. No content is included in logs.

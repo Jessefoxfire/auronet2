@@ -1,13 +1,38 @@
 (() => {
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const id=/^[a-f0-9-]{36}$/;
- function fields(contact={},editing=false){
-  return `<fieldset class="member-contact-fields"><legend>${editing?'Contact details':'Message options (optional)'}</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. ${editing?'You can share either option and turn sharing off here anytime.':'Leave both blank if you prefer not to share.'}</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username<input name="contactTelegram" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label><label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>${editing?'I agree to share these contact links with approved AuroNet2 members.':'Share these contact links with approved members. I can turn this off in my profile.'}</span></label></fieldset>`;
+ function fields(contact={},editing=false,telegramAutofill=false){
+  return `<fieldset class="member-contact-fields"><legend>${editing?'Contact details':'Message options (optional)'}</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. ${editing?'You can share either option and turn sharing off here anytime.':'Leave both blank if you prefer not to share.'}</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username${editing?' or profile link':''}<input name="contactTelegram" maxlength="${editing?100:33}" placeholder="${editing?'@username or t.me/username':'@username'}" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label>${telegramAutofill?'<button type="button" class="local-action member-contact-import" data-connect-telegram>Connect Telegram</button>':''}<label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>${editing?'I agree to share these contact links with approved AuroNet2 members.':'Share these contact links with approved members. I can turn this off in my profile.'}</span></label></fieldset>`;
  }
  function choice(form){
   const share=!!form.querySelector('[name="contactShare"]')?.checked;
   if(!share)return {share:false};
   return{share:true,whatsapp:form.querySelector('[name="contactWhatsapp"]').value.trim(),telegram:form.querySelector('[name="contactTelegram"]').value.trim()};
+ }
+ function bindTelegramImport(form,status){
+  const button=form.querySelector('[data-connect-telegram]');
+  button.onclick=async()=>{
+   if(button.disabled)return;
+   button.disabled=true;status.textContent='Opening Telegram…';
+   try{
+    const {url}=await window.AuroSecurity.request('/api/profile/telegram/start',{method:'POST',data:{}});
+    const target=new URL(url);
+    if(target.origin!=='https://oauth.telegram.org'||target.pathname!=='/auth')throw Error('Telegram could not be opened safely.');
+    location.assign(target.href);
+   }catch(error){status.textContent=error.message;button.disabled=false;}
+  };
+  const query=new URLSearchParams(location.search),result=query.get('telegram');
+  if(!result)return;
+  query.delete('telegram');history.replaceState(null,'',location.pathname+'?'+query.toString()+location.hash);
+  const feedback={missing:'Telegram didn’t return a public username. You can leave this blank or add a username in Telegram Settings.',cancelled:'Nothing changed. You can enter your Telegram username yourself.',expired:'The Telegram request expired. Please try again.',failed:'Couldn’t import your Telegram username. Try again or paste your profile link.'};
+  if(result!=='ready'){status.textContent=feedback[result]||feedback.failed;return;}
+  const field=form.elements.contactTelegram,previous=field.value;
+  window.AuroSecurity.request('/api/profile/telegram/take',{method:'POST',data:{}}).then(({username})=>{
+   if(!form.isConnected)return;
+   if(!/^[A-Za-z0-9_]{5,32}$/.test(username)){status.textContent=feedback.expired;return;}
+   if(field.value!==previous)return;
+   field.value=username;status.textContent='Telegram username filled in. Review it and save to share.';
+  }).catch(()=>{if(form.isConnected)status.textContent=feedback.failed;});
  }
  function signupFields(){return `<details class="member-contact-signup"><summary>Set how members can message you (optional)</summary>${fields()}</details>`;}
  function author(name,postId,commentId,enabled){
@@ -38,9 +63,10 @@
   if(!root||root.dataset.bound)return;root.dataset.bound='true';
   root.innerHTML='<p role="status">Loading your message options…</p>';
   try{
-   const {contact}=await window.AuroSecurity.request('/api/profile/contact');if(!root.isConnected)return;
-   root.innerHTML=`<form class="member-contact-profile">${fields(contact,true)}<button type="submit" class="local-action">Save message options</button><p data-status role="status" aria-live="polite"></p></form>`;
+   const {contact,telegramAutofill}=await window.AuroSecurity.request('/api/profile/contact');if(!root.isConnected)return;
+   root.innerHTML=`<form class="member-contact-profile">${fields(contact,true,telegramAutofill)}<button type="submit" class="local-action">Save message options</button><p data-status role="status" aria-live="polite"></p></form>`;
    const form=root.querySelector('form'),status=form.querySelector('[data-status]'),button=form.querySelector('[type=submit]'),fieldset=form.querySelector('fieldset');
+   if(telegramAutofill)bindTelegramImport(form,status);
    let sharing=contact.share;
    form.onsubmit=async event=>{
     event.preventDefault();if(button.disabled)return;
