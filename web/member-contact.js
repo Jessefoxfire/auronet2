@@ -1,8 +1,8 @@
 (() => {
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const id=/^[a-f0-9-]{36}$/;
- function fields(contact={}){
-  return `<fieldset class="member-contact-fields"><legend>Message options (optional)</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. Leave both blank if you prefer not to share.</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username<input name="contactTelegram" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label><label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>Share these contact links with approved members. I can turn this off in my profile.</span></label></fieldset>`;
+ function fields(contact={},editing=false){
+  return `<fieldset class="member-contact-fields"><legend>${editing?'Contact details':'Message options (optional)'}</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. ${editing?'You can share either option and turn sharing off here anytime.':'Leave both blank if you prefer not to share.'}</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username<input name="contactTelegram" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label><label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>${editing?'I agree to share these contact links with approved AuroNet2 members.':'Share these contact links with approved members. I can turn this off in my profile.'}</span></label></fieldset>`;
  }
  function choice(form){
   const share=!!form.querySelector('[name="contactShare"]')?.checked;
@@ -36,19 +36,33 @@
  }
  async function bindProfile(root){
   if(!root||root.dataset.bound)return;root.dataset.bound='true';
+  root.innerHTML='<p role="status">Loading your message options…</p>';
   try{
    const {contact}=await window.AuroSecurity.request('/api/profile/contact');if(!root.isConnected)return;
-   root.innerHTML=`<form class="member-contact-profile">${fields(contact)}<button type="submit" class="local-action">Save message options</button><p data-status role="status" aria-live="polite"></p></form>`;
-   const form=root.querySelector('form'),status=form.querySelector('[data-status]'),button=form.querySelector('[type=submit]');
+   root.innerHTML=`<form class="member-contact-profile">${fields(contact,true)}<button type="submit" class="local-action">Save message options</button><p data-status role="status" aria-live="polite"></p></form>`;
+   const form=root.querySelector('form'),status=form.querySelector('[data-status]'),button=form.querySelector('[type=submit]'),fieldset=form.querySelector('fieldset');
+   let sharing=contact.share;
    form.onsubmit=async event=>{
-    event.preventDefault();if(button.disabled)return;button.disabled=true;status.textContent='Saving…';
+    event.preventDefault();if(button.disabled)return;
+    const data=choice(form);
+    if(!data.share&&!sharing&&(form.elements.contactWhatsapp.value.trim()||form.elements.contactTelegram.value.trim())){
+     status.textContent='Tick the consent box to save and share your contact links.';form.elements.contactShare.focus();return;
+    }
+    button.disabled=true;fieldset.disabled=true;status.textContent='Saving…';
     try{
-     const r=await window.AuroSecurity.request('/api/profile/contact',{method:'PUT',data:choice(form)});
+     const r=await window.AuroSecurity.request('/api/profile/contact',{method:'PUT',data});
+     sharing=r.contact.share;form.elements.contactShare.checked=sharing;
      form.elements.contactWhatsapp.value=r.contact.whatsapp;form.elements.contactTelegram.value=r.contact.telegram;
-     status.textContent=r.contact.share?'Saved. Approved members can open your contact links.':'Saved. Your contact links are no longer shared.';
-    }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+     status.textContent=sharing?'Saved. Approved members can open your contact links.':'Saved. Your contact links aren’t shared.';
+    }catch(error){status.textContent=error.message;}finally{button.disabled=false;fieldset.disabled=false;}
    };
-  }catch(error){if(root.isConnected){root.dataset.bound='';root.textContent=error.message;}}
+  }catch(error){
+   if(!root.isConnected)return;
+   delete root.dataset.bound;
+   root.innerHTML='<p data-status role="status"></p><button type="button" class="local-action" data-contact-retry>Try again</button>';
+   root.querySelector('[data-status]').textContent=error.message;
+   root.querySelector('[data-contact-retry]').onclick=()=>bindProfile(root);
+  }
  }
  document.addEventListener('click',event=>{const button=event.target.closest?.('[data-contact-author]');if(button){event.preventDefault();openAuthor(button);}});
  window.AuroMemberContact={choice,signupFields,author,bindProfile};

@@ -3,3 +3,14 @@
 .avatar-symbol{display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;line-height:1;flex-shrink:0}.avatar-symbol[data-kind=emoji]{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;transform:translateY(.1em)}
 
 .post-row .post-author .post-author-avatar{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:34px;height:34px;padding:0;line-height:1;overflow:hidden}.post-author-avatar img{display:block;width:100%;height:100%;object-fit:cover}.post-author-avatar .post-avatar-emoji{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-size:21px;line-height:1;transform:translateY(.08em)}
+
+.profile-message-options{margin:16px 0 24px;padding:20px;border:1px solid #dfe7f1;border-radius:12px;background:#fff;box-shadow:var(--card-shadow)}
+.profile-message-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.profile-message-heading h2{margin:0 0 5px;font-size:21px;color:#324f6b}
+.profile-message-heading p{margin:0;font-size:16px;line-height:1.5;color:#536b87}
+.profile-message-options .local-action{min-height:44px;cursor:pointer}
+.profile-message-options .local-action:focus-visible{outline:3px solid #587bc9;outline-offset:3px}
+.profile-message-options .member-contact-profile{margin:16px 0 0;padding:16px 0 0;border:0;border-top:1px solid #dfe7f1;border-radius:0}
+.profile-message-options .member-contact-fields label input:not([type=checkbox]){min-height:44px;border:1px solid #bdcbe0;border-radius:7px}
+.profile-message-options [data-status]:empty{display:none}
+@media(max-width:600px){.profile-message-options{padding:16px}.profile-message-heading>button{width:100%}}

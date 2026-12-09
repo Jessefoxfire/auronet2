@@ -33,11 +33,15 @@ test('Members must explicitly opt in and can withdraw immediately',async t=>{
  const h=fixture();t.after(()=>h.sqlite.close());const o=await token(h,owner);
  const m=await register(h,member,o),r=await register(h,reader,o);
  const post=await publish(h,member,m);
+ const myPreferences=async identity=>(await (await h.request('/api/profile/contact',{identity})).json()).contact;
+ assert.deepEqual(await myPreferences(member),{share:false,whatsapp:'',telegram:''});
  assert.deepEqual((await (await contact(h,post.id,reader)).json()).links,[]);
  assert.equal((await preferences(h,member,m,{...options,share:false})).status,200);
  assert.deepEqual((await (await contact(h,post.id,reader)).json()).links,[]);
  const result=await preferences(h,member,m);assert.equal(result.status,200,await result.clone().text());
  assert.equal((await result.json()).contact.whatsapp,'+12025550123');
+ assert.deepEqual(await myPreferences(member),{share:true,whatsapp:'+12025550123',telegram:'example_contact'});
+ assert.deepEqual(await myPreferences(reader),{share:false,whatsapp:'',telegram:''});
  assert.equal((await contact(h,post.id,{})).status,401);
  assert.deepEqual((await (await contact(h,post.id,reader)).json()).links,[
   {kind:'whatsapp',href:'https://wa.me/12025550123'},{kind:'telegram',href:'https://t.me/example_contact'}
@@ -45,6 +49,7 @@ test('Members must explicitly opt in and can withdraw immediately',async t=>{
  const feed=await (await h.request('/api/content',{identity:reader})).json();
  assert.ok(feed.posts.find(p=>p.id===post.id).canContactAuthor);assert.doesNotMatch(JSON.stringify(feed),/12025550123|example_contact/);
  assert.equal((await preferences(h,member,m,{share:false})).status,200);
+ assert.deepEqual(await myPreferences(member),{share:false,whatsapp:'',telegram:''});
  assert.deepEqual((await (await contact(h,post.id,reader)).json()).links,[]);
  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM auronet_settings WHERE key LIKE 'member-contact:%'").get().n,0);
  assert.equal((await preferences(h,reader,r,{...options,memberId:'owner'})).status,400);
@@ -88,4 +93,45 @@ test('Signup presents a separate, unchecked choice and author controls are acces
  assert.match(ui.author('Example member',post,comment,true),/aria-label="Message options for Example member"/);
  assert.match(ui.author('Example member',post,comment,true),new RegExp('data-contact-comment="'+comment+'"'));
  assert.equal(ui.author('Bulletin',post,null,false),'Bulletin');
+});
+
+test('Existing-member editor requires consent for new links and saves withdrawal',async()=>{
+ const document={addEventListener(){}},calls=[];
+ const stored={share:false,whatsapp:'',telegram:''};
+ const window={AuroSecurity:{session:{role:'User'},async request(path,options={}){
+  assert.equal(path,'/api/profile/contact');
+  if(options.method==='PUT'){
+   const data=JSON.parse(JSON.stringify(options.data));calls.push(data);
+   Object.assign(stored,data.share?data:{share:false,whatsapp:'',telegram:''});
+  }
+  return {contact:{...stored}};
+ }}};
+ const context={document,window};
+ runInNewContext(readFileSync('web/member-contact.js','utf8'),context);
+ runInNewContext(readFileSync('web/profile.js','utf8'),context);
+ const page=window.AuroProfile.markup();
+ assert.match(page,/aria-controls="profile-message-editor" aria-expanded="false">Edit profile/);
+ assert.match(page,/id="profile-message-editor" data-member-contact-profile hidden/);
+
+ let focus=false;
+ const consent={checked:false,focus(){focus=true;}},whatsapp={value:''},telegram={value:''};
+ const status={},button={},fieldset={},elements={contactShare:consent,contactWhatsapp:whatsapp,contactTelegram:telegram};
+ const form={elements,querySelector(selector){return {'[data-status]':status,'[type=submit]':button,fieldset,'[name="contactShare"]':consent,'[name="contactWhatsapp"]':whatsapp,'[name="contactTelegram"]':telegram}[selector];}};
+ const root={dataset:{},isConnected:true,querySelector(selector){assert.equal(selector,'form');return form;}};
+ await window.AuroMemberContact.bindProfile(root);
+ assert.match(root.innerHTML,/I agree to share these contact links/);
+ assert.doesNotMatch(root.innerHTML,/name="contactShare" checked/);
+ whatsapp.value='+12025550123';
+ await form.onsubmit({preventDefault(){}});
+ assert.equal(calls.length,0);assert.equal(focus,true);assert.match(status.textContent,/consent box/);
+ consent.checked=true;telegram.value='example_contact';
+ await form.onsubmit({preventDefault(){}});
+ assert.deepEqual(calls[0],{share:true,whatsapp:'+12025550123',telegram:'example_contact'});
+ assert.match(status.textContent,/Saved. Approved members/);
+ consent.checked=false;
+ await form.onsubmit({preventDefault(){}});
+ assert.deepEqual(calls[1],{share:false});
+ assert.equal(whatsapp.value,'');assert.equal(telegram.value,'');
+ assert.match(status.textContent,/aren’t shared/);
+ assert.equal(fieldset.disabled,false);
 });
