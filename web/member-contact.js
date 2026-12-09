@@ -13,18 +13,22 @@
   whatsapp:'<path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5l-4.4 1.1 1.2-4.2a8.5 8.5 0 1 1 15.8-4.4Z"/><path d="M9 8.8c-.5.3-.8.9-.6 1.5.5 1.9 2.2 3.6 4.1 4.1.6.2 1.2-.1 1.5-.6l.3-.6-1.4-.7-.6.6a6.9 6.9 0 0 1-2.5-2.5l.6-.6-.7-1.4-.7.2Z"/>',
   telegram:'<path d="m21 4-5 16-5-5-4 3v-5l-4-2 18-7Z"/><path d="m7 13 10-5-6 7"/>'
  };
- function channelPanel(channel,connected){
+ function channelPanel(channel,connected,requests){
   const name=channelNames[channel],wa=channel==='whatsapp';
+  const requestSetup=requests?'<section class="contact-request-setup" data-request-setup><p>Approved members can ask to message you. You can accept or decline in Telegram. No username or phone number is shared.</p><button type="button" class="local-action" data-pair-contact></button><a class="local-action" hidden data-open-contact-bot target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-external>Open Telegram</a><p role="status"></p></section>':'';
+  const editor=`<form class="contact-channel-editor" novalidate>
+    <label>${wa?'WhatsApp number with country code':'Telegram username or profile link'}<input name="contactValue" ${wa?'type="tel" maxlength="40" placeholder="+91 …"':'maxlength="100" placeholder="@username or t.me/username" autocapitalize="none" spellcheck="false"'} autocomplete="off"></label>
+    <div class="contact-channel-actions"><button type="submit" class="local-action">Agree and enable</button><button type="button" class="local-action" data-disable hidden>Turn off ${wa?name:'direct chat'}</button></div>
+   </form>`;
+  const direct=`<p>Let approved members open a direct chat with your public @username, without sharing your phone number.</p>
+   ${connected?'<p>Telegram sends basic profile details, but AuroNet2 uses only your @username. It won’t change your sign-in.</p><button type="button" class="local-action" data-connect-telegram>Find my Telegram username</button><p data-import-status role="status"></p>':''}
+   ${editor}<p data-status role="status"></p>`;
   return `<section class="contact-channel" data-channel="${channel}">
   <button type="button" class="local-action contact-channel-toggle" aria-expanded="false" aria-controls="channel-${channel}" data-open><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[channel]}</svg><span data-toggle-text></span></button>
   <div id="channel-${channel}" class="contact-channel-panel" data-panel hidden>
-   ${!wa&&connected?'<p>Telegram will ask you to log in. This confirms your Telegram account without changing your AuroNet2 sign-in. Telegram sends public profile details; AuroNet2 uses only the username.</p><button type="button" class="local-action" data-connect-telegram>Connect Telegram</button><p data-import-status role="status"></p>':''}
-   <p>${wa?'Enter your WhatsApp number with its country code. If you agree and enable it, approved AuroNet2 members can see your number when they choose to message you.':'Agree and enable lets approved AuroNet2 members open a Telegram chat with you from your posts or comments. It does not show your phone number.'}</p>
-   <form class="contact-channel-editor" novalidate>
-    <label>${wa?'WhatsApp number with country code':'Telegram username or profile link'}<input name="contactValue" ${wa?'type="tel" maxlength="40" placeholder="+91 …"':'maxlength="100" placeholder="@username or t.me/username" autocapitalize="none" spellcheck="false"'} autocomplete="off"></label>
-    <div class="contact-channel-actions"><button type="submit" class="local-action">Agree and enable</button><button type="button" class="local-action" data-disable hidden>Turn off ${name}</button></div>
-   </form>
-  </div><p data-status role="status"></p></section>`;
+   ${wa?'<p>Enter your WhatsApp number with its country code. If you agree and enable it, approved AuroNet2 members can see your number when they choose to message you.</p>'+editor:requestSetup+(requests?'<details class="contact-direct-option" data-direct-option><summary>Direct chat with a username (optional)</summary>'+direct+'</details>':direct)}
+   ${wa?'<p data-status role="status"></p>':''}
+  </div></section>`;
  }
  function author(name,postId,commentId,enabled){
   return !enabled||!id.test(postId)||commentId&&!id.test(commentId)?esc(name):
@@ -44,22 +48,25 @@
   };
   body.append(form);field.focus();
  }
- function bindContactRequestSetup(root,state){
+ function bindContactRequestSetup(root,state,changed){
   const button=root.querySelector('[data-pair-contact]'),open=root.querySelector('[data-open-contact-bot]'),status=root.querySelector('[role=status]');
   const api='/api/profile/telegram-contact-requests',request=(path,options)=>window.AuroSecurity.request(api+path,options);
   function render(){
    button.textContent=state.enabled?'Turn off contact requests':state.confirm?'Allow contact requests':state.pending?'Check connection':'Connect to the Telegram bot';
    button.disabled=!state.enabled&&!state.configured;
    if(state.confirm||state.enabled)open.hidden=true;
-   status.textContent=state.enabled?(state.configured?'Contact requests are on.':'The bot is currently unavailable.'):state.confirm?'Telegram is connected. Approve to let members send requests.':state.pending?'Open Telegram, tap Start, then return and check the connection.':'Contact requests are off.';
+   button.hidden=!open.hidden;
+   status.textContent=state.enabled?(state.configured?'Contact requests are on.':'The bot is currently unavailable.'):state.confirm?'Telegram is connected. Allow requests to finish.':state.pending?'Tap Start in Telegram, then return to check the connection.':'';
+   changed(!!state.enabled);
   }
+  open.onclick=()=>{open.hidden=true;render();};
   button.onclick=async()=>{
    if(button.disabled)return;button.disabled=true;
    try{
     if(state.enabled){await request('/disable',{method:'POST',data:{}});state={configured:state.configured};open.hidden=true;}
     else if(state.confirm){await request('/confirm',{method:'POST',data:{}});state={configured:true,enabled:true};}
     else{
-     if(state.pending){state=await request('');if(state.pending||state.confirm||state.enabled){render();return;}open.hidden=true;}
+     if(state.pending){state=await request('');if(state.confirm||state.enabled||state.pending&&open.getAttribute('href')){render();return;}open.hidden=true;}
      const {url}=await request('/start',{method:'POST',data:{}}),target=new URL(url);
      if(target.origin!=='https://t.me'||!/^\/[A-Za-z0-9_]+bot$/i.test(target.pathname)||!(/^[A-Za-z0-9_-]{43}$/).test(target.searchParams.get('start')||''))throw Error('Telegram connection is unavailable.');
      open.href=target.href;open.hidden=false;state={configured:true,pending:true};open.focus();
@@ -100,9 +107,8 @@
   const contactPath='/api/profile/contact',importPath='/api/profile/telegram/';
   try{
    const {contact,telegramAutofill,contactRequests}=await request(contactPath);if(!root.isConnected)return;
-   root.innerHTML=`<div class="member-contact-profile"><p>Both options are optional. You can turn either off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill)}</div>${contactRequests?'<section class="contact-request-setup" data-request-setup><h3>Telegram contact requests</h3><p>No Telegram username required. If you turn this on, approved members can ask to send you a private message. The bot shows their name, not the message. You can accept or decline, and turn requests off at any time.</p><button type="button" class="local-action" data-pair-contact></button> <a class="local-action" hidden data-open-contact-bot target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-external>Open Telegram</a><p role="status"></p></section>':''}</div>`;
-   if(contactRequests)bindContactRequestSetup(root.querySelector('[data-request-setup]'),contactRequests);
-   let saved=contact,busy=false;
+   root.innerHTML=`<div class="member-contact-profile"><p>Messaging is optional. You can turn either option off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill,contactRequests)}</div></div>`;
+   let saved=contact,busy=false,requestsEnabled=!!contactRequests?.enabled;
    const channels={};
    const name=channel=>channelNames[channel];
    const show=(ui,open)=>{
@@ -110,7 +116,7 @@
    };
    function sync(){
     for(const [channel,ui] of Object.entries(channels)){
-     ui.label.textContent=(saved[channel]?'Manage ':'Enable ')+name(channel);
+     ui.label.textContent=(saved[channel]||channel==='telegram'&&requestsEnabled?'Manage ':'Enable ')+name(channel);
      ui.disable.hidden=!saved[channel];
      ui.field.disabled=ui.submit.disabled=ui.open.disabled=busy;
      ui.disable.disabled=busy;if(ui.connect)ui.connect.disabled=busy;
@@ -127,18 +133,19 @@
      for(const [other,element] of Object.entries(channels)){
       if(other===channel||element.field.value===(previous[other]||''))element.field.value=saved[other]||'';
      }
-     ui.status.textContent=disable?name(channel)+' is off.':name(channel)+' enabled. Approved members can open a chat with you.';
+     ui.status.textContent=disable?(channel==='telegram'?'Direct Telegram chat':name(channel))+' is off.':(channel==='telegram'?'Direct Telegram chat':name(channel))+' enabled. Approved members can open a chat with you.';
     }catch(error){ui.status.textContent=error.message;}finally{busy=false;sync();}
    }
    for(const channel of Object.keys(channelNames)){
     const section=root.querySelector('[data-channel="'+channel+'"]'),q=selector=>section.querySelector(selector),form=q('form');
-    const ui=channels[channel]={open:q('[data-open]'),label:q('[data-toggle-text]'),panel:q('[data-panel]'),status:q('[data-status]'),field:form.elements.contactValue,submit:q('[type=submit]'),disable:q('[data-disable]'),connect:q('[data-connect-telegram]'),importStatus:q('[data-import-status]')};
+    const ui=channels[channel]={direct:contactRequests&&channel==='telegram'?q('[data-direct-option]'):null,open:q('[data-open]'),label:q('[data-toggle-text]'),panel:q('[data-panel]'),status:q('[data-status]'),field:form.elements.contactValue,submit:q('[type=submit]'),disable:q('[data-disable]'),connect:q('[data-connect-telegram]'),importStatus:q('[data-import-status]')};
     ui.field.value=saved[channel]||'';
     ui.open.onclick=()=>show(ui,ui.panel.hidden);
     form.onsubmit=event=>{event.preventDefault();return update(channel);};
     ui.disable.onclick=()=>update(channel,true);
    }
    sync();
+   if(contactRequests)bindContactRequestSetup(root.querySelector('[data-request-setup]'),contactRequests,enabled=>{requestsEnabled=enabled;sync();});
    const telegram=channels.telegram;
    if(!telegram.connect)return;
    telegram.connect.onclick=async()=>{
@@ -155,8 +162,8 @@
    };
    const query=new URLSearchParams(location.search),result=query.get('telegram');
    if(!result)return;
-   show(telegram,true);
-   const feedback={missing:'Telegram didn’t return a public username. You can skip this or use WhatsApp instead. To use Telegram, set a username in Telegram Settings (it’s public on Telegram), then paste it here or reconnect.',cancelled:'Telegram connection was cancelled. You can enter your public username yourself.',expired:'The Telegram request expired. Try again or paste your public profile link.',failed:'Your Telegram username wasn’t imported. Try again or paste your public profile link.'};
+   show(telegram,true);if(telegram.direct)telegram.direct.open=true;
+   const feedback={missing:'Telegram didn’t return a public username.'+(contactRequests?.configured?' You can still use contact requests without one.':' You can add one in Telegram Settings, or skip direct chat.'),cancelled:'Telegram connection was cancelled. You can enter your public username yourself.',expired:'The Telegram request expired. Try again or paste your public profile link.',failed:'Your Telegram username wasn’t imported. Try again or paste your public profile link.'};
    telegram.importStatus.textContent=result==='ready'?'Checking your Telegram username…':feedback[result]||feedback.failed;
    busy=true;sync();
    try{

@@ -27,3 +27,13 @@
 .contact-request-setup{margin-top:1rem;padding-top:.85rem;border-top:1px solid #dbe4f1}
 .contact-request-setup h3{margin:0 0 .4rem}
 .contact-request-message [data-message-text]{white-space:pre-wrap;overflow-wrap:anywhere}
+.contact-channel[data-channel="whatsapp"]>.contact-channel-toggle{background:#167447;color:#fff;border-color:#167447}
+.contact-channel[data-channel="whatsapp"]>.contact-channel-toggle:hover{background:#105c38;border-color:#105c38}
+.contact-channel[data-channel="telegram"]>.contact-channel-toggle,.contact-request-setup>.local-action{background:#166d98;color:#fff;border-color:#166d98}
+.contact-channel[data-channel="telegram"]>.contact-channel-toggle:hover,.contact-request-setup>.local-action:hover{background:#12597c;border-color:#12597c}
+.contact-channel-panel>.contact-request-setup{margin:0;padding:0;border:0;display:grid;gap:.6rem;justify-items:start}
+.contact-request-setup [hidden],.contact-request-setup [role=status]:empty{display:none!important}
+.contact-direct-option{width:100%;border-top:1px solid #dbe4f1;padding-top:.6rem}
+.contact-direct-option>summary{cursor:pointer;color:#24567a;font-size:.9rem}
+.contact-direct-option[open]>.contact-channel-editor{margin-top:.65rem}
+.contact-direct-option [data-import-status]:empty,.contact-direct-option [data-status]:empty{display:none}
