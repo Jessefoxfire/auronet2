@@ -33,7 +33,29 @@ export function createMemberContact({HttpError,json,readBody,exactFields,encrypt
    return json({contact:saved?{share:saved.share===true,whatsapp:saved.whatsapp||'',telegram:saved.telegram||''}:closed(),...(telegramAutofill?{telegramAutofill:true}:{})});
   }
   if(request.method!=='PUT')throw new HttpError(405,'Use GET or PUT.');
-  const contact=validate(await readBody(request,1000));await rateLimit(env,user,'contact-edit',10,600);
+  const input=await readBody(request,1000);
+  if(input&&Object.hasOwn(input,'channel')){
+   exactFields(input,['channel','value']);
+   const {channel,value}=input;
+   if(!['whatsapp','telegram'].includes(channel)||typeof value!=='string')throw new HttpError(400,'Check your message option.');
+   if(value&&!value.trim())throw new HttpError(400,'Enter a contact detail to enable messaging.');
+   const contactKey=key(user.actor);
+   await rateLimit(env,user,'contact-edit',10,600);
+   for(let attempt=0;attempt<4;attempt++){
+    const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(contactKey).first();
+    const previous=row?await decrypt(env,row.value,contactKey):closed();
+    const merged={whatsapp:previous.whatsapp||'',telegram:previous.telegram||'',[channel]:value};
+    const contact=validate({share:!!(merged.whatsapp||merged.telegram),...merged});
+    if(!contact.share&&!row)return json({contact});
+    const payload=contact.share?await encrypt(env,{memberId:user.memberId,...contact},contactKey):null;
+    const mutation=!contact.share?await env.DB.prepare('DELETE FROM auronet_settings WHERE key=? AND value=?').bind(contactKey,row.value).run():
+     row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(payload,contactKey,row.value).run():
+     await env.DB.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING').bind(contactKey,payload).run();
+    if(mutation.meta?.changes===1)return json({contact});
+   }
+   throw new HttpError(409,'Your message options changed. Please try again.');
+  }
+  const contact=validate(input);await rateLimit(env,user,'contact-edit',10,600);
   await save(env,user.actor,user.memberId,contact);return json({contact});
  }
  async function authorOptions(env,user,actor){

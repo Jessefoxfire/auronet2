@@ -131,3 +131,28 @@ test('The token exchange fails closed on redirects with the legacy Worker fetch 
  assert.deepEqual(calls,[provider+'/token']);
  assert.deepEqual(await (await post(h,'take',csrf,{cookie:cookie(result,'__Host-auronet-telegram-flow')})).json(),{username:''});
 });
+
+test('Raw contact drafts survive Telegram outcomes privately and are never used as sharing consent',async t=>{
+ for(const outcome of ['ready','missing','failed']){
+  const h=fixture(t),csrf=await token(h);
+  const draft={whatsapp:'+91 unfinished',telegram:'@not_saved_yet'};
+  const start=await post(h,'start',csrf,{data:draft});
+  const authorization=new URL((await start.json()).url);
+  const state=authorization.searchParams.get('state'),nonce=authorization.searchParams.get('nonce');
+  const flow=cookie(start,'__Host-auronet-telegram-flow'),contactDraft=cookie(start,'__Host-auronet-telegram-contact');
+  assert.ok(!authorization.href.includes('not_saved_yet'));
+  assert.ok(!contactDraft.includes('not_saved_yet'));
+  assert.match(start.headers.getSetCookie().find(x=>x.startsWith('__Host-auronet-telegram-contact')),/Max-Age=300; Secure; HttpOnly/);
+  const create=await h.request('/api/admin/users',{method:'POST',csrf,data:{name:'Other',email:'other@example.test',role:'User',status:'Approved',groups:[]}});
+  assert.equal(create.status,201,await create.clone().text());
+  assert.deepEqual(await (await post(h,'take',await token(h,other),{identity:other,cookie:contactDraft})).json(),{username:''});
+  h.env.TELEGRAM_OIDC_FETCH=async url=>outcome==='failed'?new Response('',{status:500}):
+   Response.json(url.endsWith('/token')?{id_token:await jwt(nonce,outcome==='missing'?{preferred_username:null}:{})}:{keys:[publicKey]});
+  const finish=await post(h,'finish',csrf,{cookie:[flow,contactDraft].join('; '),data:{state,code:'approved-code'}});
+  assert.deepEqual(await finish.json(),{status:outcome});
+  const take=await post(h,'take',csrf,{cookie:[cookie(finish,'__Host-auronet-telegram-flow'),contactDraft].join('; ')});
+  assert.deepEqual(await take.json(),{username:outcome==='ready'?'member_example':'',draft});
+  assert.equal(cookie(take,'__Host-auronet-telegram-contact'),'__Host-auronet-telegram-contact=');
+  assert.deepEqual((await (await h.request('/api/profile/contact')).json()).contact,{share:false,whatsapp:'',telegram:''});
+ }
+});

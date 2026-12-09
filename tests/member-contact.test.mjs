@@ -95,45 +95,97 @@ test('Signup presents a separate, unchecked choice and author controls are acces
  assert.equal(ui.author('Bulletin',post,null,false),'Bulletin');
 });
 
-test('Existing-member editor requires consent for new links and saves withdrawal',async()=>{
+function contactUi({contact={share:false,whatsapp:'',telegram:''},result='',take={},failSave=false}={}){
  const document={addEventListener(){}},calls=[];
- const stored={share:false,whatsapp:'',telegram:''};
  const window={AuroSecurity:{session:{role:'User'},async request(path,options={}){
+  calls.push({path,method:options.method,data:options.data?JSON.parse(JSON.stringify(options.data)):undefined});
+  if(path.endsWith('/take'))return take;
+  if(path.endsWith('/start'))return {url:'https://oauth.telegram.org/auth'};
   assert.equal(path,'/api/profile/contact');
   if(options.method==='PUT'){
-   const data=JSON.parse(JSON.stringify(options.data));calls.push(data);
-   Object.assign(stored,data.share?data:{share:false,whatsapp:'',telegram:''});
+   if(failSave)throw Error('Enter your number with a + and country code.');
+   const {channel,value}=options.data;contact[channel]=value;contact.share=!!(contact.whatsapp||contact.telegram);
   }
-  return {contact:{...stored}};
+  return {contact:{...contact},telegramAutofill:true};
  }}};
- const context={document,window};
+ const location={search:result?'?edit=contact&telegram='+result:'?edit=contact',pathname:'/profile/',hash:'',assign(){}},history={replaceState(){}};
+ const context={document,window,location,history,URL,URLSearchParams};
  runInNewContext(readFileSync('web/member-contact.js','utf8'),context);
  runInNewContext(readFileSync('web/profile.js','utf8'),context);
+ const channels={};
+ for(const key of ['whatsapp','telegram']){
+  const field={value:'',focus(){this.focused=true;}},form={elements:{contactValue:field}};
+  const nodes={form,'[data-open]':{setAttribute(){ }},'[data-toggle-text]':{},'[data-panel]':{hidden:true},'[data-status]':{},'[type=submit]':{},'[data-disable]':{}};
+  if(key==='telegram')Object.assign(nodes,{'[data-connect-telegram]':{},'[data-import-status]':{}});
+  channels[key]={form,nodes,field,section:{querySelector:s=>nodes[s]}};
+ }
+ const root={dataset:{},isConnected:true,querySelector(selector){return channels[selector.match(/"(.+)"/)?.[1]]?.section;}};
+ return {window,root,calls,...channels};
+}
+test('Existing-member editor has independent, explicit opt-in and visible save feedback',async()=>{
+ const {window,root,calls,whatsapp,telegram}=contactUi();
  const page=window.AuroProfile.markup();
  assert.match(page,/aria-controls="profile-message-editor" aria-expanded="false">Edit profile/);
  assert.match(page,/id="profile-message-editor" data-member-contact-profile hidden/);
-
- let focus=false;
- const consent={checked:false,focus(){focus=true;}},whatsapp={value:''},telegram={value:''};
- const status={},button={},fieldset={},elements={contactShare:consent,contactWhatsapp:whatsapp,contactTelegram:telegram};
- const form={elements,querySelector(selector){return {'[data-status]':status,'[type=submit]':button,fieldset,'[name="contactShare"]':consent,'[name="contactWhatsapp"]':whatsapp,'[name="contactTelegram"]':telegram}[selector];}};
- const root={dataset:{},isConnected:true,querySelector(selector){assert.equal(selector,'form');return form;}};
  await window.AuroMemberContact.bindProfile(root);
- assert.match(root.innerHTML,/I agree to share these contact links/);
- assert.doesNotMatch(root.innerHTML,/name="contactShare" checked/);
- whatsapp.value='+12025550123';
- await form.onsubmit({preventDefault(){}});
- assert.equal(calls.length,0);assert.equal(focus,true);assert.match(status.textContent,/consent box/);
- consent.checked=true;telegram.value='example_contact';
- await form.onsubmit({preventDefault(){}});
- assert.deepEqual(calls[0],{share:true,whatsapp:'+12025550123',telegram:'example_contact'});
- assert.match(status.textContent,/Saved. Approved members/);
- consent.checked=false;
- await form.onsubmit({preventDefault(){}});
- assert.deepEqual(calls[1],{share:false});
- assert.equal(whatsapp.value,'');assert.equal(telegram.value,'');
- assert.match(status.textContent,/aren’t shared/);
- assert.equal(fieldset.disabled,false);
+ const w=whatsapp.nodes,g=telegram.nodes;
+ assert.match(root.innerHTML,/AuroNet2 can’t read your chats or contacts/);
+ assert.match(root.innerHTML,/Telegram will ask you to log in/);
+ assert.match(root.innerHTML,/can see your number/);
+ assert.equal((root.innerHTML.match(/Agree and enable<\/button>/g)||[]).length,2);
+ assert.equal(w['[data-toggle-text]'].textContent,'Enable WhatsApp');
+ assert.equal(g['[data-toggle-text]'].textContent,'Enable Telegram');
+ w['[data-open]'].onclick();assert.equal(w['[data-panel]'].hidden,false);
+ telegram.field.value='unsaved_telegram';whatsapp.field.value='+12025550123';
+ assert.equal(calls.length,1);
+ await whatsapp.form.onsubmit({preventDefault(){}});
+ assert.deepEqual(calls[1].data,{channel:'whatsapp',value:'+12025550123'});
+ assert.equal(telegram.field.value,'unsaved_telegram');
+ assert.match(w['[data-status]'].textContent,/WhatsApp enabled/);
+ await w['[data-disable]'].onclick();
+ assert.deepEqual(calls[2].data,{channel:'whatsapp',value:''});
+ assert.equal(telegram.field.value,'unsaved_telegram');
+ const error=contactUi({failSave:true});
+ await error.window.AuroMemberContact.bindProfile(error.root);
+ error.whatsapp.field.value='1234';
+ await error.whatsapp.form.onsubmit({preventDefault(){}});
+ assert.match(error.whatsapp.nodes['[data-status]'].textContent,/country code/);
+ assert.equal(error.whatsapp.field.value,'1234');
+});
+
+test('Telegram preserves unsaved input across missing, failed and successful outcomes without saving',async()=>{
+ for(const result of ['missing','failed','ready']){
+  const {window,root,calls,telegram,whatsapp}=contactUi({result,take:{username:result==='ready'?'provider_handle':'',draft:{whatsapp:'+91 draft',telegram:'unsaved_telegram'}}});
+  await window.AuroMemberContact.bindProfile(root);
+  assert.deepEqual(calls.map(c=>c.path),['/api/profile/contact','/api/profile/telegram/take']);
+  assert.equal(whatsapp.field.value,'+91 draft');
+  assert.equal(telegram.field.value,'unsaved_telegram');
+  assert.equal(whatsapp.nodes['[data-panel]'].hidden,false);
+  assert.equal(telegram.nodes['[data-panel]'].hidden,false);
+  assert.match(telegram.nodes['[data-import-status]'].textContent,result==='missing'?/public username/:result==='failed'?/wasn’t imported/:/@provider_handle/);
+ }
+ const ui=contactUi({result:'ready',contact:{share:true,whatsapp:'+12025550123',telegram:'old_telegram'},take:{username:'provider_handle'}});
+ await ui.window.AuroMemberContact.bindProfile(ui.root);
+ assert.equal(ui.telegram.field.value,'provider_handle');
+ assert.equal(ui.whatsapp.field.value,'+12025550123');
+ assert.ok(!ui.calls.some(c=>c.method==='PUT'));
+ const outgoing=contactUi();
+ await outgoing.window.AuroMemberContact.bindProfile(outgoing.root);
+ outgoing.whatsapp.field.value='unfinished number';
+ await outgoing.telegram.nodes['[data-connect-telegram]'].onclick();
+ assert.deepEqual(outgoing.calls[1].data,{whatsapp:'unfinished number'});
+});
+
+test('Saving and withdrawing a single channel preserves the other saved value',async t=>{
+ const h=fixture();t.after(()=>h.sqlite.close());const o=await token(h,owner);
+ const m=await register(h,member,o);
+ async function set(data){const r=await preferences(h,member,m,data);assert.equal(r.status,200,await r.clone().text());return (await r.json()).contact;}
+ assert.deepEqual(await set({channel:'telegram',value:'example_contact'}),{share:true,whatsapp:'',telegram:'example_contact'});
+ assert.deepEqual(await set({channel:'whatsapp',value:'+12025550123'}),{share:true,whatsapp:'+12025550123',telegram:'example_contact'});
+ assert.deepEqual(await set({channel:'telegram',value:''}),{share:true,whatsapp:'+12025550123',telegram:''});
+ assert.equal((await preferences(h,member,m,{channel:'whatsapp',value:'123456789'})).status,400);
+ assert.deepEqual(await set({channel:'telegram',value:''}),{share:true,whatsapp:'+12025550123',telegram:''});
+ assert.deepEqual(await set({channel:'whatsapp',value:''}),{share:false,whatsapp:'',telegram:''});
 });
 
 test('Only approved sessions show the home hero shortcut and its target stays on the member’s profile',async()=>{

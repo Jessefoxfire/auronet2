@@ -1,40 +1,31 @@
 (() => {
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const id=/^[a-f0-9-]{36}$/;
- function fields(contact={},editing=false,telegramAutofill=false){
-  return `<fieldset class="member-contact-fields"><legend>${editing?'Contact details':'Message options (optional)'}</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. ${editing?'You can share either option and turn sharing off here anytime.':'Leave both blank if you prefer not to share.'}</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value="${esc(contact.whatsapp||'')}"></label><label>Telegram username${editing?' or profile link':''}<input name="contactTelegram" maxlength="${editing?100:33}" placeholder="${editing?'@username or t.me/username':'@username'}" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(contact.telegram||'')}"></label>${telegramAutofill?'<button type="button" class="local-action member-contact-import" data-connect-telegram>Connect Telegram</button><p class="member-contact-import-feedback" data-import-status role="status" aria-live="polite"></p>':''}<label class="member-contact-check"><input type="checkbox" name="contactShare" ${contact.share?'checked':''}><span>${editing?'I agree to share these contact links with approved AuroNet2 members.':'Share these contact links with approved members. I can turn this off in my profile.'}</span></label></fieldset>`;
+ function signupFields(){
+  return `<details class="member-contact-signup"><summary>Set how members can message you (optional)</summary><fieldset class="member-contact-fields"><legend>Message options (optional)</legend><p>Add only the details you want approved AuroNet2 members to see when they tap your name. A WhatsApp link reveals the phone number you enter. Leave both blank if you prefer not to share.</p><label>WhatsApp number with country code<input type="tel" name="contactWhatsapp" maxlength="40" placeholder="+91 …" autocomplete="off" value=""></label><label>Telegram username<input name="contactTelegram" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" value=""></label><label class="member-contact-check"><input type="checkbox" name="contactShare"><span>Share these contact links with approved members. I can turn this off in my profile.</span></label></fieldset></details>`;
  }
  function choice(form){
   const share=!!form.querySelector('[name="contactShare"]')?.checked;
-  if(!share)return {share:false};
-  return{share:true,whatsapp:form.querySelector('[name="contactWhatsapp"]').value.trim(),telegram:form.querySelector('[name="contactTelegram"]').value.trim()};
+  return share?{share:true,whatsapp:form.querySelector('[name="contactWhatsapp"]').value.trim(),telegram:form.querySelector('[name="contactTelegram"]').value.trim()}:{share:false};
  }
- function bindTelegramImport(form,status){
-  const button=form.querySelector('[data-connect-telegram]');
-  button.onclick=async()=>{
-   if(button.disabled)return;
-   button.disabled=true;status.textContent='Opening Telegram…';
-   try{
-    const {url}=await window.AuroSecurity.request('/api/profile/telegram/start',{method:'POST',data:{}});
-    const target=new URL(url);
-    if(target.origin!=='https://oauth.telegram.org'||target.pathname!=='/auth')throw Error('Telegram could not be opened safely.');
-    location.assign(target.href);
-   }catch(error){status.textContent=error.message;button.disabled=false;}
-  };
-  const query=new URLSearchParams(location.search),result=query.get('telegram');
-  if(!result)return;
-  query.delete('telegram');history.replaceState(null,'',location.pathname+'?'+query.toString()+location.hash);
-  const feedback={missing:'Telegram didn’t return a public username. You can leave this blank or add a username in Telegram Settings.',cancelled:'Nothing changed. You can enter your Telegram username yourself.',expired:'The Telegram request expired. Please try again.',failed:'Telegram returned you here, but the username wasn’t imported. Try Connect Telegram again or paste your profile link.'};
-  if(result!=='ready'){status.textContent=feedback[result]||feedback.failed;return;}
-  const field=form.elements.contactTelegram,previous=field.value;
-  window.AuroSecurity.request('/api/profile/telegram/take',{method:'POST',data:{}}).then(({username})=>{
-   if(!form.isConnected)return;
-   if(!/^[A-Za-z0-9_]{5,32}$/.test(username)){status.textContent=feedback.expired;return;}
-   if(field.value!==previous)return;
-   field.value=username;status.textContent='Telegram username filled in. Review it and save to share.';
-  }).catch(()=>{if(form.isConnected)status.textContent=feedback.failed;});
+ const channelNames={whatsapp:'WhatsApp',telegram:'Telegram'};
+ const icons={
+  whatsapp:'<path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5l-4.4 1.1 1.2-4.2a8.5 8.5 0 1 1 15.8-4.4Z"/><path d="M9 8.8c-.5.3-.8.9-.6 1.5.5 1.9 2.2 3.6 4.1 4.1.6.2 1.2-.1 1.5-.6l.3-.6-1.4-.7-.6.6a6.9 6.9 0 0 1-2.5-2.5l.6-.6-.7-1.4-.7.2Z"/>',
+  telegram:'<path d="m21 4-5 16-5-5-4 3v-5l-4-2 18-7Z"/><path d="m7 13 10-5-6 7"/>'
+ };
+ function channelPanel(channel,connected){
+  const name=channelNames[channel],wa=channel==='whatsapp';
+  return `<section class="contact-channel" data-channel="${channel}">
+  <button type="button" class="local-action contact-channel-toggle" aria-expanded="false" aria-controls="channel-${channel}" data-open><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[channel]}</svg><span data-toggle-text></span></button>
+  <div id="channel-${channel}" class="contact-channel-panel" data-panel hidden>
+   ${!wa&&connected?'<p>Telegram will ask you to log in. This confirms your Telegram account without changing your AuroNet2 sign-in. Telegram sends public profile details; AuroNet2 uses only the username.</p><button type="button" class="local-action" data-connect-telegram>Connect Telegram</button><p data-import-status role="status"></p>':''}
+   <p>${wa?'Enter your WhatsApp number with its country code. If you agree and enable it, approved AuroNet2 members can see your number when they choose to message you.':'Agree and enable lets approved AuroNet2 members open a Telegram chat with you from your posts or comments. It does not show your phone number.'}</p>
+   <form class="contact-channel-editor" novalidate>
+    <label>${wa?'WhatsApp number with country code':'Telegram username or profile link'}<input name="contactValue" ${wa?'type="tel" maxlength="40" placeholder="+91 …"':'maxlength="100" placeholder="@username or t.me/username" autocapitalize="none" spellcheck="false"'} autocomplete="off"></label>
+    <div class="contact-channel-actions"><button type="submit" class="local-action">Agree and enable</button><button type="button" class="local-action" data-disable hidden>Turn off ${name}</button></div>
+   </form>
+  </div><p data-status role="status"></p></section>`;
  }
- function signupFields(){return `<details class="member-contact-signup"><summary>Set how members can message you (optional)</summary>${fields()}</details>`;}
  function author(name,postId,commentId,enabled){
   return !enabled||!id.test(postId)||commentId&&!id.test(commentId)?esc(name):
    `<button type="button" class="member-contact-author" data-contact-author="${postId}" ${commentId?'data-contact-comment="'+commentId+'"':''} aria-haspopup="dialog" aria-label="Message options for ${esc(name)}">${esc(name)}</button>`;
@@ -62,26 +53,82 @@
  async function bindProfile(root){
   if(!root||root.dataset.bound)return;root.dataset.bound='true';
   root.innerHTML='<p role="status">Loading your message options…</p>';
+  const request=(path,opts)=>window.AuroSecurity.request(path,opts);
+  const contactPath='/api/profile/contact',importPath='/api/profile/telegram/';
   try{
-   const {contact,telegramAutofill}=await window.AuroSecurity.request('/api/profile/contact');if(!root.isConnected)return;
-   root.innerHTML=`<form class="member-contact-profile">${fields(contact,true,telegramAutofill)}<button type="submit" class="local-action">Save message options</button><p data-status role="status" aria-live="polite"></p></form>`;
-   const form=root.querySelector('form'),status=form.querySelector('[data-status]'),button=form.querySelector('[type=submit]'),fieldset=form.querySelector('fieldset');
-   if(telegramAutofill)bindTelegramImport(form,form.querySelector('[data-import-status]')||status);
-   let sharing=contact.share;
-   form.onsubmit=async event=>{
-    event.preventDefault();if(button.disabled)return;
-    const data=choice(form);
-    if(!data.share&&!sharing&&(form.elements.contactWhatsapp.value.trim()||form.elements.contactTelegram.value.trim())){
-     status.textContent='Tick the consent box to save and share your contact links.';form.elements.contactShare.focus();return;
-    }
-    button.disabled=true;fieldset.disabled=true;status.textContent='Saving…';
-    try{
-     const r=await window.AuroSecurity.request('/api/profile/contact',{method:'PUT',data});
-     sharing=r.contact.share;form.elements.contactShare.checked=sharing;
-     form.elements.contactWhatsapp.value=r.contact.whatsapp;form.elements.contactTelegram.value=r.contact.telegram;
-     status.textContent=sharing?'Saved. Approved members can open your contact links.':'Saved. Your contact links aren’t shared.';
-    }catch(error){status.textContent=error.message;}finally{button.disabled=false;fieldset.disabled=false;}
+   const {contact,telegramAutofill}=await request(contactPath);if(!root.isConnected)return;
+   root.innerHTML=`<div class="member-contact-profile"><p>Both options are optional. You can turn either off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill)}</div></div>`;
+   let saved=contact,busy=false;
+   const channels={};
+   const name=channel=>channelNames[channel];
+   const show=(ui,open)=>{
+    ui.panel.hidden=!open;ui.open.setAttribute('aria-expanded',String(open));
    };
+   function sync(){
+    for(const [channel,ui] of Object.entries(channels)){
+     ui.label.textContent=(saved[channel]?'Manage ':'Enable ')+name(channel);
+     ui.disable.hidden=!saved[channel];
+     ui.field.disabled=ui.submit.disabled=ui.open.disabled=busy;
+     ui.disable.disabled=busy;if(ui.connect)ui.connect.disabled=busy;
+    }
+   }
+   async function update(channel,disable=false){
+    if(busy)return;
+    const ui=channels[channel],value=disable?'':ui.field.value.trim();
+    if(!disable&&!value){ui.status.textContent=channel==='whatsapp'?'Enter your WhatsApp number with a + and country code.':'Enter your public Telegram username or profile link.';ui.field.focus();return;}
+    busy=true;sync();ui.status.textContent='Saving…';
+    try{
+     const previous=saved;
+     ({contact:saved}=await request(contactPath,{method:'PUT',data:{channel,value}}));
+     for(const [other,element] of Object.entries(channels)){
+      if(other===channel||element.field.value===(previous[other]||''))element.field.value=saved[other]||'';
+     }
+     ui.status.textContent=disable?name(channel)+' is off.':name(channel)+' enabled. Approved members can open a chat with you.';
+    }catch(error){ui.status.textContent=error.message;}finally{busy=false;sync();}
+   }
+   for(const channel of Object.keys(channelNames)){
+    const section=root.querySelector('[data-channel="'+channel+'"]'),q=selector=>section.querySelector(selector),form=q('form');
+    const ui=channels[channel]={open:q('[data-open]'),label:q('[data-toggle-text]'),panel:q('[data-panel]'),status:q('[data-status]'),field:form.elements.contactValue,submit:q('[type=submit]'),disable:q('[data-disable]'),connect:q('[data-connect-telegram]'),importStatus:q('[data-import-status]')};
+    ui.field.value=saved[channel]||'';
+    ui.open.onclick=()=>show(ui,ui.panel.hidden);
+    form.onsubmit=event=>{event.preventDefault();return update(channel);};
+    ui.disable.onclick=()=>update(channel,true);
+   }
+   sync();
+   const telegram=channels.telegram;
+   if(!telegram.connect)return;
+   telegram.connect.onclick=async()=>{
+    if(busy)return;
+    busy=true;sync();telegram.importStatus.textContent='Opening Telegram…';
+    try{
+     const data={};
+     for(const [channel,ui] of Object.entries(channels))if(ui.field.value!==(saved[channel]||''))data[channel]=ui.field.value;
+     const {url}=await request(importPath+'start',{method:'POST',data});
+     const target=new URL(url);
+     if(target.origin!=='https://oauth.telegram.org'||target.pathname!=='/auth')throw Error('Telegram could not be opened safely.');
+     location.assign(target.href);
+    }catch(error){telegram.importStatus.textContent=error.message;busy=false;sync();}
+   };
+   const query=new URLSearchParams(location.search),result=query.get('telegram');
+   if(!result)return;
+   show(telegram,true);
+   const feedback={missing:'Telegram didn’t return a public username. You can skip this or use WhatsApp instead. To use Telegram, set a username in Telegram Settings (it’s public on Telegram), then paste it here or reconnect.',cancelled:'Telegram connection was cancelled. You can enter your public username yourself.',expired:'The Telegram request expired. Try again or paste your public profile link.',failed:'Your Telegram username wasn’t imported. Try again or paste your public profile link.'};
+   telegram.importStatus.textContent=result==='ready'?'Checking your Telegram username…':feedback[result]||feedback.failed;
+   busy=true;sync();
+   try{
+    const {username,draft}=await request(importPath+'take',{method:'POST',data:{}});
+    if(!root.isConnected)return;
+    for(const [channel,ui] of Object.entries(channels))if(typeof draft?.[channel]==='string'){ui.field.value=draft[channel];show(ui,true);}
+    if(result==='ready'){
+     if(!/^[A-Za-z0-9_]{5,32}$/.test(username||'')){telegram.importStatus.textContent=feedback.expired;return;}
+     if(typeof draft?.telegram!=='string'){telegram.field.value=username;telegram.importStatus.textContent='Telegram username filled in. Check it, then choose Agree and enable if you want to share it.';}
+     else{telegram.importStatus.textContent='Your draft was kept. Telegram confirmed @'+username+'; you can enter that instead if you prefer.';}
+    }
+   }catch{if(result==='ready')telegram.importStatus.textContent=feedback.failed;}
+   finally{
+    busy=false;sync();
+    query.delete('telegram');history.replaceState(null,'',location.pathname+(query.toString()?'?'+query.toString():'')+location.hash);
+   }
   }catch(error){
    if(!root.isConnected)return;
    delete root.dataset.bound;

@@ -1,7 +1,7 @@
 export function createTelegramProfile({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,memberContact}){
  const origin='https://www.auronet2.com',issuer='https://oauth.telegram.org';
  const root='/api/profile/telegram/',callback=origin+root+'callback',profile='/profile/?edit=contact';
- const flow='__Host-auronet-telegram-flow',ttl=300;
+ const flow='__Host-auronet-telegram-flow',contactDraft='__Host-auronet-telegram-contact',ttl=300;
  const enc=new TextEncoder(),dec=new TextDecoder();
  const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
  function unb64url(value){if(!/^[a-zA-Z0-9_-]+$/.test(value))throw Error('Invalid encoding');return Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));}
@@ -61,12 +61,18 @@ export function createTelegramProfile({HttpError,json,encrypt,decrypt,readBody,e
   if(request.method!=='POST')throw new HttpError(405,'Use POST.');
   const input=await readBody(request,1500);
   if(path===root+'start'){
-   exactFields(input,[]);await rateLimit(env,user,'telegram-import-start',5,600);
+   exactFields(input,['whatsapp','telegram']);await rateLimit(env,user,'telegram-import-start',5,600);
+   const draft={};
+   for(const [channel,max] of [['whatsapp',40],['telegram',100]]){
+    if(input[channel]===undefined)continue;
+    if(typeof input[channel]!=='string'||input[channel].length>max)throw new HttpError(400,'Check your message options.');
+    draft[channel]=input[channel];
+   }
    const state=random(),nonce=random(),verifier=random();
    const challenge=b64url(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));
    const auth=new URL(issuer+'/auth');
    auth.search=new URLSearchParams({client_id:env.TELEGRAM_OIDC_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid profile',state,nonce,code_challenge:challenge,code_challenge_method:'S256'});
-   return respond({url:auth.href},await seal(env,flow,user.actor,{kind:'flow',state,nonce,verifier}));
+   return respond({url:auth.href},await seal(env,flow,user.actor,{kind:'flow',state,nonce,verifier}),Object.keys(draft).length?await seal(env,contactDraft,user.actor,{draft}):cookies(contactDraft));
   }
   if(path===root+'finish'){
    exactFields(input,['state','code','cancelled']);await rateLimit(env,user,'telegram-import-finish',10,600);
@@ -91,7 +97,8 @@ export function createTelegramProfile({HttpError,json,encrypt,decrypt,readBody,e
   }
   if(path===root+'take'){
    exactFields(input,[]);const value=await readCookie(request,env,flow,user.actor);
-   return respond({username:value?.kind==='draft'?value.username:''},cookies(flow));
+   const contact=await readCookie(request,env,contactDraft,user.actor);
+   return respond({username:value?.kind==='draft'?value.username:'',...(contact?.draft?{draft:contact.draft}:{})},cookies(flow),cookies(contactDraft));
   }
   throw new HttpError(404,'Not found.');
  }

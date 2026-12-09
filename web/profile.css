@@ -14,3 +14,13 @@
 .profile-message-options .member-contact-fields label input:not([type=checkbox]){min-height:44px;border:1px solid #bdcbe0;border-radius:7px}
 .profile-message-options [data-status]:empty{display:none}
 @media(max-width:600px){.profile-message-options{padding:16px}.profile-message-heading>button{width:100%}}
+.member-contact-profile>p,.contact-channel-panel>p,.contact-channel>[data-status]{font-size:.9rem;color:#46617d;line-height:1.5;margin:0}
+.contact-channels{display:grid;gap:12px;margin-top:12px}
+.contact-channel-toggle{display:inline-flex;align-items:center;gap:.5rem}
+.contact-channel-toggle svg{width:1.15rem;height:1.15rem}
+.contact-channel-panel:not([hidden]){display:grid;gap:.65rem;padding:.7rem 0 .45rem;justify-items:start}
+.contact-channel-editor{width:100%;display:grid;gap:.65rem}
+.contact-channel-editor label{display:grid;gap:.25rem}
+.contact-channel-editor input{box-sizing:border-box;width:100%;max-width:24rem;min-height:44px;padding:.55rem .65rem;border:1px solid #bdcbe0;border-radius:7px;font:inherit}
+.contact-channel-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.contact-channel [data-import-status]:empty{display:none}
