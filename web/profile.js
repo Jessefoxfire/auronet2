@@ -17,7 +17,7 @@
  async function bind(){
   const card=document.querySelector('.profile-card'),list=document.querySelector('[data-my-posts]');if(!card||!list)return;
   const feedback=document.querySelector('[data-profile-feedback]'),edit=document.querySelector('[data-edit-profile]'),editor=document.querySelector('[data-member-contact-profile]');let profile,emojis;
-  const contactNotSaved=new URLSearchParams(location.search).get('contact')==='not-saved';
+  const query=new URLSearchParams(location.search),contactNotSaved=query.get('contact')==='not-saved';
   if(contactNotSaved)feedback.textContent='Your account was created, but your optional message links weren’t saved. You can add them in Message options.';
   if(!edit.onclick){
    const toggle=async open=>{
@@ -25,7 +25,7 @@
     if(open)await window.AuroMemberContact.bindProfile(editor);
    };
    edit.onclick=()=>toggle(editor.hidden);
-   if(contactNotSaved)toggle(true);
+   if(contactNotSaved||query.get('edit')==='contact')toggle(true);
   }
   try{const session=await window.AuroSecurity.ready;if(!card.isConnected)return;card.querySelector('[data-profile-name]').textContent=session.displayName;card.querySelector('[data-profile-role]').textContent=session.role+' · Auroville community member';paint(session.avatar);credit(session.avatar);}catch{feedback.textContent='Your profile could not be loaded. Please refresh and try again.';return;}
   const profileReady=request('/api/profile').then(result=>{profile=result.profile;emojis=result.emojis;if(card.isConnected){paint(profile.avatar);credit(profile.avatar);}return result;});profileReady.catch(()=>{});

@@ -31,6 +31,10 @@
  const reconnect=()=>{if(!document.hidden&&Date.now()-sessionAt>60000)refresh().catch(()=>{});};
  window.addEventListener('focus',reconnect);window.addEventListener('pageshow',reconnect);document.addEventListener('visibilitychange',reconnect);
  window.AuroSecurity={ready,request,refresh,get session(){return session;}};
+ window.addEventListener('auronet:session',({detail:value})=>{
+  const allowed=['Admin','Moderator','User'].includes(value?.role);
+  document.querySelectorAll('[data-enable-messaging]').forEach(link=>{link.hidden=!allowed;});
+ });
  ready.then(value=>{
   const visitor=value.role==='Visitor';
   document.querySelectorAll('.account-menu').forEach(el=>{

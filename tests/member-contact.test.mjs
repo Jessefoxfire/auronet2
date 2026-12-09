@@ -135,3 +135,27 @@ test('Existing-member editor requires consent for new links and saves withdrawal
  assert.match(status.textContent,/aren’t shared/);
  assert.equal(fieldset.disabled,false);
 });
+
+test('Only approved sessions show the home hero shortcut and its target stays on the member’s profile',async()=>{
+ const home=readFileSync('web/index.html','utf8');
+ assert.match(home,/<\/figure><\/div><a class="hero-message-link" href="\/profile\/\?edit=contact" data-enable-messaging hidden>Enable messaging<\/a>/);
+ const code=readFileSync('web/security-client.js','utf8');
+ for(const role of ['Admin','Moderator','User','Visitor']){
+  const link={hidden:true},listeners={},document={
+   querySelector(){return null;},
+   querySelectorAll(selector){return selector==='[data-enable-messaging]'?[link]:[];},
+   addEventListener(){}
+  };
+  const window={addEventListener(name,listener){listeners[name]=listener;},dispatchEvent(event){listeners[event.type]?.(event);}};
+  const context={document,window,CustomEvent:class{constructor(type,opts){this.type=type;this.detail=opts.detail;}},fetch:async()=>({ok:true,json:async()=>({role,authenticated:true})})};
+  runInNewContext(code,context);await window.AuroSecurity.ready;
+  assert.equal(link.hidden,role==='Visitor',role);
+  window.dispatchEvent(new context.CustomEvent('auronet:session',{detail:{role:'Visitor'}}));
+  assert.equal(link.hidden,true,'hidden when the account is no longer approved');
+ }
+ const window={},location={search:'?return_to='+encodeURIComponent('/profile/?edit=contact')};
+ runInNewContext(readFileSync('web/account.js','utf8'),{window,location,URLSearchParams});
+ assert.equal(window.AuroAccount.signInTarget(),'/profile/?edit=contact');
+ location.search='?return_to='+encodeURIComponent('/profile/?edit=contact&return_to=https://example.test');
+ assert.equal(window.AuroAccount.signInTarget(),'/');
+});
