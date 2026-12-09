@@ -45,11 +45,12 @@ test('Profile import uses the registered return, proof key and minimal scope, an
  h.env.TELEGRAM_OIDC_FETCH=async(url,options)=>{
   calls.push(url);
   if(url===provider+'/token'){
-   assert.equal(options.redirect,'error');assert.equal(options.method,'POST');
+   assert.equal(options.redirect,'manual');assert.equal(options.method,'POST');
+   const body=new URLSearchParams(options.body);
    assert.equal(options.headers.authorization,'Basic '+Buffer.from(client+':'+secret).toString('base64'));
-   assert.equal(options.body.get('redirect_uri'),base+api+'callback');
-   assert.equal(options.body.get('code'),'approved-code');assert.equal(options.body.get('grant_type'),'authorization_code');
-   const challenge=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(options.body.get('code_verifier')));
+   assert.equal(body.get('redirect_uri'),base+api+'callback');
+   assert.equal(body.get('code'),'approved-code');assert.equal(body.get('grant_type'),'authorization_code');
+   const challenge=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.get('code_verifier')));
    assert.equal(Buffer.from(challenge).toString('base64url'),authorization.searchParams.get('code_challenge'));
    return Response.json({id_token:await jwt(nonce),access_token:'fixture-never-return'});
   }
@@ -116,4 +117,17 @@ test('Pasting a public Telegram profile link saves only its canonical username',
  for(const input of ['https://nottelegram.example/member_example','t.me/+1234567890','https://t.me/share?url=https://example.test','https://t.me/member_example/123']){
   const response=await save(input);assert.equal(response.status,400,await response.clone().text());
  }
+});
+
+test('The token exchange fails closed on redirects with the legacy Worker fetch mode',async t=>{
+ const h=fixture(t),csrf=await token(h),{flow,state}=await begin(h,csrf);
+ const calls=[];
+ h.env.TELEGRAM_OIDC_FETCH=async(url,options)=>{
+  assert.equal(options.redirect,'manual');calls.push(url);
+  return new Response(null,{status:302,headers:{Location:'https://unrelated.example/'}});
+ };
+ const result=await post(h,'finish',csrf,{cookie:flow,data:{state,code:'fixture-code'}});
+ assert.deepEqual(await result.json(),{status:'failed'});
+ assert.deepEqual(calls,[provider+'/token']);
+ assert.deepEqual(await (await post(h,'take',csrf,{cookie:cookie(result,'__Host-auronet-telegram-flow')})).json(),{username:''});
 });

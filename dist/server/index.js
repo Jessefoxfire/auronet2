@@ -2501,7 +2501,12 @@ function createTelegramProfile({HttpError,json,encrypt,decrypt,readBody,exactFie
  const seal=async(env,name,actor,data)=>cookies(name,b64url(enc.encode(await encrypt(env,{...data,expires:Date.now()+ttl*1000},name+':'+actor))),ttl);
  function respond(value,...setCookies){const response=json(value);for(const value of setCookies)response.headers.append('Set-Cookie',value);return response;}
  async function providerJson(env,path,options,max){
-  const response=await (env.TELEGRAM_OIDC_FETCH||fetch)(issuer+path,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
+  // Sites' Worker may not support fetch_redirect_error yet. Manual mode still
+  // fails closed on redirects: never forward the Client Secret to a second URL.
+  let response;
+  try{response=await (env.TELEGRAM_OIDC_FETCH||fetch)(issuer+path,{...options,redirect:'manual',signal:AbortSignal.timeout(8000)});}
+  catch{throw Object.assign(Error('Telegram request failed'),{reason:'transport'});}
+  if(response.status>=300&&response.status<400)throw Object.assign(Error('Telegram redirect rejected'),{reason:'redirect_rejected',status:response.status});
   if(!response.ok){
    let reason='unavailable';
    if(path==='/token'){
@@ -2552,12 +2557,12 @@ function createTelegramProfile({HttpError,json,encrypt,decrypt,readBody,exactFie
    if(typeof input.code!=='string'||!/^[\x21-\x7e]{1,600}$/.test(input.code))return respond({status:'failed'},clear);
    let handle='',stage='exchange';
    try{
-    const {id_token}=await providerJson(env,'/token',{method:'POST',headers:{'authorization':'Basic '+btoa(env.TELEGRAM_OIDC_CLIENT_ID+':'+env.TELEGRAM_OIDC_CLIENT_SECRET),'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:input.code,redirect_uri:callback,client_id:env.TELEGRAM_OIDC_CLIENT_ID,code_verifier:stored.verifier})},32000);
+    const {id_token}=await providerJson(env,'/token',{method:'POST',headers:{'authorization':'Basic '+btoa(env.TELEGRAM_OIDC_CLIENT_ID+':'+env.TELEGRAM_OIDC_CLIENT_SECRET),'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:input.code,redirect_uri:callback,client_id:env.TELEGRAM_OIDC_CLIENT_ID,code_verifier:stored.verifier}).toString()},32000);
     stage='verify';
     handle=(await claims(env,id_token,stored.nonce)).preferred_username;
    }catch(error){
     // Stage and bounded machine labels only: never log an authorization code, URL, token, or member data.
-    const allowed=['unavailable','invalid_client','invalid_grant','invalid_request','unauthorized_client','nonce_not_returned','nonce_mismatch'];
+    const allowed=['transport','redirect_rejected','unavailable','invalid_client','invalid_grant','invalid_request','unauthorized_client','nonce_not_returned','nonce_mismatch'];
     console.warn(JSON.stringify({event:'auronet.telegram.import',stage,reason:allowed.includes(error?.reason)?error.reason:'unverified',...(Number.isInteger(error?.status)?{status:error.status}:{})}));
     return respond({status:'failed'},clear);
    }
@@ -2676,7 +2681,7 @@ function createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decr
   if(!once.meta.changes||(await read(env,key))?.value!==row.value)return;
   // One delivery attempt per event. Do not retry ambiguous upstream failures, or include reply content.
   try{
-   const response=await (env.TELEGRAM_REPLIES_FETCH||fetch)('https://api.telegram.org/bot'+env.TELEGRAM_REPLIES_BOT_TOKEN+'/sendMessage',{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:value.chat,text:'Someone replied to your AuroNet2 post.\n\n'+origin+path,link_preview_options:{is_disabled:true}})});
+   const response=await (env.TELEGRAM_REPLIES_FETCH||fetch)('https://api.telegram.org/bot'+env.TELEGRAM_REPLIES_BOT_TOKEN+'/sendMessage',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(6000),headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:value.chat,text:'Someone replied to your AuroNet2 post.\n\n'+origin+path,link_preview_options:{is_disabled:true}})});
    if(!response.ok)console.warn('Telegram reply alert could not be sent.');
   }catch{console.warn('Telegram reply alert could not be sent.');}
  }

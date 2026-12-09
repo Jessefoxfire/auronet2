@@ -87,7 +87,7 @@ export function createTelegramReplies({HttpError,json,readBody,exactFields,encry
   if(!once.meta.changes||(await read(env,key))?.value!==row.value)return;
   // One delivery attempt per event. Do not retry ambiguous upstream failures, or include reply content.
   try{
-   const response=await (env.TELEGRAM_REPLIES_FETCH||fetch)('https://api.telegram.org/bot'+env.TELEGRAM_REPLIES_BOT_TOKEN+'/sendMessage',{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:value.chat,text:'Someone replied to your AuroNet2 post.\n\n'+origin+path,link_preview_options:{is_disabled:true}})});
+   const response=await (env.TELEGRAM_REPLIES_FETCH||fetch)('https://api.telegram.org/bot'+env.TELEGRAM_REPLIES_BOT_TOKEN+'/sendMessage',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(6000),headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:value.chat,text:'Someone replied to your AuroNet2 post.\n\n'+origin+path,link_preview_options:{is_disabled:true}})});
    if(!response.ok)console.warn('Telegram reply alert could not be sent.');
   }catch{console.warn('Telegram reply alert could not be sent.');}
  }
