@@ -116,11 +116,11 @@
   if(!id.test(postId)||commentId&&!id.test(commentId))return;
   return openContact(button.textContent.trim(),'/api/posts/'+postId+(commentId?'/comments/'+commentId:'')+'/contact',()=>{if(button.isConnected)button.focus();});
  }
- function openByMember(member,name,button){
+ function openByMember(member,name,button,channel){
   if(!/^(?:owner|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(member)||typeof name!=='string')return;
-  return openContact(name,'/api/member-search/'+member+'/contact',()=>{if(button?.isConnected)button.focus();});
+  return openContact(name,'/api/member-search/'+member+'/contact',()=>{if(button?.isConnected)button.focus();},channel);
  }
- async function openContact(name,endpoint,onClose){
+ async function openContact(name,endpoint,onClose,channel){
   if(document.querySelector('.member-contact-dialog'))return;
   const dialog=document.createElement('dialog');dialog.className='member-contact-dialog';dialog.setAttribute('aria-labelledby','member-contact-title');
   dialog.innerHTML=`<header><h2 id="member-contact-title">Message ${esc(name)}</h2><button type="button" data-close>Close</button></header><div data-contact-links><p role="status">Checking shared contact links…</p></div>`;
@@ -133,13 +133,14 @@
    body.replaceChildren();
    const labels={whatsapp:'Message on WhatsApp',telegram:'Message on Telegram'};
    for(const {kind,href} of links){
+    if(channel==='telegram'&&kind!=='telegram')continue;
     if(!labels[kind]||!(kind==='whatsapp'?/^https:\/\/wa\.me\/[1-9][0-9]{6,14}$/:/^https:\/\/t\.me\/[a-zA-Z0-9_]{5,32}$/).test(href))continue;
     const a=document.createElement('a');a.className='local-action';a.href=href;a.textContent=labels[kind];a.target='_blank';a.rel='noopener noreferrer';a.dataset.external='';body.append(a);
    }
    if(telegramRequest===true){
     const request=document.createElement('button');request.type='button';request.className='local-action';request.textContent='Request contact on Telegram';request.onclick=()=>{request.remove();requestMessage(body,endpoint);};body.append(request);
    }
-   if(!body.children.length){const p=document.createElement('p');p.textContent='This member hasn’t shared a WhatsApp or Telegram link.';body.append(p);}
+   if(!body.children.length){const p=document.createElement('p');p.textContent=channel==='telegram'?'Telegram isn’t available for this member.':'This member hasn’t shared a WhatsApp or Telegram link.';body.append(p);}
   }catch(error){if(dialog.isConnected)body.textContent=error.message;}
  }
  async function bindProfile(root){

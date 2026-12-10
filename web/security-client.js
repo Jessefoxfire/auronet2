@@ -33,7 +33,7 @@
  window.AuroSecurity={ready,request,refresh,get session(){return session;}};
  window.addEventListener('auronet:session',({detail:value})=>{
   const allowed=['Admin','Moderator','User'].includes(value?.role);
-  document.querySelectorAll('[data-enable-messaging]').forEach(link=>{link.hidden=!allowed;});
+  document.querySelectorAll('[data-messaging-shortcuts]').forEach(group=>{group.hidden=!allowed;});
   document.querySelectorAll('[data-member-chat]').forEach(link=>{link.hidden=!allowed;});
  });
  ready.then(value=>{

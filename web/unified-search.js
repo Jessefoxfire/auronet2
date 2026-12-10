@@ -84,7 +84,7 @@
  }
  function bind(dialog,providers){
   const form=dialog.querySelector('#global-search'),input=dialog.querySelector('#global-query'),status=dialog.querySelector('[data-search-status]'),results=dialog.querySelector('[data-search-results]'),filters=[...dialog.querySelectorAll('[data-search-filter]')],group=dialog.querySelector('[data-search-filters]');
-  let run=0,filter='all',typingTimer=null,composing=false,inFlight=null;
+  let run=0,filter='all',typingTimer=null,composing=false,inFlight=null,launcherScope='';
   const add=(element,text,tag)=>{
    const node=document.createElement(tag);
    if(text!==null)node.textContent=text;element.append(node);return node;
@@ -194,7 +194,8 @@
   input.addEventListener('compositionend',()=>{composing=false;queueSearch();});
   input.addEventListener('input',event=>{if(!composing&&!event.isComposing)queueSearch();});
   return mode=>{
-   const next=mode==='posts'?'posts':filter==='posts'?'all':filter;
+   const scope=mode==='people'||mode==='posts'?mode:'';
+   const next=scope||(launcherScope?'all':filter);launcherScope=scope;
    if(next===filter)return;
    setFilter(next);
    if(input.value.trim().length>=2)void search();

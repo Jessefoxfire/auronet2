@@ -195,6 +195,10 @@ test('Search Posts uses only the existing post search and keeps older titles sea
  ui.input.value='';
  ui.setMode();
  assert.equal(ui.filters[0].attrs['aria-pressed'],'true');
+ ui.setMode('people');
+ assert.equal(ui.filters[1].attrs['aria-pressed'],'true');
+ ui.setMode();
+ assert.equal(ui.filters[0].attrs['aria-pressed'],'true');
 });
 
 test('Only contactable member results get Message next to Share; Message opens the existing contact dialog',async()=>{

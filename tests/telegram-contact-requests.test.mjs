@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createWorker} from '../server/worker.js';
+import {createWorker,encrypt} from '../server/worker.js';
 import {setup} from './support.mjs';
 
 const origin='https://www.auronet2.com', config='/api/profile/telegram-contact-requests', hook='/api/telegram/replies/webhook', replies='/api/notification-preferences/telegram';
@@ -8,6 +8,13 @@ const owner={'oai-authenticated-user-id':'contact-owner','oai-authenticated-user
 const member={'oai-authenticated-user-id':'contact-sender','oai-authenticated-user-email':'sender@example.test'};
 const secret='MockWebhookSecretForContactRequests00001', previewChat=55500123;
 const privateNote='A private note with <b>literal text</b>.';
+async function importedDirectory(h,people){
+ h.env.AIIS_DIRECTORY_IMPORT_KEY||=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
+ const copiedAt='2026-12-10',key='directory-private/test-'+crypto.randomUUID()+'.json',counts={people:people.length,units:0};
+ const payload=await encrypt({DATA_ENCRYPTION_KEY:h.env.AIIS_DIRECTORY_IMPORT_KEY},{copiedAt,people,units:[]},'aiis-directory-v1');
+ await h.env.BUCKET.put(key,JSON.stringify({v:1,copiedAt,counts,payload}));
+ h.sqlite.prepare('INSERT OR REPLACE INTO auronet_settings (key,value) VALUES (?,?)').run('directory:current',JSON.stringify({key,revision:'fixture',counts,copiedAt}));
+}
 async function fixture(t){
  const h=setup(),sent=[],app=createWorker({assets:{},routes:{},privateData:{groups:[{value:'garden',name:'Garden'}]}});
  t.after(()=>h.sqlite.close());
@@ -125,4 +132,33 @@ test('Contact requests from a name search honor both opt-ins and still use Accep
  assert.deepEqual((await(await search()).json()).members,[]);
  assert.equal((await h.request(endpoint)).status,404);
  assert.equal(h.sent.length,1);
+});
+
+test('A verified imported contact card shows Telegram without exposing the personal Telegram identity',async t=>{
+ const h=await fixture(t),entry='/api/directory?kind=people&entry=matching-person';
+ const person={id:'matching-person',name:'Directory Member',email:'owner@example.test\nalias@example.test',phone:'',contacts:[]};
+ const sameName={...person,id:'same-name',email:'other@example.test'};
+ await importedDirectory(h,[person,sameName]);
+ h.enable();await h.start();await h.setting('/confirm');
+ const findByName=enabled=>h.req('/api/profile/member-search',owner,{method:'PUT',csrf:h.adminToken,data:{enabled}});
+ assert.deepEqual((await(await h.req(entry,owner)).json()).myTelegram,{mode:'request',visible:false});
+ assert.equal((await(await h.req(entry,member)).json()).messageMember,undefined);
+ await findByName(true);
+ assert.deepEqual((await(await h.req(entry,owner)).json()).myTelegram,{mode:'request',visible:true});
+ const card=await(await h.req(entry,member)).json();
+ assert.deepEqual(card.messageMember,{id:'owner',name:'Jesse',telegram:true});
+ assert.doesNotMatch(JSON.stringify(card),/55500123|chat_id|linkId|telegramRequest/);
+ assert.equal(card.myTelegram,undefined);
+ assert.equal((await(await h.req('/api/directory?entry=same-name',member)).json()).messageMember,undefined);
+ const linked=await(await h.req('/api/member-search/owner/entry',member)).json();
+ assert.equal(linked.entry.id,person.id);assert.equal(linked.telegram,true);
+ assert.equal((await h.req('/api/member-search/owner/contact',owner)).status,404);
+ assert.equal((await h.req(entry,{})).status,401);
+ await importedDirectory(h,[person,sameName,{...person,id:'ambiguous-email'}]);
+ assert.equal((await(await h.req(entry,member)).json()).messageMember,undefined,'duplicate original emails must not attach an account');
+ await importedDirectory(h,[person,sameName]);
+ await findByName(false);
+ assert.equal((await(await h.req(entry,member)).json()).messageMember,undefined);
+ assert.equal((await h.req('/api/member-search/owner/contact',member)).status,404);
+ assert.equal(h.sent.length,0,'displaying the card does not send a Telegram request');
 });

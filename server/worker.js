@@ -290,12 +290,16 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/admin/directory-photos')response=await memberDirectory.importPhotos(request,env,user,requestId);
     else if(path==='/api/directory'||path.startsWith('/api/directory/')){
      response=await memberDirectory.api(request,env,user,path,requestId);
-     if(request.method==='GET'&&path==='/api/directory'&&url.searchParams.get('kind')==='people'&&url.searchParams.has('entry')&&response.ok){
+     if(request.method==='GET'&&path==='/api/directory'&&(url.searchParams.get('kind')||'people')==='people'&&url.searchParams.has('entry')&&response.ok){
       const memberId=await memberDirectory.linkedAccountId(env,user,url.searchParams.get('entry'));
-      const matched=memberId&&memberId!==user.memberId?await discoverableMember(env,memberId):null;
-      if(matched){
+      const matched=memberId?await discoverableMember(env,memberId):null;
+      if(memberId&&memberId===user.memberId){
+       const [settings,saved]=await Promise.all([telegramContactLink.status(request,env,user),memberContact.read(env,user.actor)]);
+       const mode=settings.enabled&&settings.configured?'request':saved?.share&&saved.telegram?'direct':null;
+       if(mode)response=json({...await response.json(),myTelegram:{mode,visible:!!matched}});
+      }else if(matched){
        const options=await enabledContactMethods(request,env,user,await digest(env,matched.provider_user_id));
-       if(options.links.length||options.telegramRequest)response=json({...await response.json(),messageMember:{id:memberId,name:matched.name}});
+       if(options.links.length||options.telegramRequest)response=json({...await response.json(),messageMember:{id:memberId,name:matched.name,...directoryTelegram(options)}});
       }
      }
     }
@@ -662,6 +666,7 @@ async function enabledContactMethods(request,env,user,actor){
  const telegramRequest=!links.some(item=>item.kind==='telegram')&&await telegramRequests.available(request,env,user,actor);
  return {links,...(telegramRequest?{telegramRequest:true}:{})};
 }
+const directoryTelegram=options=>options.telegramRequest||options.links.some(link=>link.kind==='telegram')?{telegram:true}:{};
 function requireMessagingMember(user){
  if(user.isPublic||!user.memberId||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
 }
@@ -677,7 +682,7 @@ async function saveMemberSearch(request,env,user){
  return json({enabled:data.enabled});
 }
 async function discoverableMember(env,id){
- const record=await env.DB.prepare("SELECT m.name,m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.id=? AND m.status='Approved'").bind(id).first();
+ const record=await env.DB.prepare("SELECT m.name,m.email,m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.id=? AND m.status='Approved'").bind(id).first();
  return record?.provider_user_id?record:null;
 }
 async function memberSearchApi(request,env,user,path){
@@ -706,10 +711,10 @@ async function memberSearchApi(request,env,user,path){
  if(entry){
   const available=await enabledContactMethods(request,env,user,actor);
   if(!available.links.length&&!available.telegramRequest)throw new HttpError(404,'This member’s messaging options are not available.');
-  // Only an explicitly owned listing can be used. Do not infer identity from a name or an unverified email.
+  // Keep search and directory contact options tied to the same verified account.
   let linked=null;
-  try{linked=await memberDirectory.linkedPerson(env,user,{memberId:id,actor});}catch(error){if(error.status!==503)throw error;}
-  return json({name:m.name,entry:linked});
+  try{linked=await memberDirectory.linkedPerson(env,user,{memberId:id,email:m.email});}catch(error){if(error.status!==503)throw error;}
+  return json({name:m.name,entry:linked,...directoryTelegram(available)});
  }
  if(request.method==='POST')return telegramRequests.send(request,env,user,actor,async()=>(await env.DB.prepare("SELECT 1 AS enabled FROM auronet_settings WHERE key=? AND value='enabled'").bind('find-member:'+id).first())?.enabled===1);
  return json(await enabledContactMethods(request,env,user,actor));

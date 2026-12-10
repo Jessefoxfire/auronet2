@@ -31,6 +31,10 @@
 .directory-contact-actions .directory-email-action{background:#f3f7fa;border-color:#dce5ec;color:#45677d}
 .directory-contact-actions .directory-email-action:hover{background:#e9f1f7;border-color:#c0d2df}
 .directory-contact-actions .directory-whatsapp-action{background:#eaf6ee;border-color:#cbe6d3;color:#2d7950}
+.directory-contact-actions .directory-telegram-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:10px 13px;border:1px solid #b9d9ec;border-radius:9px;background:#ecf6fd;color:#1c6084;font:inherit;font-size:13px;font-weight:550;text-align:center}
+.directory-contact-actions .directory-telegram-action:last-child:nth-child(odd){grid-column:1/-1}
+.directory-contact-actions .directory-telegram-action:hover{background:#deeffb;border-color:#95c3dd}
+.directory-telegram-note{color:#486771;font-size:.875rem;margin:.5rem 0 0}
 .directory-card-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:20px;margin-top:auto}
 .directory-card-footer>div{display:flex;flex-wrap:wrap;gap:8px 12px}
 .directory-card-footer .directory-original{font-size:11px;line-height:1.5;color:#8b9d94;margin:0;text-decoration:none}

@@ -52,23 +52,34 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   const member=await env.DB.prepare('SELECT email FROM auronet_members WHERE id=?').bind(user.memberId).first();
   return ownership(user.memberId,member?.email,data,overrides);
  }
- // Only associate an account with an existing directory listing if ownership is unique.
- // The caller supplies the target account's verified identity, not user-entered search data.
+ // Use a saved ownership link, or one verified email from the original imported
+ // listing. Never match display names, edited contact fields or ambiguous records.
+ async function accountForRecord(env,data,record,overrides){
+  const saved=overrides.get(record.id)?.ownerMemberId;
+  if(typeof saved==='string'&&saved)return saved;
+  if(record.createdByMember)return null;
+  const addresses=emails(record.email);
+  if(!addresses.length||addresses.length>16)return null;
+  const {results}=await env.DB.prepare("SELECT id,email FROM auronet_members WHERE status='Approved' AND provider_user_id IS NOT NULL AND (email_verified=1 OR id='owner') AND email IN ("+addresses.map(()=>'?').join(',')+') LIMIT 2').bind(...addresses).all();
+  if(results.length!==1)return null;
+  const account=results[0];
+  if(data.people.filter(item=>!item.createdByMember&&emails(item.email).includes(account.email)).length!==1)return null;
+  return account.id;
+ }
  async function linkedPerson(env,viewer,{memberId,email}={}){
   allowed(viewer);
   if(!memberId)return null;
   const overrides=await edits(env),data=await directoryData(env,overrides),who=ownership(memberId,email,data,overrides),matches=data.people.filter(who.owns);
   if(matches.length!==1)return null;
   const record=matches[0];
+  if(await accountForRecord(env,data,record,overrides)!==memberId)return null;
   return visible(record,overrides.get(record.id),viewer,{owns:()=>viewer.memberId===memberId},await sourcePhotos(env));
  }
  async function linkedAccountId(env,viewer,entryId){
   allowed(viewer);
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(entryId||''))return null;
-  const key=entryKey(entryId,'people'),row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();
-  if(!row)return null;
-  const {ownerMemberId}=await decrypt(env,row.value,key);
-  return typeof ownerMemberId==='string'?ownerMemberId:null;
+  const overrides=await edits(env),data=await directoryData(env,overrides),record=data.people.find(item=>item.id===entryId);
+  return record?accountForRecord(env,data,record,overrides):null;
  }
  const sourcePhotosKey='directory:source-photos';
  async function sourcePhotos(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(sourcePhotosKey).first();return row?await decrypt(env,row.value,sourcePhotosKey):{};}

@@ -200,17 +200,19 @@ test('Saving and withdrawing a single channel preserves the other saved value',a
  assert.deepEqual(await set({channel:'whatsapp',value:''}),{share:false,whatsapp:'',telegram:''});
 });
 
-test('Only approved sessions show the home hero shortcut and its target stays on the member’s profile',async()=>{
+test('Only approved sessions show both messaging shortcuts below the photo',async()=>{
  const home=readFileSync('web/index.html','utf8');
  const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
  assert.ok(hero,"The homepage has a hero");
- assert.match(hero,/quote of the day again<\/button><\/div><a class="hero-message-link" href="\/profile\/\?edit=contact" data-enable-messaging hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#chat"\/><\/svg>Enable messaging<\/a><\/section>$/);
- assert.equal((home.match(/data-enable-messaging hidden/g)||[]).length,1);
+ assert.doesNotMatch(hero,/Enable messaging|Message someone/);
+ assert.match(home,/<\/section>\s*<div class="scope-bar"><div class="container hero-messaging-actions" data-messaging-shortcuts[^>]* hidden>/);
+ assert.match(home,/href="\/profile\/\?edit=contact" data-enable-messaging[^>]*><svg[^>]*><use href="#chat"\/><\/svg>Enable messaging<\/a>/);
+ assert.match(home,/data-open-unified-search data-search-start-filter="people" aria-haspopup="dialog"><svg[^>]*><use href="#users"\/><\/svg>Message someone<\/button>/);
  const code=readFileSync('web/security-client.js','utf8');
  for(const role of ['Admin','Moderator','User','Visitor']){
   const link={hidden:true},listeners={},document={
    querySelector(){return null;},
-   querySelectorAll(selector){return selector==='[data-enable-messaging]'?[link]:[];},
+   querySelectorAll(selector){return selector==='[data-messaging-shortcuts]'?[link]:[];},
    addEventListener(){}
   };
   const window={addEventListener(name,listener){listeners[name]=listener;},dispatchEvent(event){listeners[event.type]?.(event);}};
@@ -356,7 +358,7 @@ test('Find a member only returns approved, explicitly discoverable members with 
  assert.equal(owned.name,'Mona Singh');
  assert.equal(owned.entry.name,'Mona Singh');
  assert.deepEqual((await(await h.request(directory)).json()).messageMember,{id:mona.id,name:'Mona Singh'});
- assert.deepEqual(await(await h.request(memberListing(monica))).json(),{name:'Monica Rao',entry:null});
+ assert.deepEqual(await(await h.request(memberListing(monica))).json(),{name:'Monica Rao',entry:null,telegram:true});
  assert.equal((await h.request(memberListing(mona),{identity:{}})).status,401);
  const list=await(await find('mon')).json();
  assert.deepEqual(list.members,[{id:mona.id,name:'Mona Singh'},{id:monica.id,name:'Monica Rao'}]);

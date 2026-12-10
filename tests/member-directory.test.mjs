@@ -97,6 +97,8 @@ test('Member links use existing protected ownership, not display name or edited 
  const h=await harness();try{const {user}=await sessions(h);
   const directory=createMemberDirectory({HttpError:class extends Error{constructor(status,message){super(message);this.status=status;}},decrypt});
   const id=h.sqlite.prepare('SELECT id FROM auronet_members WHERE email=?').get('member@example.test').id,viewer={role:'User',memberId:'another-member'},target={memberId:id,email:'MEMBER@example.test'};
+  assert.equal(await directory.linkedPerson(h.env,viewer,target),null,'Original imports require a verified sign-in email');
+  h.sqlite.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').run(id);
   const original=await directory.linkedPerson(h.env,viewer,target);
   assert.equal(original.id,'31');assert.equal(original.canEdit,false);
   assert.equal(await directory.linkedPerson(h.env,viewer,{memberId:'other',name:original.name}),null);
