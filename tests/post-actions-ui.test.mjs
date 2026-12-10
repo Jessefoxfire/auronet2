@@ -9,7 +9,7 @@ class Element{
  replaceChildren(...nodes){this.children=nodes;}
  querySelector(selector){if(this.map?.[selector])return this.map[selector];return this.children.find(c=>selector==='.'+c.className)||null;}
  querySelectorAll(selector){if(selector==='[data-mode]')return this.modes;return this.children.flatMap(c=>[...(selector==='.'+c.className?[c]:[]),...c.querySelectorAll(selector)]);}
- set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]'].map(s=>[s,new Element('div')]));}}
+ set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]',...(value.includes('data-share-preview')?['[data-share-preview]']:[])].map(s=>[s,new Element('div')]));}}
  focus(){}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
@@ -75,4 +75,29 @@ test('The Share Marketplace action offers the member-only canonical link without
  assert.equal(telegram.searchParams.get('url'),url);assert.equal(telegram.searchParams.get('text'),'');
  await dialog.querySelector('[data-copy]').onclick();assert.equal(h.copies[0],url);
  await dialog.querySelector('[data-share]').onclick();assert.equal(h.shares[0].url,url);assert.equal(h.shares[0].text,undefined);
+});
+
+test('The approved card choice changes all link-based share actions, but Text still uses the private destination',async()=>{
+ for(const [kind,service] of [['Article','post'],['marketplace','listing']]){
+  const h=ui();
+  h.post.kind=kind;
+  let state;
+  h.context.window.AuroSharePreview={bind(container,options){assert.ok(container);state=options;return {destroy(){}};}};
+  h.context.window.AuroPostActions.openShare(h.post);
+  const dialog=h.context.document.body.children[0];
+  assert.equal(state.kind,service);
+  assert.equal(state.id,h.post.id);
+  await dialog.querySelector('[data-copy]').onclick();
+  assert.equal(h.copies[0],state.privateUrl);
+  const approved='https://www.auronet2.com/share/preview/p-11111111-1111-4111-8111-111111111111-22222222-2222-4222-8222-222222222222/';
+  state.onLink({url:approved,title:'A public headline',publicPreview:true});
+  assert.equal(dialog.querySelector('textarea').value,approved);
+  assert.equal(new URL(dialog.querySelector('[data-whatsapp]').href).searchParams.get('text'),approved);
+  assert.equal(new URL(dialog.querySelector('[data-telegram]').href).searchParams.get('url'),approved);
+  await dialog.querySelector('[data-share]').onclick();
+  assert.equal(h.shares[0].url,approved);assert.equal(h.shares[0].title,'A public headline');
+  dialog.modes[1].onclick();assert.equal(state.enabled(),false);
+  assert.equal(new URL(dialog.querySelector('[data-telegram]').href).searchParams.get('url'),state.privateUrl);
+  await dialog.querySelector('[data-share]').onclick();assert.match(h.shares[1].text,/The full post/);
+ }
 });

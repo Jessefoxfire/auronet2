@@ -242,7 +242,7 @@ test('Only a topic creator or administrator can rename it, without changing the 
  const peer=(await (await h.api({path:base+'/topics',user:other})).json()).topics[0];
  assert.equal(peer.canEditTitle,undefined);assert.equal(topic.canEditTitle,true);
  for(const user of [other,moderator,null])assert.equal((await rename(user,'Not authorised')).status,403);
- for(const name of ['General',' ','x'.repeat(81)])assert.equal((await rename(member,name)).status,400);
+ for(const name of ['General',' ','x'.repeat(161)])assert.equal((await rename(member,name)).status,400);
  assert.equal((await rename(member,'Stale title','Out of date')).status,409);
  const saved=await rename(member,'Can we see prices before checkout?');
  assert.equal(saved.status,200);

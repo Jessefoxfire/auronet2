@@ -1,0 +1,15 @@
+.share-card-options{display:grid;gap:.55rem;margin:.8rem 0}
+.share-card-options h3{margin:0;font-size:.95rem}
+.share-card-mock{display:flex;align-items:stretch;min-height:4.3rem;min-width:0;max-width:100%;margin:0;overflow:hidden;border:1px solid #d0e2dc;border-radius:.7rem;background:#f1f8f5;color:#213f36}
+.share-card-mock .share-card-image{display:block;flex:0 0 4.3rem;width:4.3rem;height:4.3rem;object-fit:cover;margin:0;border-radius:0}
+.share-card-mock .share-card-image[hidden]{display:none}
+.share-card-copy{display:grid;gap:.2rem;align-content:center;min-width:0;margin:0;padding:.55rem .7rem;overflow-wrap:anywhere}
+.share-card-copy strong{font-size:.92rem;line-height:1.3}
+.share-card-copy span{color:#44655a;font-size:.78rem}
+.share-card-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+.share-card-controls .share-card-note{flex:1 0 100%;margin:.1rem 0;color:#36584c;font-size:.82rem;line-height:1.4}
+.post-share-dialog .share-card-controls button{min-height:40px;padding:.4rem .7rem;border:1px solid #a6c6ba;border-radius:8px;background:#fff;color:#234d40;font-weight:650}
+.post-share-dialog .share-card-controls button:focus-visible{outline:2px solid #2d6454;outline-offset:2px}
+.post-share-dialog .share-card-controls button:disabled{opacity:.65}
+.share-card-options .share-card-status{margin:0;color:#2b5746;font-size:.83rem}
+.share-card-status:empty{display:none}

@@ -1,6 +1,8 @@
 (() => {
  const route='/api/chatroom',idPattern=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/,topicPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
  const maxText=3000,limitLabel=maxText.toLocaleString('en-IN');
+ const maxTopicTitle=160,siteOrigin='https://www.auronet2.com';
+ const ptdcLink=siteOrigin+'/chatroom/?topic=ptdc-maze&card=1';
  const chatText=value=>value.trim().normalize('NFC');
  function paintTextLimit(field,count,value=field.value){
   const length=chatText(value).length,over=length>maxText;
@@ -163,7 +165,7 @@
  }
  const chatIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 2v-4a7.5 7.5 0 0 1 5-13h3.5a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M8 9h8M8 13h5"/></svg>';
  function markup(){
-  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> <span data-topic-action-label>Create Topic</span></button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><div class="chatroom-topic-modes" role="group" aria-label="Topic action" data-topic-modes hidden><button type="button" data-topic-new>Create new topic</button><button type="button" data-topic-edit>Edit selected title</button></div><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required placeholder="What would you like to discuss?"><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><p class="chatroom-topic-status" data-topic-status role="status"></p><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header" data-topic-header><img data-topic-cover alt="" decoding="async" hidden><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-topic-media" data-chatroom-topic-media hidden><div class="chatroom-topic-cover-controls" data-cover-controls hidden>'+inputMedia('cover')+'<button type="button" class="chatroom-media-button" data-cover-pick>Add banner</button><div class="chatroom-media-preview" data-cover-preview hidden><img alt="New banner preview" decoding="async"><button type="button" class="chatroom-media-button" data-cover-save>Save banner</button><button type="button" class="chatroom-media-button" data-cover-cancel>Cancel</button></div><p data-cover-status role="status" hidden></p></div></div><div class="chatroom-history-format" data-chat-history-format hidden></div><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><div class="chatroom-format" data-chat-format></div><textarea id="chatroom-text" name="text" rows="2" aria-describedby="chatroom-compose-count" placeholder="Write a message…"></textarea><div class="chatroom-format-feedback" data-chat-format-feedback></div>'+inputMedia('chat-photo')+'<div class="chatroom-media-preview" data-chat-photo-preview hidden><img alt="Attached image preview" decoding="async"><button type="button" class="chatroom-media-button" data-chat-photo-remove>Remove photo</button></div><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<button type="button" class="chatroom-media-button" data-chat-photo-pick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/></svg>Add photo</button><span id="chatroom-compose-count" class="chatroom-count" data-chatroom-count></span></div></form></section></section>';
+  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> <span data-topic-action-label>Create Topic</span></button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><div class="chatroom-topic-modes" role="group" aria-label="Topic action" data-topic-modes hidden><button type="button" data-topic-new>Create new topic</button><button type="button" data-topic-edit>Edit selected title</button></div><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" autocomplete="off" aria-describedby="chatroom-topic-count" required placeholder="What would you like to discuss?"><span class="chatroom-count" id="chatroom-topic-count" data-topic-count></span><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><p class="chatroom-topic-status" data-topic-status role="status"></p><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header" data-topic-header><img data-topic-cover alt="" decoding="async" hidden><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-topic-media" data-chatroom-topic-media hidden><div class="chatroom-topic-cover-controls" data-cover-controls hidden>'+inputMedia('cover')+'<button type="button" class="chatroom-media-button" data-cover-pick>Add banner</button><div class="chatroom-media-preview" data-cover-preview hidden><img alt="New banner preview" decoding="async"><button type="button" class="chatroom-media-button" data-cover-save>Save banner</button><button type="button" class="chatroom-media-button" data-cover-cancel>Cancel</button></div><p data-cover-status role="status" hidden></p></div></div><div class="chatroom-history-format" data-chat-history-format hidden></div><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><div class="chatroom-format" data-chat-format></div><textarea id="chatroom-text" name="text" rows="2" aria-describedby="chatroom-compose-count" placeholder="Write a message…"></textarea><div class="chatroom-format-feedback" data-chat-format-feedback></div>'+inputMedia('chat-photo')+'<div class="chatroom-media-preview" data-chat-photo-preview hidden><img alt="Attached image preview" decoding="async"><button type="button" class="chatroom-media-button" data-chat-photo-remove>Remove photo</button></div><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<button type="button" class="chatroom-media-button" data-chat-photo-pick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/></svg>Add photo</button><span id="chatroom-compose-count" class="chatroom-count" data-chatroom-count></span></div></form></section></section>';
  }
  function bind(root){
   if(!root||root.dataset.chatroomBound)return;
@@ -395,7 +397,7 @@
     editAction.classList.toggle('is-saved-message',saved);
     editAction.disabled=stopped||(editing?!!editing.saveDisabled:[...rows.values()].some(record=>record.formatting));
    }
-   if(shareAction)shareAction.hidden=stopped||!rows.size;
+   if(shareAction)shareAction.hidden=stopped||(!topic&&!rows.size);
   }
   list.onkeydown=event=>{
    if(!['ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.ctrlKey||event.metaKey)return;
@@ -484,8 +486,15 @@
    };
    if(text===field){
     shareAction=button('Share','chatroom-format-button chatroom-message-toolbar-action');
-    shareAction.setAttribute('aria-label','Share selected message');shareAction.setAttribute('aria-haspopup','dialog');shareAction.hidden=true;
+    shareAction.setAttribute('aria-label','Share chat');shareAction.setAttribute('aria-haspopup','dialog');shareAction.hidden=true;
     bindMessageAction(shareAction,()=>true,'Select a message to share it.',record=>showShare(record.item,topic,shareAction),show);
+    const shareMessage=shareAction.onclick;
+    shareAction.onclick=event=>{
+     if(stopped||shareAction.hidden||shareAction.disabled)return;
+     const selected=readPostedSelection()?.record||rows.get(actionMessage)||(rows.size===1?[...rows.values()][0]:null);
+     if(topic&&(isPtdcTopic(topic)||!rows.size))return showShare(selected?.item,topic,shareAction);
+     return shareMessage(event);
+    };
     controls.append(shareAction);
    }
    paint();return paint;
@@ -508,20 +517,31 @@
    };
    document.body.append(dialog);dialog.showModal();value.focus();
   }
+  const isPtdcTopic=scope=>!!scope&&matchTopic('ptdc-maze',topics,topicMeta)===scope;
   function showShare(item,scope,opener){
-   const path=messagePath(item.id,scope);if(!path||document.querySelector('.chatroom-share-dialog'))return;
-   const meta=topicMeta.get(scope),ptdcOriginal='ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere';
-   const ptdcCard=!!meta&&(Array.isArray(meta.aliases)&&meta.aliases.length?meta.aliases.includes(ptdcOriginal)&&meta.aliases.includes('ptdc-maze'):slug(meta.title)===ptdcOriginal);
-   const url='https://www.auronet2.com'+path+(ptdcCard?'&card=1':''),dialog=make('dialog',undefined,'post-share-dialog chatroom-share-dialog');
-   dialog.setAttribute('aria-label','Share chat message');
-   const head=make('header'),close=button('Close'),label=make('label','Member-only link'),value=make('input'),actions=make('div',undefined,'post-share-actions'),copy=button('Copy link'),share=button('Share'),feedback=make('p');
-   feedback.setAttribute('role','status');value.value=url;value.readOnly=true;value.type='url';
-   head.append(make('h2','Share chat message'),close);label.append(value);actions.append(copy,share);
-   dialog.append(head,make('p',ptdcCard?'The topic headline and artwork can appear in the preview. Only approved members can see the message.':'Only approved AuroNet2 members can open this link. It does not include your message text.'),label,actions,feedback);
-   close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();if(opener.isConnected)opener.focus();},{once:true});
-   copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);feedback.textContent='Link copied.';}catch{value.focus();value.select();feedback.textContent='Copy the selected link.';}};
-   share.onclick=async()=>{if(!navigator.share){await copy.onclick();return;}try{await navigator.share({title:'AuroNet2 chat message',url});feedback.textContent='Link shared.';}catch(error){if(error.name!=='AbortError')feedback.textContent='Use Copy link to share this message.';}};
+   const path=item?messagePath(item.id,scope):scope?'/chatroom/'+query(scope):null;
+   if(!path||document.querySelector('.chatroom-share-dialog'))return;
+   const approved=isPtdcTopic(scope)?{url:ptdcLink,title:'The PTDC Maze – How to keep track when prices are listed nowhere',imageUrl:siteOrigin+'/share/ptdc-maze/banner-v1.jpg'}:null;
+   const privateUrl=siteOrigin+path+(approved?'&card=0':''),subject=approved?'Share The PTDC Maze':item?'Share chat message':'Share topic';
+   let selectedLink=approved?.url||privateUrl,cardBinding=null;
+   const dialog=make('dialog',undefined,'post-share-dialog chatroom-share-dialog');
+   dialog.setAttribute('aria-label',subject);
+   const head=make('header'),close=button('Close'),label=make('label'),linkCaption=make('span',approved?'Link with preview':'Member-only link'),value=make('input'),actions=make('div',undefined,'post-share-actions'),copy=button('Copy link'),share=button('Share'),feedback=make('p');
+   feedback.setAttribute('role','status');value.value=selectedLink;value.readOnly=true;value.type='url';
+   head.append(make('h2',subject),close);label.append(linkCaption,value);actions.append(copy,share);
+   const note=make('p',approved?'Share the topic with its headline and image. Only members can read the discussion.':'Only approved AuroNet2 members can open the discussion. Your message text is not included in the link.');
+   dialog.append(head,note,label,actions,feedback);
+   close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{cardBinding?.destroy();dialog.remove();if(opener.isConnected)opener.focus();},{once:true});
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(selectedLink);feedback.textContent='Link copied.';}catch{value.focus();value.select();feedback.textContent='Copy the selected link.';}};
+   share.onclick=async()=>{if(!navigator.share){await copy.onclick();return;}try{await navigator.share({url:selectedLink});feedback.textContent='Link shared.';}catch(error){if(error.name!=='AbortError')feedback.textContent='Use Copy link to share the link.';}};
    document.body.append(dialog);dialog.showModal();copy.focus();
+   if(scope&&window.AuroSharePreview?.bind){
+    const card=make('div');dialog.insertBefore(card,label);
+    cardBinding=window.AuroSharePreview.bind(card,{kind:'topic',id:scope,privateUrl,approved,enabled:()=>active()&&!stopped&&dialog.isConnected&&scope===topic,onLink({url,publicPreview}){
+     if(!dialog.isConnected)return;
+     selectedLink=url;value.value=url;linkCaption.textContent=publicPreview?'Link with preview':'Member-only link';
+    }});
+   }
   }
   function edit(record,opener){
    if(record.editor||record.formatting||!record.item.mine)return;
@@ -743,7 +763,8 @@
   }
   if(create&&topicForm){
    const name=topicForm.querySelector('input'),submit=topicForm.querySelector('[type=submit]'),cancel=topicForm.querySelector('[data-cancel-topic]');
-   const modes=topicForm.querySelector('[data-topic-modes]'),add=topicForm.querySelector('[data-topic-new]'),editTitle=topicForm.querySelector('[data-topic-edit]'),label=create.querySelector('[data-topic-action-label]'),notice=root.querySelector('[data-topic-status]');
+   const modes=topicForm.querySelector('[data-topic-modes]'),add=topicForm.querySelector('[data-topic-new]'),editTitle=topicForm.querySelector('[data-topic-edit]'),label=create.querySelector('[data-topic-action-label]'),notice=root.querySelector('[data-topic-status]'),titleCount=topicForm.querySelector('[data-topic-count]');
+   const normalizedTitle=()=>chatText(name.value).replace(/\s+/g,' ');
    const canEdit=()=>!!topic&&!alias&&topicMeta.get(topic)?.canEditTitle===true;
    let originalTitle=null;
    const note=(text,error=false)=>{if(notice){notice.textContent=text;notice.classList.toggle('is-error',error);}else say(text);};
@@ -768,7 +789,10 @@
     add.setAttribute('aria-pressed',String(!editing));
     editTitle.setAttribute('aria-pressed',String(editing));
     add.disabled=editTitle.disabled=name.disabled=cancel.disabled=creating||stopped;
-    submit.disabled=creating||sending||stopped||(editing&&!allowed);
+    const length=normalizedTitle().length,over=length>maxTopicTitle;
+    if(titleCount){titleCount.textContent=over?(length-maxTopicTitle)+' over the '+maxTopicTitle+'-character limit':length+' / '+maxTopicTitle+' characters';titleCount.classList.toggle('is-over',over);}
+    if(over)name.setAttribute('aria-invalid','true');else name.removeAttribute('aria-invalid');
+    submit.disabled=creating||sending||stopped||!length||over||(editing&&!allowed);
     submit.textContent=editing?'Save title':'Create topic';
    };
    paintTopicEditor();
@@ -780,10 +804,11 @@
    add.onclick=()=>{if(!creating&&originalTitle!==null){note('');choose(false);}};
    editTitle.onclick=()=>{if(!creating&&canEdit()&&originalTitle===null){note('');choose(true);}};
    cancel.onclick=()=>{if(!creating){note('');toggle(false);}};
+   name.oninput=()=>{note('');paintTopicEditor();};
    topicForm.onkeydown=event=>{if(event.key==='Escape'&&!creating){event.preventDefault();cancel.onclick();}};
    topicForm.onsubmit=async event=>{
-    event.preventDefault();const title=name.value.trim();
-    if(creating||stopped||sending||!title)return;
+    event.preventDefault();const title=normalizedTitle();
+    if(creating||stopped||sending||!title||title.length>maxTopicTitle){paintTopicEditor();return;}
     const previousTitle=originalTitle,renaming=previousTitle!==null,scope=topic;
     if(renaming&&!canEdit())return;
     creating=true;paintPhoto();paintTopicFilters();note(renaming?'Saving title…':'Creating topic…');

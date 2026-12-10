@@ -4,6 +4,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  const topicsPrefix='chatroom-topic:',topicsUpper='chatroom-topic;',threadPrefix='chatroom-thread:',threadUpper='chatroom-thread;';
  const photoPrefix='chatroom-photo:',bannerPrefix='chatroom-banner:',maxPhoto=500*1024;
  const maxText=3000,textBodyLimit=20*1024; // Room for JSON escapes and multipart captions without weakening the photo limit.
+ const maxTopicTitle=160,topicTitleBodyLimit=4096;
  const keep=7*86400000,visible=60,stored=300,maxTopics=60,maxReactors=512;
  const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
  const topicPattern=new RegExp('^'+uuid+'$'),idPattern=new RegExp('^\\d{13}-'+uuid+'$');
@@ -36,6 +37,21 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
    const initial=aliasesFor(topic).aliases??originalAliases(topic.title);
    return initial.includes('ptdc-maze')&&initial.includes('ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere');
   }catch{return false;}
+ }
+ async function shareSource(env,id){
+  if(!topicPattern.test(id??''))return null;
+  const key=topicsPrefix+id,row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+  if(!row)return null;
+  const item=await decrypt(env,row.value,key);
+  if(!item.creator||!item.title?.trim())return null;
+  const imageUrl=bannerFor(id,item).banner;
+  return {title:item.title,ownerActor:item.creator,version:row.value,path:'/chatroom/?topic='+id,...(imageUrl?{imageUrl,async image(){
+   const imageKey=bannerPrefix+id;
+   const file=await query(env,'SELECT image.value FROM auronet_settings AS image JOIN auronet_settings AS topic ON topic.key=? AND topic.value=? WHERE image.key=?',key,row.value,imageKey).first();
+   if(!file)throw new HttpError(409,'This topic changed. Reopen Share to confirm the current card.');
+   const bytes=Uint8Array.from(atob(await decrypt(env,file.value,imageKey)),c=>c.charCodeAt(0));
+   return photos.cleanJpeg(bytes);
+  }}:{})};
  }
  const messageFor=(id,data,user,topic)=>({id,text:data.text,author:data.author,at:Number(id.slice(0,13)),mine:owner(data,user),canRemove:canRemove(data,user),reactions:reactionsFor(data,user),...(data.editedAt?{editedAt:data.editedAt}:{}),...(data.photo===true?{photo:messagePath(id,topic)}:{})});
  function reactionsFor(data,user){
@@ -162,7 +178,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  }
  function validatedTitle(value){
   const title=typeof value==='string'?value.normalize('NFC').trim().replace(/\s+/g,' '):'';
-  if(!title||title.length>80||/[\p{Cc}\p{Cf}]/u.test(title)||title.toLowerCase()==='general')throw new HttpError(400,'Enter a topic name of 1 to 80 characters other than General.');
+  if(!title||title.length>maxTopicTitle||/[\p{Cc}\p{Cf}]/u.test(title)||title.toLowerCase()==='general')throw new HttpError(400,'Enter a topic name of 1 to '+maxTopicTitle+' characters other than General.');
   return title;
  }
  async function renameTopic(request,env,user,id,requestId){
@@ -173,7 +189,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   const old=await decrypt(env,row.value,key);
   if(!canManageTopic(old,user))throw new HttpError(403,'Only the topic creator or an administrator can edit its title.');
   await rateLimit(env,user,'chatroom-topic-rename',12,60);
-  const body=await readBody(request,2048);
+  const body=await readBody(request,topicTitleBodyLimit);
   exactFields(body,['title','previousTitle']);
   const title=validatedTitle(body.title);
   if(title===old.title)return json({topic:topicFor(id,old,user)});
@@ -193,7 +209,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
    return json({topics:entries.sort((a,b)=>a.title.localeCompare(b.title))});
   }
   if(request.method!=='POST')throw new HttpError(405,'Use GET or POST.');
-  const body=await readBody(request,1024);
+  const body=await readBody(request,topicTitleBodyLimit);
   exactFields(body,['title']);
   const title=validatedTitle(body.title);
   await rateLimit(env,user,'chatroom-topic-create',3,3600);
@@ -299,5 +315,5 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   }
   throw new HttpError(404,'Not found.');
  }
- return {api,cleanup,cleanupPhotos,approvedPtdcShare};
+ return {api,cleanup,cleanupPhotos,approvedPtdcShare,shareSource};
 }

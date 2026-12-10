@@ -27,6 +27,7 @@ import {createTelegramProfile} from './telegram-profile.js';
 import {createTelegramReplies} from './telegram-replies.js';
 import {createTelegramContactRequests} from './telegram-contact-requests.js';
 import {createChatroom} from './chatroom.js';
+import {createSharePreviews} from './share-previews.js';
 /* Identity headers are supplied by Sites dispatch, never by an application login form.
    A separate preview lock and role authorization remain enforced even if hosting access is widened. */
 const encoder = new TextEncoder();
@@ -197,6 +198,7 @@ const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,
 const memberDirectory=createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
 const localGuide=createLocalGuide({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
+const sharePreviews=createSharePreviews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,loadSource:sharePreviewSource});
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications,photos:carouselService});
@@ -212,6 +214,7 @@ const approvedTopicPreviewAssets=new Map([
  ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
  ['/share/ptdc-maze/preview.css','/ptdc-share.css']
 ]);
+const publicSharePreview=/^\/share\/preview\/[plt]-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(?:image\.jpg)?$/;
 const ptdcShareKeys=new Set(['topic','message','card']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 async function approvedChatCard(env,url,assets){
  if(!/^\/chatroom\/?$/.test(url.pathname)||!assets['/ptdc-share.html']||url.search.length>180)return null;
@@ -264,6 +267,10 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else{await telegramReplies.receive(request,env,update);response=await telegramContactLink.receive(request,env,update);}
    }
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
+   else if(publicSharePreview.test(url.pathname)){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    response=await sharePreviews.publicPage(request,env,url.pathname);
+   }
    else if(approvedTopicPreviewAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze'){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
     if(url.pathname==='/share/ptdc-maze')response=new Response(null,{status:308,headers:{Location:'/share/ptdc-maze/'}});
@@ -296,6 +303,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
+    else if(path==='/api/share-previews')response=await sharePreviews.api(request,env,user);
     else if(path==='/api/translate')response=await translationService.api(request,env,user);
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx,requestId);if(request.method==='POST'&&response.status<400&&path!=='/api/external-news/preview')env.__activityActions.push(path==='/api/external-news'?'news.add':path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):path.endsWith('/delete')?'news.remove':path.endsWith('/restore')?'news.restore':'post.react');}
     else if(path==='/api/suggestions/community')response=await suggestionSummaries.community(request,env,user,ctx);
@@ -492,7 +500,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg')&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
@@ -597,6 +605,23 @@ async function publicPosts(env,records,user){
 }
 async function publicPostWithAvatar(env,record,user){return (await publicPosts(env,[record],user))[0];}
 function postImages(post){return Array.isArray(post.images)?post.images:post.image?[post.image]:[];}
+async function readSharePreviewImage(env,key){
+ const file=await env.BUCKET.get(key);
+ if(!file||file.size>300000)return null;
+ const bytes=new Uint8Array(await new Response(file.body).arrayBuffer());
+ try{return carouselService.cleanJpeg(bytes);}catch{return null;}
+}
+async function sharePreviewSource(env,kind,id){
+ if(kind==='topic')return chatroom.shareSource(env,id);
+ if(kind==='listing')return marketplaceService.shareSource(env,id,readSharePreviewImage);
+ if(kind!=='post'||!idPattern.test(id??''))return null;
+ const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();
+ if(!row)return null;
+ const post=await decrypt(env,row.payload,'record:content:'+id);
+ if(!post.ownerId||post.status!=='Published'||post.visibility!=='Public'||!post.title?.trim())return null;
+ const path='/posts/'+id+'/',imageUrl=postImages(post).find(image=>typeof image==='string'&&/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image));
+ return {title:post.title,ownerId:post.ownerId,version:String(row.version),path,...(imageUrl?{imageUrl,image:()=>readSharePreviewImage(env,imageUrl.slice(1))}:{})};
+}
 function validatePostMedia(input){
  const supplied=input.images===undefined?(input.image?[input.image]:[]):input.images;
  if(!Array.isArray(supplied)||supplied.length>10||supplied.some(image=>typeof image!=='string'||!/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image)))throw new HttpError(400,'Choose up to 10 uploaded post images.');

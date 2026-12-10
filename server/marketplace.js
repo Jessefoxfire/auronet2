@@ -143,5 +143,18 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
   }
   return listings;
  }
- return {api,media,interpret,forOwner};
+ async function shareSource(env,id,readImage){
+  if(!idPattern.test(id??''))return null;
+  const row=await env.DB.prepare("SELECT id,payload,owner_actor,image_key,created_at,version FROM auronet_market_listings WHERE id=? AND status='Active'").bind(id).first();
+  if(!row?.owner_actor)return null;
+  const item=await decrypt(env,row.payload,'market:'+id);
+  if(publishedAt(row,item)+listingRetention<=Date.now()||!item.title?.trim())return null;
+  const path='/buy-sell-donate/?listing='+id;
+  // The primary key must match the first image of this exact listing.
+  const image=Array.isArray(item.images)&&item.images.length?item.images[0]:item.image;
+  if(image!==row.image_key||!imagePattern.test(image??''))return {title:item.title,ownerActor:row.owner_actor,version:String(row.version),path};
+  const key=image.slice(1),thumb=key.replace('market-media/','market-thumbs/');
+  return {title:item.title,ownerActor:row.owner_actor,version:String(row.version),path,imageUrl:image+'?size=card',image:async()=>await readImage(env,thumb)||await readImage(env,key)};
+ }
+ return {api,media,interpret,forOwner,shareSource};
 }

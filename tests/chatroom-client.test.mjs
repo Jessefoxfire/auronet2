@@ -44,7 +44,7 @@ function ui(){
  const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),count=e('span'),format=e('div'),feedback=e('div'),historyFormat=e('div'),refresh=e('button'),filters=e('div'),topicTitle=e('h2'),empty=e('div'),startChat=e('button'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
  const root=e('section'),page=e('main'),document={hidden:false,createElement:e,createTextNode(text){const el=e('#text');el.textContent=text;return el;},querySelector:qs=>document.body.children.find(node=>node.className?.split(' ').includes(qs.slice(1))),body:e('body')};
  const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'[data-chatroom-topic-filters]':filters,'#chatroom-active-topic':topicTitle,'[data-chatroom-empty]':empty,'[data-chatroom-start]':startChat,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm,'[data-chat-history-format]':historyFormat};
- const topicModes=e('div'),newMode=e('button'),editMode=e('button'),topicActionLabel=e('span'),topicNotice=e('p');
+ const topicModes=e('div'),newMode=e('button'),editMode=e('button'),topicActionLabel=e('span'),topicNotice=e('p'),topicCount=e('span');
  nodes['[data-topic-status]']=topicNotice;
  create.querySelector=key=>key==='[data-topic-action-label]'?topicActionLabel:null;
  for(const [key,tag] of Object.entries({'chat-photo-file':'input','chat-photo-pick':'button','chat-photo-remove':'button','chat-photo-preview':'div','chatroom-topic-media':'div','topic-header':'header','topic-cover':'img','cover-controls':'div','cover-file':'input','cover-pick':'button','cover-preview':'div','cover-save':'button','cover-cancel':'button','cover-status':'p'}))nodes['[data-'+key+']']=e(tag);
@@ -52,7 +52,7 @@ function ui(){
  nodes['[data-chat-photo-preview]'].append(e('img'));nodes['[data-cover-preview]'].append(e('img'));
  root.querySelector=selector=>nodes[selector];root.closest=()=>page;
  form.querySelector=key=>key==='textarea'?field:key==='[data-chatroom-count]'?count:key==='[data-chat-format]'?format:key==='[data-chat-format-feedback]'?feedback:key==='button[type="submit"]'?send:null;
- topicForm.querySelector=key=>({'input':topicInput,'[type=submit]':topicSubmit,'[data-cancel-topic]':cancel,'[data-topic-modes]':topicModes,'[data-topic-new]':newMode,'[data-topic-edit]':editMode}[key]);
+ topicForm.querySelector=key=>({'input':topicInput,'[type=submit]':topicSubmit,'[data-cancel-topic]':cancel,'[data-topic-modes]':topicModes,'[data-topic-new]':newMode,'[data-topic-edit]':editMode,'[data-topic-count]':topicCount}[key]);
  topicForm.hidden=true;
  const calls=[],moves=[],emoji=[],dispatch=[];
  const realEditor={window:{},Event};
@@ -75,7 +75,7 @@ function ui(){
  class FileReader{readAsDataURL(){this.result='data:image/jpeg;base64,cGhvdG8=';this.onload();}}
  const runtime={window,document,navigator,Intl,Date,Event,URL,URLSearchParams,FormData,FileReader,setTimeout(){}};
  runInNewContext(readFileSync('web/chatroom.js','utf8'),runtime);
- return {window,document,navigator,root,list,status,form,field,send,count,format,feedback,historyFormat,filters,topicTitle,empty,startChat,create,topicForm,topicInput,topicModes,newMode,editMode,topicActionLabel,topicNotice,topicSubmit,cancel,calls,moves,emoji,dispatch,nodes,item};
+ return {window,document,navigator,root,list,status,form,field,send,count,format,feedback,historyFormat,filters,topicTitle,empty,startChat,create,topicForm,topicInput,topicModes,newMode,editMode,topicActionLabel,topicNotice,topicSubmit,topicCount,cancel,calls,moves,emoji,dispatch,nodes,item};
 }
 
 test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
@@ -116,17 +116,50 @@ test('A message can be edited in place and Share passes a member-only link, not 
  assert.equal(save.opts.data.editedAt,0);assert.equal(row.children[1].textContent,'Corrected');
 });
 
-test('The PTDC share button retains the specific message and requests fresh preview metadata',async()=>{
+test('The PTDC Chatroom Share button uses the exact topic URL verified in WhatsApp',async()=>{
  const x=ui();x.window.location.search='?topic='+topic;
  const request=x.window.AuroSecurity.request;
  x.window.AuroSecurity.request=(path,options)=>path==='/api/chatroom/topics'?Promise.resolve({topics:[{id:topic,title:'The PTDC Maze – How to keep track when prices are listed nowhere'}]}):request(path,options);
  x.window.AuroChatroom.bind(x.root);await flush();
  shareButton(x).onclick();
  const dialog=x.document.body.children[0];
- assert.match(dialog.children[1].textContent,/Only approved members can see the message/);
+ assert.match(dialog.children[1].textContent,/Only members can read the discussion/);
  await dialog.children[3].children[1].onclick();
- assert.equal(x.navigator.sent.url,'https://www.auronet2.com/chatroom/?topic='+topic+'&message='+id+'&card=1');
+ assert.equal(x.navigator.sent.url,'https://www.auronet2.com/chatroom/?topic=ptdc-maze&card=1');
  assert.equal(x.navigator.sent.text,undefined);
+});
+
+test('A named topic Share dialog connects preview choice to the copied link',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ let options,closed=false;
+ x.window.AuroSharePreview={bind(_container,props){options=props;return {destroy(){closed=true;}};}};
+ x.window.AuroChatroom.bind(x.root);await flush();
+ shareButton(x).onclick();
+ assert.equal(options.kind,'topic');assert.equal(options.id,topic);
+ assert.equal(options.privateUrl,'https://www.auronet2.com/chatroom/?topic='+topic+'&message='+id);
+ const previewUrl='https://www.auronet2.com/share/preview/t-'+topic+'-'+topic+'/';
+ options.onLink({url:previewUrl,publicPreview:true,title:'Garden club'});
+ const dlg=x.document.body.children[0],actions=dlg.querySelector('.post-share-actions');
+ await actions.children[1].onclick();assert.equal(x.navigator.sent.url,previewUrl);
+ options.onLink({url:options.privateUrl,publicPreview:false});
+ await actions.children[1].onclick();assert.equal(x.navigator.sent.url,options.privateUrl);
+ dlg.close();assert.equal(closed,true);
+});
+
+test('Topic title gives up to 160 characters and preserves what was typed beyond the limit',async()=>{
+ const x=ui();
+ x.window.AuroChatroom.bind(x.root);await flush();
+ x.create.onclick();
+ assert.match(x.window.AuroChatroom.markup(),/autocomplete="off" aria-describedby="chatroom-topic-count"/);
+ assert.equal(x.topicCount.textContent,'0 / 160 characters');
+ x.topicInput.value='a'.repeat(161);x.topicInput.oninput();
+ assert.equal(x.topicCount.textContent,'1 over the 160-character limit');assert.equal(x.topicSubmit.disabled,true);
+ await x.topicForm.onsubmit(needsSubmit);
+ assert.equal(x.topicInput.value.length,161);assert.equal(x.calls.some(call=>call.opts?.method==='POST'),false);
+ x.topicInput.value='a'.repeat(120);x.topicInput.oninput();
+ assert.equal(x.topicSubmit.disabled,false);assert.equal(x.topicCount.textContent,'120 / 160 characters');
+ await x.topicForm.onsubmit(needsSubmit);
+ assert.equal(x.calls.find(call=>call.opts?.method==='POST').opts.data.title.length,120);
 });
 
 test('Only valid chatroom links are retained through member sign-in',()=>{
@@ -138,6 +171,8 @@ test('Only valid chatroom links are retained through member sign-in',()=>{
  }
  location.search='?return_to='+encodeURIComponent('/chatroom/?topic='+topic+'&message='+id+'&next=https://other.test');
  assert.equal(window.AuroAccount.signInTarget(),'/');
+ location.search='?return_to='+encodeURIComponent('/chatroom/?topic='+topic+'&message='+id+'&card=0');
+ assert.equal(window.AuroAccount.signInTarget(),'/chatroom/?topic='+topic+'&message='+id);
  assert.equal(window.AuroChatroom.messagePath('https://other.test',''),null);
 });
 
