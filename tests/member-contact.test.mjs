@@ -205,9 +205,11 @@ test('Only approved sessions show both messaging shortcuts below the photo',asyn
  const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
  assert.ok(hero,"The homepage has a hero");
  assert.doesNotMatch(hero,/Enable messaging|Message someone/);
- assert.match(home,/<\/section>\s*<div class="scope-bar"><div class="container hero-messaging-actions" data-messaging-shortcuts[^>]* hidden>/);
+ assert.match(home,/<\/section>\s*<div class="scope-bar"><div class="container scope-inner"><div class="scope-tabs"[^>]*>[\s\S]*?<\/div><div class="hero-messaging-actions" data-messaging-shortcuts[^>]* hidden>[\s\S]*?<div class="account-actions">/);
  assert.match(home,/href="\/profile\/\?edit=contact" data-enable-messaging[^>]*><svg[^>]*><use href="#chat"\/><\/svg>Enable messaging<\/a>/);
- assert.match(home,/data-open-unified-search data-search-start-filter="people" aria-haspopup="dialog"><svg[^>]*><use href="#users"\/><\/svg>Message someone<\/button>/);
+ assert.match(home,/data-open-unified-search data-search-start-filter="people" aria-haspopup="dialog"><svg[^>]*><path[^>]*\/><path[^>]*\/><path[^>]*\/><\/svg>Message someone<\/button>/);
+ const layout=readFileSync('web/mobile.css','utf8');
+ assert.match(layout,/@media\(min-width:1000px\)\{\s*\.scope-bar \.scope-inner\{[^}]*min-height:54px[^}]*flex-wrap:nowrap/);
  const code=readFileSync('web/security-client.js','utf8');
  for(const role of ['Admin','Moderator','User','Visitor']){
   const link={hidden:true},listeners={},document={

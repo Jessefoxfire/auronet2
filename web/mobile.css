@@ -52,6 +52,26 @@
 .hero-message-find{background:#2b5e53;border-color:#2b5e53;color:#fff}
 .hero-message-find:hover{background:#214e44;color:#fff}
 .hero-message-link:focus-visible{outline:2px solid #214f47;outline-offset:2px}
+.updates-latest-events .updates-recurring-heading{margin-top:15px;padding-top:12px;border-top:1px solid #cfe3dc55}
+.updates-recurring-more>summary{cursor:pointer;padding:.55rem 0;color:#edf7f2;font-size:13px}
+@media(min-width:1000px){
+ .scope-bar .scope-inner{min-height:54px;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:clamp(8px,1.1vw,18px);padding-right:clamp(14px,2vw,34px)}
+ .scope-bar .scope-tabs{flex:none;align-self:stretch;padding-top:3px}
+ .scope-bar .scope-tab,.scope-bar .scope-tab[data-scope=private]{min-width:0;margin-right:-12px;padding:5px clamp(22px,2.5vw,42px) 5px 12px}
+ .scope-bar .scope-tab strong{font-size:13px}
+ .scope-bar .scope-tab small{font-size:10px;white-space:nowrap}
+ .scope-bar .hero-messaging-actions{flex:none;flex-wrap:nowrap;margin:0;padding:0}
+ .scope-bar .hero-message-link{min-height:36px;padding:4px 10px;white-space:nowrap}
+ .scope-bar .scope-inner .account-actions{flex:none;margin-left:0;gap:clamp(8px,1.1vw,16px);white-space:nowrap}
+ .scope-bar .account-actions>.publish-button{min-height:38px;padding:8px 14px}
+}
+@media(min-width:761px) and (max-width:999px){
+ .scope-bar .scope-inner{flex-wrap:wrap;justify-content:space-between;gap:0 8px;padding:0 12px}
+ .scope-bar .hero-messaging-actions{order:2;flex:0 0 100%;margin:0;padding-block:4px 7px}
+}
+@media(max-width:760px){
+ .scope-bar .hero-messaging-actions{flex:0 0 100%;margin:0;padding-block:5px}
+}
 .hero-photo figcaption .community-credit{display:block;font-size:11px;color:#e3f0dc;letter-spacing:0;margin:3px 0 0}.community-credit[hidden]{display:none!important}
 .photo-submit-dialog{width:min(500px,calc(100% - 28px));max-height:90dvh;padding:26px;border:1px solid #d5e4dc;border-radius:18px;color:#29493e;overflow:auto}.photo-submit-dialog header{display:flex;align-items:center;justify-content:space-between;gap:16px}.photo-submit-dialog h2{font-size:24px;margin:0}.photo-submit-dialog header button{min-width:44px;min-height:44px;background:#eaf1eb;border-radius:8px;color:#345c4b}.photo-submit-dialog p{font-size:14px;line-height:1.6}.photo-submit-dialog form{display:grid;gap:16px}.photo-submit-dialog label{display:grid;gap:7px;font-size:15px}.photo-submit-dialog input[type=file],.photo-submit-dialog input[type=text]{width:100%;font-size:16px;min-height:44px;padding:10px;border:1px solid #c8d9cf;border-radius:8px;background:#fff;color:#29493e}.photo-submit-dialog fieldset{border:1px solid #d9e5dd;border-radius:10px;padding:12px}.photo-submit-dialog fieldset label{display:flex;align-items:center;gap:10px;min-height:44px}.photo-submit-dialog input[type=radio]{width:20px;height:20px;accent-color:#387361}.photo-submit-dialog button[type=submit]{min-height:48px;background:#376e5d;color:#fff;border-radius:9px;font-size:16px}.photo-submit-dialog button:disabled{opacity:.6}.photo-preview{display:block;width:100%;max-height:200px;object-fit:cover;border-radius:10px}.photo-preview[hidden]{display:none}.photo-form-status{margin:0;min-height:24px}
 @media(max-width:760px){.community-photo-slot{width:132px}.community-photo-slot .hero-photo{margin-right:0}.community-photo-submit{font-size:12px}}

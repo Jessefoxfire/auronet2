@@ -18,8 +18,24 @@ test('Sidebar shows the soonest upcoming events first in both cards and previews
  assert.equal(s.tile.latest.children[0].textContent,'Upcoming events');assert.deepEqual(ids(s.tile.latest.children),['today','afternoon','evening']);assert.deepEqual(ids(s.rail.children),['today','afternoon','evening','same-time']);
  assert.equal(s.tile.children.length,1);assert.equal(s.reads,1);assert.equal(events[0].id,'past');
 });
-test('Sidebar excludes starts earlier today, invalid dates and recurring listings with no future start',async()=>{
- const s=sidebar([event('ongoing','2026-12-01T09:00:00+05:30',{endsAt:'2026-12-04T18:00:00+05:30'}),event('recurring','2026-11-01T09:00:00+05:30',{repeated:true}),event('finished-today','2026-12-03T08:00:00+05:30',{endsAt:'2026-12-03T09:00:00+05:30'}),event('no-end','2026-12-03T08:00:00+05:30'),event('tomorrow','2026-12-04T08:00:00+05:30',{repeated:true}),event('bad','invalid')]);await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(ids(s.rail.children),['tomorrow']);
+test('Recurring programmes have a separate section, without resurfacing expired series or past one-offs',async()=>{
+ const s=sidebar([event('ongoing','2026-12-01T09:00:00+05:30',{endsAt:'2026-12-04T18:00:00+05:30'}),event('recurring','2026-11-01T09:00:00+05:30',{repeated:true,schedule:'Sundays at 9 am'}),event('expired-series','2026-11-01T09:00:00+05:30',{repeated:true,endsAt:'2026-12-02T09:00:00+05:30'}),event('finished-today','2026-12-03T08:00:00+05:30',{endsAt:'2026-12-03T09:00:00+05:30'}),event('no-end','2026-12-03T08:00:00+05:30'),event('tomorrow','2026-12-04T08:00:00+05:30',{repeated:true}),event('upcoming','2026-12-06T08:00:00+05:30'),event('bad','invalid')]);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(ids(s.rail.children),['upcoming','tomorrow','recurring']);
+ const cards=s.tile.latest.children,split=cards.findIndex(n=>n.textContent==='Recurring events');
+ assert.ok(split>0);
+ assert.deepEqual(ids(cards.slice(0,split)),['upcoming']);
+ assert.deepEqual(ids(cards.slice(split+1)),['tomorrow','recurring']);
+ assert.match(cards.at(-1).children.at(-1).textContent,/Sundays at 9 am/);
+ assert.equal(s.rail.children.at(-1).children.at(-1).textContent,'Recurring');
+});
+test('More recurring events retains the remaining series without lengthening the collapsed card',async()=>{
+ const s=sidebar(Array.from({length:5},(_,i)=>event('series-'+i,'2026-11-01T09:00:00+05:30',{repeated:true})));
+ await new Promise(setImmediate);
+ const cards=s.tile.latest.children,more=cards.at(-1);
+ assert.deepEqual(ids(cards),['series-0','series-1','series-2']);
+ assert.equal(more.children[0].textContent,'More recurring events (2)');
+ assert.deepEqual(ids(more.children),['series-3','series-4']);
 });
 test('Past-only sidebar offers a clear empty state and no past toggle',async()=>{
  const s=sidebar([event('past','2026-11-27T18:30:00+05:30')]);await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(ids(s.rail.children),[]);assert.ok(s.tile.latest.children.some(n=>n.textContent==='No upcoming events.'));assert.equal(s.tile.children.length,1);
