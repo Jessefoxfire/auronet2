@@ -9,11 +9,17 @@ const needsSubmit={preventDefault(){}};
 const flush=()=>new Promise(setImmediate);
 function ui(){
  class El{
-  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;const styles=new Set();this.classList={add:name=>styles.add(name),toggle:(name,on)=>on?styles.add(name):styles.delete(name),contains:name=>styles.has(name)};}
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;this.nodeType=tag==='#text'?3:1;this.tagName=tag.toUpperCase();const styles=new Set();this.classList={add:name=>styles.add(name),remove:name=>styles.delete(name),toggle:(name,on)=>on?styles.add(name):styles.delete(name),contains:name=>styles.has(name)};}
+  get textContent(){return this.children.length?this.children.map(child=>child.textContent).join(''):this._text||'';}
+  set textContent(value){this.children=[];this._text=String(value);}
+  get childNodes(){
+   if(this.nodeType===3||this.children.length||!this._text)return this.children;
+   const node=new El('#text');node.textContent=this._text;return [node];
+  }
   setAttribute(key,value){this.attrs[key]=value;}
   getAttribute(key){return key==='src'?this.src:this.attrs[key];}
   removeAttribute(key){if(key==='src')delete this.src;else delete this.attrs[key];}
-  querySelector(tag){return this.children.find(node=>node.tag===tag||'.'+node.className===tag);}
+  querySelector(tag){return this.children.find(node=>node.tag===tag||(tag.startsWith('.')&&node.className?.split(' ').includes(tag.slice(1))));}
   contains(candidate){return this===candidate||this.children.some(child=>child.contains(candidate));}
   click(){this.clicked=true;}
   get lastChild(){return this.children.at(-1);}
@@ -22,7 +28,7 @@ function ui(){
   setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.setSelectionRange(start+text.length,start+text.length);}
   dispatchEvent(event){this.lastEvent=event;this['on'+event.type]?.(event);}
   append(...kids){for(const node of kids){node.parent=this;this.children.push(node);}}
-  replaceChildren(...kids){this.children=[];this.append(...kids);}
+  replaceChildren(...kids){this.children=[];this._text='';this.append(...kids);}
   insertBefore(node,before){if(node.parent)node.remove();node.parent=this;node.isConnected=true;const i=this.children.indexOf(before);if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
   remove(){this.isConnected=false;if(this.parent){const i=this.parent.children.indexOf(this);if(i!==-1)this.parent.children.splice(i,1);this.parent=null;}}
   focus(){this.focused=true;}
@@ -98,7 +104,8 @@ test('A message can be edited in place and Share passes a member-only link, not 
  assert.equal(x.navigator.sent.url,'https://www.auronet2.com/chatroom/?topic='+topic+'&message='+id);
  assert.equal(x.navigator.sent.text,undefined);assert.doesNotMatch(JSON.stringify(x.navigator.sent),/Private Name|Do not share/);
  edit.onclick();
- const form=row.children.at(-1);form.querySelector('textarea').value='Corrected';
+ const body=row.querySelector('.chatroom-message-text'),form=row.querySelector('.chatroom-edit');
+ assert.equal(body.contentEditable,'true');assert.equal(form.querySelector('textarea'),undefined);body.textContent='Corrected';
  await form.onsubmit(needsSubmit);
  const save=x.calls.at(-1);assert.equal(save.path,'/api/chatroom/'+id+'?topic='+topic);assert.equal(save.opts.method,'PUT');
  assert.equal(save.opts.data.editedAt,0);assert.equal(row.children[1].textContent,'Corrected');
@@ -121,15 +128,14 @@ test('Editing shows a labelled emoji picker bound to the message text, not react
  x.window.AuroChatroom.bind(x.root);await flush();
  x.field.value='Unsent new message';
  const row=x.list.children[0];row.children[2].children[1].onclick();
- const form=row.children.at(-1),field=form.querySelector('textarea');
- const [boundForm,boundField]=x.emoji[1];
+ const form=row.querySelector('.chatroom-edit'),field=row.querySelector('.chatroom-message-text');
+ const [boundForm,boundField,insert]=x.emoji[1];
  assert.equal(boundForm,form);assert.equal(boundField,field);
  assert.match(form.querySelector('.chatroom-action').insertedMarkup,/data-message-emojis data-emoji-compact="true"/);
  assert.match(form.querySelector('.chatroom-action').insertedMarkup,/<span>Add emoji<\/span>/);
- assert.equal(field.selectionStart,field.value.length);
- field.setSelectionRange(13,17);
- assert.equal(x.window.AuroPostEditor.insertEmoji(boundField,'😊'),true);
- assert.equal(field.value,'Do not share 😊 text');
+ x.document.execCommand=(command,_unused,value)=>{assert.equal(command,'insertText');field.textContent='Do not share '+value+' text';return true;};
+ assert.equal(insert(boundField,'😊'),true);
+ assert.equal(field.textContent,'Do not share 😊 text');
  assert.equal(x.field.value,'Unsent new message');
  assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
  await form.onsubmit(needsSubmit);
@@ -279,18 +285,18 @@ test('Create and edit accept more than 1,000 characters with a counter and prese
  assert.match(x.count.textContent,/0 \/ 3,000 characters/);
  assert.doesNotMatch(x.window.AuroChatroom.markup(),/name="text"[^>]+maxlength/);
  const row=x.list.children[0];row.children[2].children[1].onclick();
- const form=row.children.at(-1),controls=form.querySelector('.chatroom-action'),field=form.querySelector('textarea'),save=controls.children[0],counter=controls.lastChild;
+ const form=row.querySelector('.chatroom-edit'),controls=form.querySelector('.chatroom-action'),field=row.querySelector('.chatroom-message-text'),save=controls.children[0],counter=controls.lastChild;
  assert.equal(field.attrs['aria-describedby'],counter.id);
  assert.equal(field.maxLength,undefined);
- field.value='Typed after the old cap. '.repeat(60).trim();
+ field.textContent='Typed after the old cap. '.repeat(60).trim();
  field.oninput();
  assert.equal(save.disabled,false);assert.match(counter.textContent,/1,499 \/ 3,000/);
- const longText='a'.repeat(3001);field.value=longText;field.oninput();
+ const longText='a'.repeat(3001);field.textContent=longText;field.oninput();
  assert.match(counter.textContent,/1 over the 3,000-character limit/);
  assert.equal(field.attrs['aria-invalid'],'true');assert.equal(save.disabled,true);
  await form.onsubmit(needsSubmit);
- assert.equal(field.value,longText);assert.equal(x.calls.some(call=>call.opts?.method==='PUT'),false);
- field.value=longText.slice(1);field.oninput();await form.onsubmit(needsSubmit);
+ assert.equal(field.textContent,longText);assert.equal(x.calls.some(call=>call.opts?.method==='PUT'),false);
+ field.textContent=longText.slice(1);field.oninput();await form.onsubmit(needsSubmit);
  assert.equal(x.calls.at(-1).opts.data.text.length,3000);assert.equal(row.children[1].textContent.length,3000);
  x.field.value=longText;x.field.oninput();assert.equal(x.send.disabled,true);await x.form.onsubmit(needsSubmit);
  assert.equal(x.field.value,longText);assert.equal(x.calls.some(call=>call.opts?.method==='POST'),false);
@@ -313,7 +319,7 @@ test('The PTDC spotlight displays its own thumbnail, prefers an uploaded banner 
 });
 
 
-test('Selected text can be bolded and underlined in compose and Edit, with a live preview and undo',async()=>{
+test('Compose formats selected text with a live preview and undo',async()=>{
  const x=ui();x.window.location.search='?topic='+topic;
  x.window.AuroChatroom.bind(x.root);await flush();
  const [bar]=x.format.children,[status,preview]=x.feedback.children,[bold,under]=bar.children;
@@ -330,12 +336,7 @@ test('Selected text can be bolded and underlined in compose and Edit, with a liv
  assert.equal(x.calls.at(-1).opts.data.text,'Hello **everyone**');
  assert.equal(x.list.children[0].children[1].children[1].tag,'strong');
  assert.equal(preview.hidden,true);
- const row=x.list.children[0];row.children[2].children[1].onclick();
- const edit=row.children.at(-1),text=edit.querySelector('textarea'),editBold=edit.children[1].children[0].children[0];
- text.value='A better wording';text.setSelectionRange(2,8);editBold.onclick();assert.equal(text.value,'A **better** wording');
- await edit.onsubmit(needsSubmit);
- assert.equal(x.calls.at(-1).opts.method,'PUT');
- assert.equal(row.children[1].children[1].textContent,'better');
+
 });
 
 test('Add link inserts only on request, links paste as plain text, and only HTTP(S) destinations become anchors',async()=>{
@@ -360,32 +361,29 @@ test('Add link inserts only on request, links paste as plain text, and only HTTP
 
 
 function selectPostedText(document,body,start,end){
- let selection={isCollapsed:false,rangeCount:1,getRangeAt:()=>({
-  startContainer:body,endContainer:body,startOffset:start,endOffset:end,
-  toString:()=>'.'.repeat(end-start)
- })};
+ const range={startContainer:body,endContainer:body,startOffset:start,endOffset:end,
+  toString:()=>'.'.repeat(end-start),cloneRange(){return {...this};}};
+ let selection={isCollapsed:false,rangeCount:1,getRangeAt:()=>range,removeAllRanges(){},addRange(){}};
  document.getSelection=()=>selection;
  document.createRange=()=>({selectNodeContents(element){assert.equal(element,body);},setEnd(element,offset){assert.equal(element,body);this.end=offset;},toString(){return '.'.repeat(this.end);}});
  return ()=>{selection=null;};
 }
 
-test('Selecting your already sent headline and clicking Bold opens that message edit, not the composer',async()=>{
+test('Bold saves the styling on the already sent message without opening an editor or changing the draft',async()=>{
  const x=ui();x.window.location.search='?topic='+topic;
  x.item.text='The PTDC Maze\n\nPTDC says you pay what you can.';
  x.window.AuroChatroom.bind(x.root);await flush();
  x.field.value='A separate, unsent draft';
  const row=x.list.children[0],body=row.children[1],headline='The PTDC Maze',bold=x.format.children[0].children[0];
  const clear=selectPostedText(x.document,body,0,headline.length);
- bold.onmousedown(needsSubmit);clear();bold.onclick({detail:1}); // Browser clears the DOM selection while clicking.
- const editor=row.children.at(-1),area=editor.querySelector('textarea');
- assert.equal(area.value,'**The PTDC Maze**\n\nPTDC says you pay what you can.');
- assert.equal(area.selectionStart,2);assert.equal(area.selectionEnd,headline.length+2);
- assert.equal(body.hidden,true);assert.equal(x.field.focused,undefined);assert.equal(x.field.value,'A separate, unsent draft');
- assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
- await editor.onsubmit(needsSubmit);
+ bold.onmousedown(needsSubmit);clear();await bold.onclick({detail:1});
+ assert.equal(row.querySelector('.chatroom-edit'),undefined);
+ assert.equal(x.field.focused,undefined);assert.equal(x.field.value,'A separate, unsent draft');
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,1);
  assert.equal(x.calls.at(-1).opts.method,'PUT');
  assert.equal(x.calls.at(-1).path,'/api/chatroom/'+id+'?topic='+topic);
- assert.equal(row.children[1].children[0].textContent,headline);
+ assert.equal(x.calls.at(-1).opts.data.text,'**The PTDC Maze**\n\nPTDC says you pay what you can.');
+ assert.equal(body.children[0].tag,'strong');assert.equal(body.children[0].textContent,headline);
  assert.equal(x.field.value,'A separate, unsent draft');
 });
 
@@ -395,10 +393,10 @@ test('A displayed selection spanning existing bold text uses visible offsets and
  x.window.AuroChatroom.bind(x.root);await flush();
  const row=x.list.children[0],underline=x.format.children[0].children[1];
  selectPostedText(x.document,row.children[1],8,'Opening The PTDC Maze, a'.length);
- underline.onclick({detail:1});
- const editor=row.children.at(-1),area=editor.querySelector('textarea');
- assert.equal(area.value,'Opening **__The PTDC Maze__**__, a__ discussion');
- assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
+ await underline.onclick({detail:1});
+ assert.equal(row.querySelector('.chatroom-edit'),undefined);
+ assert.equal(x.calls.at(-1).opts.data.text,'Opening **__The PTDC Maze__**__, a__ discussion');
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,1);
 });
 
 test('Selecting another member’s sent text does not open an editor or alter a draft',async()=>{
@@ -424,14 +422,72 @@ test('Bold and Underline sit above the sent messages and work there without send
  const row=x.list.children[0],controls=x.historyFormat.children[0];
  assert.deepEqual(controls.children.map(c=>c.textContent),['Bold','Underline']);
  const clear=selectPostedText(x.document,row.children[1],0,'The PTDC Maze'.length),bold=controls.children[0];
- bold.onpointerdown(needsSubmit);clear();bold.onclick({detail:1});
- const editor=row.children.at(-1),textarea=editor.querySelector('textarea'),format=editor.querySelector('.chatroom-format'),feedback=editor.querySelector('.chatroom-format-feedback');
- assert.equal(textarea.value,'**The PTDC Maze**\n\nDiscussion');
- assert.ok(editor.children.indexOf(format)<editor.children.indexOf(textarea));
- assert.ok(editor.children.indexOf(feedback)>editor.children.indexOf(textarea));
- assert.equal(editor.children[0].htmlFor,textarea.id);
- assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
- await editor.onsubmit(needsSubmit);
+ bold.onpointerdown(needsSubmit);clear();await bold.onclick({detail:1});
+ assert.equal(row.querySelector('.chatroom-edit'),undefined);
  assert.equal(x.calls.at(-1).opts.method,'PUT');assert.equal(x.field.value,'');
+ assert.equal(row.querySelector('.chatroom-message-text').children[0].tag,'strong');
  x.filters.children[0].onclick();await flush();assert.equal(x.historyFormat.hidden,true);
+});
+
+
+test('Edit makes the original post visually editable and saves only when asked',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;x.item.text='**The PTDC Maze**\n\nOriginal paragraph';
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const row=x.list.children[0],body=row.querySelector('.chatroom-message-text'),opener=row.querySelector('.chatroom-message-actions').children[1];
+ opener.onclick();
+ const form=row.querySelector('.chatroom-edit'),toolbar=row.querySelector('.chatroom-inline-tools');
+ assert.equal(row.querySelector('.chatroom-message-text'),body);
+ assert.equal(body.contentEditable,'true');assert.equal(body.attrs.role,'textbox');
+ assert.equal(body.textContent,'The PTDC Maze\n\nOriginal paragraph');
+ assert.equal(body.children[0].tag,'strong');
+ assert.ok(row.children.indexOf(toolbar)<row.children.indexOf(body));assert.equal(form.querySelector('textarea'),undefined);
+ x.document.execCommand=(cmd)=>{assert.equal(cmd,'underline');const u=x.document.createElement('u');u.textContent=body.children[0].textContent;body.children[0].replaceChildren(u);return true;};
+ selectPostedText(x.document,body,0,'The PTDC Maze'.length);
+ x.historyFormat.children[0].children[1].onclick({detail:1});
+ assert.equal(body.children[0].children[0].tag,'u');
+ assert.doesNotMatch(body.textContent,/\*\*|__/);assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
+ await form.onsubmit(needsSubmit);
+ assert.equal(x.calls.at(-1).opts.data.text,'**__The PTDC Maze__**\n\nOriginal paragraph');
+ assert.equal(body.contentEditable,'false');assert.equal(row.querySelector('.chatroom-edit'),undefined);
+ assert.equal(body.children[0].children[0].tag,'u');
+});
+
+test('Cancel inline editing restores the original formatted post without saving',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;x.item.text='**The PTDC Maze**';
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
+ row.querySelector('.chatroom-message-actions').children[1].onclick();
+ body.textContent='Not saved';
+ row.querySelector('.chatroom-edit').querySelector('.chatroom-action').children[1].onclick();
+ assert.equal(body.textContent,'The PTDC Maze');assert.equal(body.children[0].tag,'strong');
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
+});
+
+
+test('Inline editing keeps paragraph breaks, and clipboard HTML is pasted only as literal text',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
+ row.querySelector('.chatroom-message-actions').children[1].onclick();
+ const div=x.document.createElement('div'),blank=x.document.createElement('div'),end=x.document.createElement('div');
+ div.textContent='First paragraph';blank.append(x.document.createElement('br'));end.textContent='Second paragraph';
+ body.replaceChildren(div,blank,end);
+ x.document.execCommand=(command,_unused,value)=>{assert.equal(command,'insertText');end.textContent+=' '+value;return true;};
+ body.onpaste({preventDefault(){},clipboardData:{getData(type){assert.equal(type,'text/plain');return '<em>literal</em>';}}});
+ const form=row.querySelector('.chatroom-edit');
+ await form.onsubmit(needsSubmit);
+ assert.equal(x.calls.at(-1).opts.data.text,'First paragraph\n\nSecond paragraph <em>literal</em>');
+ assert.equal(body.querySelector('em'),undefined);
+});
+
+test('A rejected inline save leaves the written draft in the same message bubble',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const request=x.window.AuroSecurity.request;x.window.AuroSecurity.request=async(path,options)=>{if(options?.method==='PUT')throw Error('This message already changed.');return request(path,options);};
+ const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
+ row.querySelector('.chatroom-message-actions').children[1].onclick();
+ body.textContent='My unsaved edit';
+ const form=row.querySelector('.chatroom-edit');await form.onsubmit(needsSubmit);
+ assert.equal(body.contentEditable,'true');assert.equal(body.textContent,'My unsaved edit');
+ assert.match(form.lastChild.textContent,/already changed/);
 });
