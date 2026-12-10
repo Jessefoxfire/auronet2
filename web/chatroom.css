@@ -43,3 +43,17 @@
 .chatroom-messages li.chatroom-shared-target{outline:2px solid #427c69;outline-offset:1px}
 .chatroom-share-dialog label input{display:block;width:100%;min-width:0;margin:.35rem 0 .7rem;font:inherit;padding:.45rem;border:1px solid #bbd1c6;border-radius:7px}
 @media(max-width:760px){.chatroom-message-actions button{min-height:44px}}
+
+
+/* Keep the photo in the member-only header and centre the crop on the group's faces. */
+.local-page-heading.chatroom-page-heading{gap:clamp(1rem,3vw,2.5rem);padding:clamp(.9rem,2vw,1.4rem)}
+.chatroom-page-heading>div{flex:0 1 27%;min-width:11rem;padding-inline-start:clamp(.15rem,1vw,.75rem)}
+.chatroom-banner-photo{position:relative;flex:1 1 0;min-width:0;width:100%;height:clamp(11rem,20vw,17rem);margin:0;overflow:hidden;border-radius:12px;background:#dfe8de}
+.chatroom-banner-photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 58%;filter:url(#chatroom-colour-grade)}
+.chatroom-photo-grade{position:absolute;inset:0;width:0;height:0;pointer-events:none}
+@media(max-width:760px){
+ .local-page-heading.chatroom-page-heading{display:grid;grid-template-columns:minmax(0,1fr);gap:.85rem}
+ .chatroom-page-heading>div{min-width:0;padding-inline-start:0}
+ .chatroom-banner-photo{height:auto;aspect-ratio:2.18}
+ .chatroom-banner-photo img{position:absolute;inset:0;object-position:50% 54%}
+}

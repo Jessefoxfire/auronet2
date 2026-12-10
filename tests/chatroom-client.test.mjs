@@ -125,3 +125,12 @@ test('Editing shows a labelled emoji picker bound to the message text, not react
  assert.equal(x.calls.at(-1).opts.data.text,'Do not share 😊 text');
  assert.equal(row.children[1].textContent,'Do not share 😊 text');
 });
+
+test('The Chatroom header uses the protected community photo, with a face-centred crop and colour grade',()=>{
+ const x=ui(),markup=x.window.AuroChatroom.bannerMarkup(),css=readFileSync('web/chatroom.css','utf8'),nav=readFileSync('web/navigation.js','utf8');
+ assert.match(markup,/src="\/chatroom\/community-photo-v1\.jpg"/);
+ assert.match(markup,/alt="Adults and children celebrating together outdoors/);
+ assert.match(markup,/<feComponentTransfer>/);
+ assert.match(css,/object-fit:cover;object-position:50% 58%;filter:url\(#chatroom-colour-grade\)/);
+ assert.match(nav,/name==='chatroom'[^\n]*AuroChatroom\.bannerMarkup/);
+});

@@ -4,6 +4,10 @@
  const query=(topic,message)=>{const params=new URLSearchParams();if(topicPattern.test(topic||''))params.set('topic',topic);if(idPattern.test(message||''))params.set('message',message);return params.size?'?'+params:'';};
  const messagePath=(id,topic)=>idPattern.test(id||'')?'/chatroom/'+query(topic,id):null;
  const textEmojiMarkup=()=>window.AuroPostEditor?.emojiMarkup(true,true)||'';
+ // Colour grade in presentation only, keeping every pixel of the source photo intact.
+ function bannerMarkup(){
+  return '<figure class="chatroom-banner-photo"><svg class="chatroom-photo-grade" width="0" height="0" aria-hidden="true" focusable="false"><defs><filter id="chatroom-colour-grade" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table" tableValues=".022 .294 .555 .792 1"/><feFuncG type="table" tableValues=".018 .279 .54 .781 1"/><feFuncB type="table" tableValues=".017 .271 .529 .775 1"/></feComponentTransfer><feColorMatrix type="saturate" values="1.1"/></filter></defs></svg><img src="/chatroom/community-photo-v1.jpg" width="1024" height="683" decoding="async" alt="Adults and children celebrating together outdoors with their hands raised"></figure>';
+ }
  function markup(){
   return '<section class="chatroom" data-chatroom aria-label="Community chat"><p class="chatroom-intro">A shared room for approved members. Everyone in the room can read what you post here. Keep it respectful and avoid sharing private details. Each topic shows up to 60 recent messages from the past seven days.</p><div class="chatroom-topics"><label for="chatroom-topic">Topic</label><select id="chatroom-topic"><option value="">General</option></select><button type="button" class="local-action chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic">Create Topic</button></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><textarea id="chatroom-text" name="text" rows="2" maxlength="1000" required placeholder="Write a message…"></textarea><div class="chatroom-action"><button type="submit" class="local-action">Send</button>'+textEmojiMarkup()+'<span>Keep it to 1,000 characters.</span></div></form><button type="button" class="chatroom-refresh">Refresh chat</button></section>';
  }
@@ -192,5 +196,5 @@
   };
   tick();
  }
- window.AuroChatroom={markup,bind,messagePath};
+ window.AuroChatroom={markup,bannerMarkup,bind,messagePath};
 })();
