@@ -7,6 +7,8 @@ const id='1796880000000-22222222-2222-4222-8222-222222222222';
 const topic='11111111-1111-4111-8111-111111111111';
 const needsSubmit={preventDefault(){}};
 const flush=()=>new Promise(setImmediate);
+const editButton=x=>x.historyFormat.children[0].children.find(node=>node.textContent==='Edit');
+const shareButton=x=>x.format.children[0].children.find(node=>node.textContent==='Share');
 function ui(){
  class El{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;this.nodeType=tag==='#text'?3:1;this.tagName=tag.toUpperCase();const styles=new Set();this.classList={add:name=>styles.add(name),remove:name=>styles.delete(name),toggle:(name,on)=>on?styles.add(name):styles.delete(name),contains:name=>styles.has(name)};}
@@ -97,8 +99,8 @@ test('Create Topic opens a separate conversation and its composer sends to that 
 test('A message can be edited in place and Share passes a member-only link, not the text',async()=>{
  const x=ui();x.window.location.search='?topic='+topic;
  x.window.AuroChatroom.bind(x.root);await flush();
- const row=x.list.children[0],actions=row.children[2],share=actions.children[0],edit=actions.children[1];
- assert.equal(share.textContent,'Share');assert.equal(edit.textContent,'Edit');assert.equal(actions.children[2].textContent,'Delete');
+ const row=x.list.children[0],actions=row.children[2],share=shareButton(x),edit=editButton(x);
+ assert.equal(share.textContent,'Share');assert.equal(edit.textContent,'Edit');assert.deepEqual(actions.children.map(n=>n.textContent),['Delete']);
  share.onclick();
  const dialog=x.document.body.children[0],controls=dialog.children[3];await controls.children[1].onclick();
  assert.equal(x.navigator.sent.url,'https://www.auronet2.com/chatroom/?topic='+topic+'&message='+id);
@@ -127,7 +129,7 @@ test('Editing shows a labelled emoji picker bound to the message text, not react
  const x=ui();x.window.location.search='?topic='+topic;
  x.window.AuroChatroom.bind(x.root);await flush();
  x.field.value='Unsent new message';
- const row=x.list.children[0];row.children[2].children[1].onclick();
+ const row=x.list.children[0];editButton(x).onclick();
  const form=row.querySelector('.chatroom-edit'),field=row.querySelector('.chatroom-message-text');
  const [boundForm,boundField,insert]=x.emoji[1];
  assert.equal(boundForm,form);assert.equal(boundField,field);
@@ -284,7 +286,7 @@ test('Create and edit accept more than 1,000 characters with a counter and prese
  x.window.AuroChatroom.bind(x.root);await flush();
  assert.match(x.count.textContent,/0 \/ 3,000 characters/);
  assert.doesNotMatch(x.window.AuroChatroom.markup(),/name="text"[^>]+maxlength/);
- const row=x.list.children[0];row.children[2].children[1].onclick();
+ const row=x.list.children[0];editButton(x).onclick();
  const form=row.querySelector('.chatroom-edit'),controls=form.querySelector('.chatroom-action'),field=row.querySelector('.chatroom-message-text'),save=controls.children[0],counter=controls.lastChild;
  assert.equal(field.attrs['aria-describedby'],counter.id);
  assert.equal(field.maxLength,undefined);
@@ -420,7 +422,7 @@ test('Bold and Underline sit above the sent messages and work there without send
  x.item.text='The PTDC Maze\n\nDiscussion';x.window.AuroChatroom.bind(x.root);await flush();
  assert.equal(x.historyFormat.hidden,false);
  const row=x.list.children[0],controls=x.historyFormat.children[0];
- assert.deepEqual(controls.children.map(c=>c.textContent),['Bold','Underline']);
+ assert.deepEqual(controls.children.map(c=>c.textContent),['Bold','Underline','Edit']);
  const clear=selectPostedText(x.document,row.children[1],0,'The PTDC Maze'.length),bold=controls.children[0];
  bold.onpointerdown(needsSubmit);clear();await bold.onclick({detail:1});
  assert.equal(row.querySelector('.chatroom-edit'),undefined);
@@ -433,7 +435,7 @@ test('Bold and Underline sit above the sent messages and work there without send
 test('Edit makes the original post visually editable and saves only when asked',async()=>{
  const x=ui();x.window.location.search='?topic='+topic;x.item.text='**The PTDC Maze**\n\nOriginal paragraph';
  x.window.AuroChatroom.bind(x.root);await flush();
- const row=x.list.children[0],body=row.querySelector('.chatroom-message-text'),opener=row.querySelector('.chatroom-message-actions').children[1];
+ const row=x.list.children[0],body=row.querySelector('.chatroom-message-text'),opener=editButton(x);
  opener.onclick();
  const form=row.querySelector('.chatroom-edit'),toolbar=row.querySelector('.chatroom-inline-tools');
  assert.equal(row.querySelector('.chatroom-message-text'),body);
@@ -456,7 +458,7 @@ test('Cancel inline editing restores the original formatted post without saving'
  const x=ui();x.window.location.search='?topic='+topic;x.item.text='**The PTDC Maze**';
  x.window.AuroChatroom.bind(x.root);await flush();
  const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
- row.querySelector('.chatroom-message-actions').children[1].onclick();
+ editButton(x).onclick();
  body.textContent='Not saved';
  row.querySelector('.chatroom-edit').querySelector('.chatroom-action').children[1].onclick();
  assert.equal(body.textContent,'The PTDC Maze');assert.equal(body.children[0].tag,'strong');
@@ -468,7 +470,7 @@ test('Inline editing keeps paragraph breaks, and clipboard HTML is pasted only a
  const x=ui();x.window.location.search='?topic='+topic;
  x.window.AuroChatroom.bind(x.root);await flush();
  const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
- row.querySelector('.chatroom-message-actions').children[1].onclick();
+ editButton(x).onclick();
  const div=x.document.createElement('div'),blank=x.document.createElement('div'),end=x.document.createElement('div');
  div.textContent='First paragraph';blank.append(x.document.createElement('br'));end.textContent='Second paragraph';
  body.replaceChildren(div,blank,end);
@@ -485,9 +487,34 @@ test('A rejected inline save leaves the written draft in the same message bubble
  x.window.AuroChatroom.bind(x.root);await flush();
  const request=x.window.AuroSecurity.request;x.window.AuroSecurity.request=async(path,options)=>{if(options?.method==='PUT')throw Error('This message already changed.');return request(path,options);};
  const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
- row.querySelector('.chatroom-message-actions').children[1].onclick();
+ editButton(x).onclick();
  body.textContent='My unsaved edit';
  const form=row.querySelector('.chatroom-edit');await form.onsubmit(needsSubmit);
  assert.equal(body.contentEditable,'true');assert.equal(body.textContent,'My unsaved edit');
  assert.match(form.lastChild.textContent,/already changed/);
+});
+
+
+test('The far-right toolbar actions operate on the chosen message and never edit another member’s post',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ const newest='1796880000100-33333333-3333-4333-8333-333333333333',peer='1796880000200-44444444-4444-4444-8444-444444444444',items=[
+  x.item,{...x.item,id:newest,text:'My other message'},{...x.item,id:peer,text:'Their message',mine:false,canRemove:false}
+ ];
+ const prior=x.window.AuroSecurity.request;x.window.AuroSecurity.request=async(path,options)=>path==='/api/chatroom?topic='+topic?{messages:items}:prior(path,options);
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const [first,second,theirs]=x.list.children,edit=editButton(x),share=shareButton(x);
+ assert.equal(x.historyFormat.children[0].lastChild,edit);assert.equal(x.format.children[0].lastChild,share);
+ const css=readFileSync('web/chatroom.css','utf8');assert.match(css,/\.chatroom-message-toolbar-action\{[^}]*margin-inline-start:auto;[^}]*margin-inline-end:\.25rem/);
+ edit.onclick();share.onclick();assert.equal(x.document.body.children.length,0);assert.equal(first.querySelector('.chatroom-edit'),undefined);
+ theirs.onclick({target:theirs.children[1]});
+ assert.equal(theirs.classList.contains('chatroom-action-target'),true);
+ edit.onclick();assert.equal(theirs.querySelector('.chatroom-edit'),undefined);assert.equal(first.querySelector('.chatroom-edit'),undefined);
+ share.onclick();let dialog=x.document.body.children[0];
+ await dialog.children[3].children[1].onclick();
+ assert.equal(new URL(x.navigator.sent.url).searchParams.get('message'),peer);
+ dialog.close();
+ second.onclick({target:second.children[1]});
+ edit.onclick();assert.equal(second.querySelector('.chatroom-message-text').contentEditable,'true');
+ assert.equal(first.querySelector('.chatroom-message-text').contentEditable,undefined);
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
 });

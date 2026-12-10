@@ -173,7 +173,8 @@
   let topic=opening?.get('topic')||'',target=opening?.get('message')||'';
   let alias=!topicPattern.test(topic)&&aliasPattern.test(topic)?topic:'';
   if(!topicPattern.test(topic))topic='';if(!idPattern.test(target))target='';
-  let current=[],loaded=false,loading=false,sending=false,creating=false,version=0,poll=0,topicRequest=0,pollFailed=false,stopped=false,ticks=0,sharedOpened=false,filterSignature='';
+  let current=[],loaded=false,loading=false,sending=false,creating=false,version=0,poll=0,topicRequest=0,pollFailed=false,stopped=false,ticks=0,sharedOpened=false,filterSignature='',actionMessage='';
+  let editAction=null,shareAction=null;
   const rows=new Map(),drafts=new Map(),filterButtons=new Map();
   let topics=new Map([['','General']]),topicMeta=new Map();
   const photos=new Map();
@@ -343,7 +344,7 @@
    for(const part of [...replacements].reverse())draft=draft.slice(0,part.start)+part.insert+draft.slice(part.stop);
    if(chatText(draft).length>maxText){show('This message is too close to the length limit to add formatting.');return true;}
    const {id,editedAt}=record.item,scope=topic;
-   record.formatting=true;if(record.editOpener)record.editOpener.disabled=true;
+   record.formatting=true;paintActionMessages();
    show('Applying formatting…');
    return (async()=>{
     const current=()=>active()&&topic===scope&&rows.get(id)===record;
@@ -355,7 +356,7 @@
      if(same)restorePostedSelection(record.body,from,to);
      show(label+' applied.');
     }catch(error){if(current())show(error.message||'Could not apply formatting.');}
-    finally{record.formatting=false;if(record.editOpener&&!record.editor)record.editOpener.disabled=false;}
+    finally{record.formatting=false;paintActionMessages();}
    })();
   }
   function findFormatTarget(){
@@ -374,6 +375,41 @@
     return applySelectedFormat(picked,mark,show)||fallback();
    };
   }
+  function chooseActionMessage(record){
+   if(!record||rows.get(record.item.id)!==record)return;
+   actionMessage=record.item.id;paintActionMessages();
+  }
+  function paintActionMessages(){
+   if(!rows.has(actionMessage))actionMessage='';
+   for(const record of rows.values())record.row.classList.toggle('chatroom-action-target',rows.size>1&&record.item.id===actionMessage);
+   if(editAction)editAction.disabled=stopped||[...rows.values()].some(r=>r.editor||r.formatting);
+   if(shareAction)shareAction.hidden=stopped||!rows.size;
+  }
+  list.onkeydown=event=>{
+   if(!['ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.ctrlKey||event.metaKey)return;
+   const candidates=[...rows.values()];
+   if(event.target!==list&&!candidates.some(r=>r.row===event.target))return;
+   const index=event.target===list?candidates.findIndex(r=>r.item.id===actionMessage):candidates.findIndex(r=>r.row===event.target);
+   if(!candidates.length)return;
+   const next=candidates[Math.max(0,Math.min(candidates.length-1,index+(event.key==='ArrowUp'?-1:1)))];
+   event.preventDefault();chooseActionMessage(next);next.row.focus({preventScroll:true});next.row.scrollIntoView({block:'nearest'});
+  };
+  function bindMessageAction(control,eligible,missing,run,show){
+   let pressed=null;
+   const capture=event=>{pressed=readPostedSelection()?.record||pressed;event.preventDefault();};
+   control.onpointerdown=event=>{pressed=null;capture(event);};
+   control.onmousedown=capture;
+   control.onpointercancel=()=>{pressed=null;};
+   control.onclick=event=>{
+    if(stopped||control.disabled||control.hidden)return;
+    const selected=readPostedSelection()?.record||(event?.detail?pressed:null)||rows.get(actionMessage);
+    pressed=null;
+    const candidates=[...rows.values()].filter(eligible);
+    const record=selected?(candidates.includes(selected)?selected:null):(candidates.length===1?candidates[0]:null);
+    if(!record){show(missing);return;}
+    chooseActionMessage(record);show('');return run(record);
+   };
+  }
   function wireHistoryFormatting(host){
    if(!host)return;
    const controls=make('div',undefined,'chatroom-format-tools'),bold=button('Bold','chatroom-format-button chatroom-format-bold'),underline=button('Underline','chatroom-format-button chatroom-format-underline'),status=make('span',undefined,'chatroom-format-status');
@@ -381,7 +417,10 @@
    status.setAttribute('role','status');status.hidden=true;
    const show=value=>{status.textContent=value;status.hidden=!value;};
    for(const [control,mark] of [[bold,'**'],[underline,'__']])bindStyleButton(control,mark,true,()=>show('Select text in one of your sent messages first.'),show);
-   controls.append(bold,underline);host.append(controls,status);
+   editAction=button('Edit','chatroom-format-button chatroom-message-toolbar-action');
+   editAction.setAttribute('aria-label','Edit selected message');
+   bindMessageAction(editAction,record=>record.item.mine&&!!record.item.text,'Select one of your messages to edit it.',record=>edit(record,editAction),show);
+   controls.append(bold,underline,editAction);host.append(controls,status);
   }
   function wireFormatting(host,text,feedback){
    if(!host)return ()=>{};
@@ -424,6 +463,12 @@
      commit(start,end,insertion,caret,caret);return true;
     });
    };
+   if(text===field){
+    shareAction=button('Share','chatroom-format-button chatroom-message-toolbar-action');
+    shareAction.setAttribute('aria-label','Share selected message');shareAction.setAttribute('aria-haspopup','dialog');shareAction.hidden=true;
+    bindMessageAction(shareAction,()=>true,'Select a message to share it.',record=>showShare(record.item,topic,shareAction),show);
+    controls.append(shareAction);
+   }
    paint();return paint;
   }
   function askChatLink(opener,field,selected,insert){
@@ -535,7 +580,7 @@
    };
    const close=()=>{
     record.editor=null;record.styleInline=record.captureInlineSelection=null;row.classList.remove('chatroom-is-editing');toolbar.remove();editor.remove();resetBody();
-    opener.disabled=false;if(opener.isConnected)opener.focus();
+    paintActionMessages();if(opener.isConnected)opener.focus({preventScroll:true});
    };
    const handleKey=event=>{
     if(event.key==='Escape'&&!saving&&!document.querySelector('.chatroom-link-dialog')){event.preventDefault();close();return;}
@@ -561,8 +606,10 @@
    const row=make('li',undefined,item.mine?'chatroom-mine':''),head=make('div',undefined,'chatroom-meta'),time=make('time',clock.format(new Date(item.at))),edited=make('span','Edited','chatroom-edited'),body=make('div',undefined,'chatroom-message-text'),actions=make('div',undefined,'chatroom-message-actions');
    time.dateTime=new Date(item.at).toISOString();edited.hidden=!item.editedAt;row.tabIndex=-1;
    head.append(make('strong',item.mine?'You':item.author),time,edited);const record={row,body,edited,item,offsets:[]};renderChatText(body,item.text,record.offsets);row.append(head,body);
-   const share=button('Share','chatroom-text-action');share.setAttribute('aria-haspopup','dialog');share.onclick=()=>showShare(record.item,scope,share);actions.append(share);
-   if(item.mine&&item.text){const opener=button('Edit','chatroom-text-action');opener.onclick=()=>edit(record,opener);record.editOpener=opener;actions.append(opener);}
+   row.onclick=event=>{
+    if(!event.target?.closest?.('button,a,input,textarea,form,details,[contenteditable=true]'))chooseActionMessage(record);
+   };
+   row.onfocus=()=>chooseActionMessage(record);
    if(item.canRemove){
     const remove=button(item.mine?'Delete':'Remove','chatroom-remove');
     remove.setAttribute('aria-label',(item.mine?'Delete your message':'Remove message by '+item.author));
@@ -606,7 +653,7 @@
     }
     if(record.row===before)before=before.nextElementSibling;else list.insertBefore(record.row,before);
    }
-   current=items;
+   current=items;paintActionMessages();
    if(empty)empty.hidden=!loaded||items.length>0;
    if(historyFormat){historyFormat.hidden=stopped||!items.some(item=>item.mine&&item.text);if(historyFormat.lastChild){historyFormat.lastChild.hidden=true;historyFormat.lastChild.textContent='';}}
    if(stick)list.scrollTop=list.scrollHeight;
@@ -637,7 +684,7 @@
    if(sending){say('Wait for your message to finish sending.');return;}
    alias='';
    if(next===topic){paintTopicFilters();void refresh();return;}
-   drafts.set(topic,field.value);topic=next;target='';sharedOpened=false;field.value=drafts.get(topic)||'';
+   drafts.set(topic,field.value);actionMessage='';topic=next;target='';sharedOpened=false;field.value=drafts.get(topic)||'';
    coverDraft=null;coverSequence++;coverBusy=false;sayCover('');
    version++;poll++;loading=false;loaded=false;paint([]);paintPhoto();paintTopicFilters();
    const nextPath='/chatroom/'+query(topic);

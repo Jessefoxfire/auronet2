@@ -152,3 +152,9 @@
 .chatroom-message-text[contenteditable=true]{min-height:2.75rem;padding:.46rem .55rem;border:1px solid #97b9a8;border-radius:8px;background:#fff;cursor:text}
 .chatroom-message-text[contenteditable=true]:focus-visible{outline:2px solid #2d6454;outline-offset:1px}
 .chatroom-messages .chatroom-is-editing>.chatroom-message-actions{display:none}
+
+.chatroom-history-format .chatroom-format-tools{width:100%}
+.chatroom-format-tools .chatroom-message-toolbar-action{margin-inline-start:auto;margin-inline-end:.25rem;min-width:4.4rem;padding-inline:.85rem}
+.chatroom-format-tools .chatroom-message-toolbar-action[hidden],.chatroom-message-actions:empty{display:none}
+.chatroom-format-tools .chatroom-message-toolbar-action:disabled{opacity:.65;cursor:not-allowed}
+.chatroom-messages li.chatroom-action-target{box-shadow:inset 0 0 0 2px #8eb8aa}
