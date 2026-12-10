@@ -175,3 +175,15 @@ test('An empty topic offers a first-message prompt without inserting any message
  x.startChat.onclick();assert.equal(x.field.focused,true);
  assert.equal(x.calls.some(call=>call.opts?.method),false);
 });
+
+
+test('Create Topic keeps its accessible dark label instead of inheriting the global white button text',()=>{
+ const x=ui(),css=readFileSync('web/chatroom.css','utf8');
+ const button=x.window.AuroChatroom.markup().match(/<button[^>]+chatroom-create-topic[^>]*>/)?.[0];
+ assert.match(button,/class="chatroom-create-topic"/);
+ assert.doesNotMatch(button,/local-action/);
+ const style=css.match(/\.chatroom \.chatroom-create-topic\{([^}]+)\}/)?.[1];
+ const fg=style.match(/;color:(#[0-9a-f]{6})/)?.[1],bg=style.match(/;background:(#[0-9a-f]{6})/)?.[1];
+ const luma=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+ assert.ok((luma(bg)+.05)/(luma(fg)+.05)>7,'strong contrast against the pale background');
+});
