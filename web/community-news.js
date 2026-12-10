@@ -2,6 +2,37 @@
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const admin=()=>window.AuroSecurity?.session?.role==='Admin';
  const pageSize=10;
+ const localDate=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
+ const sentenceTools=typeof Intl.Segmenter==='function'?new Intl.Segmenter('en',{granularity:'sentence'}):null;
+ const storyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+ const priority=post=>post.priority==='Urgent'?2:post.priority==='Top story'?1:0;
+ const dateOf=post=>Number(post.publishedAt||post.updatedAt)||0;
+ const tidy=text=>String(text||'').replace(/\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/g,'$1').replace(/https?:\/\/[^\s)]+/g,'').replace(/^\s*(?:#{1,6}\s+|[-*]\s+)/gm,'').replace(/\*\*|__/g,'').replace(/\s+/g,' ').trim();
+ const punctuate=value=>/[.!?…][”’"')\]]*$/.test(value)?value:value+'.';
+ function oneSentence(post){
+  const title=tidy(post.title);
+  for(const block of [post.summary,...String(post.body||'').split(/\n\s*\n/)]){
+   const text=tidy(block).replace(/^(?:(?:dear(?:\s+[^,.:]+)?|hello everyone|namaste|friends)[,!:]\s*)/i,'');
+   if(!text||/^(?:source|editor(?:'s)? note)\s*:/i.test(text))continue;
+   const sentence=(sentenceTools?[...sentenceTools.segment(text)][0]?.segment:text.match(/^.*?[.!?](?=\s+[A-Z]|$)/)?.[0]||text||'').trim();
+   if(sentence.length>=24&&sentence.length<=300&&sentence.toLocaleLowerCase().replace(/[.!?]$/,'')!==title.toLocaleLowerCase().replace(/[.!?]$/,''))return punctuate(sentence);
+  }
+  return punctuate(title);
+ }
+ function rundownMarkup(posts,now=Date.now()){
+  const eligible=posts.filter(post=>post?.visibility==='Public'&&post.status==='Published'&&['News','Announcement'].includes(post.type)&&storyId.test(post.id||'')&&tidy(post.title)&&dateOf(post)>0&&dateOf(post)<=now);
+  if(!eligible.length)return '';
+  const today=eligible.filter(post=>localDate.format(dateOf(post))===localDate.format(now));
+  const ranked=(today.length?today:eligible).sort((a,b)=>today.length?priority(b)-priority(a)||dateOf(b)-dateOf(a):dateOf(b)-dateOf(a)||priority(b)-priority(a));
+  const seen=new Set(),stories=[];
+  for(const post of ranked){
+   const title=tidy(post.title).toLocaleLowerCase(),key=title.normalize('NFKC');
+   if(seen.has(key))continue;
+   seen.add(key);stories.push(post);if(stories.length===3)break;
+  }
+  return '<section class="daily-news-rundown" aria-labelledby="daily-news-heading"><h2 id="daily-news-heading">'+(today.length?'Today’s top stories':'Latest top stories')+'</h2><ul>'+stories.map(post=>'<li><a href="/posts/'+post.id+'/">'+esc(oneSentence(post))+'</a></li>').join('')+'</ul></section>';
+ }
+
  const newsRows=posts=>posts.map(post=>row({...post,authorUrl:post.source?.website||''})).join('');
  function sourceMarkup(source){return `<div class="news-source-profile">${source.image?`<img src="${esc(source.image)}" alt="" width="44" height="44">`:`<span class="news-source-initial" aria-hidden="true">${esc(source.name.slice(0,1).toUpperCase())}</span>`}<div>${source.website?`<a href="${esc(source.website)}" target="_blank" rel="noopener noreferrer" data-external>${esc(source.name)}</a>`:`<strong class="news-source-name">${esc(source.name)}</strong>`}<p>${esc(source.description)}</p></div></div>`;}
  function markup(posts){return `<section class="community-news" data-community-news aria-labelledby="community-news-heading"><header><div><span class="eyebrow">FROM OUR COMMUNITY SOURCES</span><h2 id="community-news-heading">News &amp; Announcements</h2></div>${admin()?'<div class="community-news-tools"><button type="button" data-news-sources>Sources</button><button type="button" data-post-news>Post news</button><a href="/admin/paste-publish/?type=News">Paste &amp; publish</a>'+(window.AuroSecurity.session?.isOwner?'<a href="/admin/email-stories/">Suggested stories</a>':'')+'</div>':''}</header>${posts.length?'<div class="posts-list community-news-list" id="community-news-list">'+newsRows(posts.slice(0,pageSize))+'</div>':'<p class="community-news-empty">No news or announcements published yet.'+(admin()?' Create a source, then post your first update.':'')+'</p>'}<div class="list-footer community-news-footer"><span data-news-pagination-status role="status">${posts.length?`Showing ${Math.min(pageSize,posts.length)} of ${posts.length} posts`:''}</span><div class="community-news-list-actions">${posts.length>pageSize?'<button type="button" class="show-more" data-previous-news aria-controls="community-news-list">Show Previous Posts</button>':''}<button type="button" class="show-more" data-open-unified-search data-search-start-filter="posts" aria-haspopup="dialog">Search Posts</button></div></div></section>`;}
@@ -47,5 +78,5 @@
   form.onsubmit=async event=>{event.preventDefault();if(busy)return;busy=true;button.disabled=true;button.textContent='Publishing…';status.textContent='';try{const fields=await media.values(),result=await window.AuroSecurity.request('/api/admin/source-news',{method:'POST',data:{sourceId:select.value,title:form.elements.title.value.trim(),body:form.elements.body.value.trim(),...fields}});window.applyManagedPost(result.post);node.close();}catch(error){status.textContent=error.message;button.disabled=false;button.textContent='Publish news';}finally{busy=false;}};
   node.addEventListener('cancel',event=>{if(busy)event.preventDefault();});node.querySelector('[data-close]').onclick=()=>{if(!busy)node.close();};
  }
- window.AuroCommunityNews={markup,bind,sourceMarkup,openSources};
+ window.AuroCommunityNews={markup,rundownMarkup,bind,sourceMarkup,openSources};
 })();

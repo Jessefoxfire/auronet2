@@ -131,6 +131,8 @@ test('The Chatroom header uses the protected community photo, with a face-centre
  assert.match(markup,/src="\/chatroom\/community-photo-v1\.jpg"/);
  assert.match(markup,/alt="Adults and children celebrating together outdoors/);
  assert.match(markup,/<feComponentTransfer>/);
- assert.match(css,/object-fit:cover;object-position:50% 58%;filter:url\(#chatroom-colour-grade\)/);
+ assert.match(css,/object-fit:cover;object-position:50% 56%;filter:url\(#chatroom-colour-grade\)/);
+ assert.match(css,/\.chatroom-banner-photo\{position:absolute;z-index:-2;inset:0/);
+ assert.match(css,/\.chatroom-page-heading::before\{[^}]+linear-gradient/);
  assert.match(nav,/name==='chatroom'[^\n]*AuroChatroom\.bannerMarkup/);
 });

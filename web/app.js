@@ -73,8 +73,15 @@ function render() {
  $$('.scope-tab').forEach(button=>{const selected=button.dataset.scope===state.scope;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));});
  $$('.feed-tabs button').forEach(button=>{const selected=button.dataset.tab===state.tab;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;});
  panel.setAttribute('aria-labelledby','tab-'+state.tab);
- const caption=$('[data-feed-query-caption]');caption.textContent=state.query?'Post results for “'+state.query+'”':'';
- $('[data-feed-query-summary]').hidden=!state.query;
+ const latest=state.tab==='latest',publicBoard=state.scope==='public',filtered=state.filter!=='all'||!!state.query;
+ const caption=$('[data-feed-query-caption]');caption.textContent=state.query?'Post results for “'+state.query+'”':filtered?state.filter+' posts':'';
+ $('[data-feed-query-summary]').hidden=!filtered;
+ $('[data-private-post-filters]').hidden=publicBoard||!latest;
+ const rundown=$('[data-daily-rundown]'),rundownHtml=publicBoard&&latest&&!filtered?window.AuroCommunityNews?.rundownMarkup(data.news||[])||'':'';
+ if(rundown){
+  rundown.hidden=!rundownHtml;
+  if(rundown.innerHTML!==rundownHtml)rundown.innerHTML=rundownHtml;
+ }
  $('#type-filter').value=state.filter;
  $('#feed-eyebrow').textContent=state.scope==='private'?'YOUR GROUPS, YOUR COMMUNITY':'THE COMMUNITY BOARD';
  document.title=(state.scope==='private'?'Home — Private':state.tab==='hot'?'Hot Topics':state.tab==='comments'?'Latest Comments':'Home')+' | Auronet2';
@@ -121,7 +128,7 @@ $('.feed-tabs').addEventListener('keydown',event=>{
  let next;if(event.key==='ArrowRight')next=(index+1)%buttons.length;else if(event.key==='ArrowLeft')next=(index+buttons.length-1)%buttons.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else return;
  event.preventDefault();buttons[next].click();buttons[next].focus();
 });
-$('[data-clear-feed-query]').addEventListener('click',()=>{setState({query:''});$('.header-search').focus();});
+$('[data-clear-feed-query]').addEventListener('click',()=>{setState({query:'',filter:'all'});$('.header-search').focus();});
 $('#type-filter').addEventListener('change',event=>setState({filter:event.target.value,tab:'latest'}));
 $$('[data-filter]').forEach(button=>button.addEventListener('click',event=>{event.preventDefault();setState({filter:button.dataset.filter,tab:'latest',scope:'public',query:''});$('#main-nav').classList.remove('expanded');$('.nav-toggle').setAttribute('aria-expanded','false');$('.nav-toggle').setAttribute('aria-label','Show navigation');$('#main').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}));
 panel.addEventListener('click',event=>{

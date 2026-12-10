@@ -24,3 +24,12 @@
 .community-news-list .post-row>.post-badge{flex:0 0 auto;margin:0;padding:3px 6px;font-size:11px;line-height:1.3}
 @media(max-width:1100px){.community-news-list .post-author{flex-basis:115px;max-width:115px}.community-news-list .post-row,.community-news-list .post-row.has-post-thumbnail{gap:9px;padding:7px 11px}.community-news-list .post-info-copy{gap:9px}}
 @media(max-width:760px){.community-news-list .post-row,.community-news-list .post-row.has-post-thumbnail{gap:8px;padding:7px 10px;min-height:44px}.community-news-list .post-author{position:relative;flex:0 0 26px;max-width:26px;gap:0}.community-news-list .post-author .group-initial{flex-basis:26px;width:26px;height:26px;min-width:26px}.community-news-list .post-author>span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.community-news-list .post-info-copy{gap:7px}.community-news-list .post-title{font-size:14px}.community-news-list .post-date{font-size:11px}.community-news-list .post-row-meta{gap:6px}.community-news-list .post-activity{gap:4px}.community-news-list .post-row>.post-thumbnail{flex-basis:26px;width:26px;height:26px;min-width:26px;min-height:26px}}
+
+.daily-news-slot{margin:17px 0 23px;min-width:0}
+.daily-news-rundown{padding:14px 16px;border:1px solid #dce7ef;border-radius:13px;background:#f8fbfe}
+.daily-news-rundown h2{margin:0 0 8px;font-size:1rem;line-height:1.25;color:#314f6b}
+.daily-news-rundown ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px 18px;margin:0;padding:0;list-style:none}
+.daily-news-rundown li{min-width:0;border-inline-start:2px solid #b7d6ce;padding-inline-start:10px}
+.daily-news-rundown a{display:block;color:#29567a;font-size:.9rem;line-height:1.48;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+.daily-news-rundown a:hover,.daily-news-rundown a:focus-visible{color:#1b4840;text-decoration-thickness:2px}
+@media(max-width:760px){.daily-news-rundown{padding:13px 14px}.daily-news-rundown ul{grid-template-columns:1fr}.daily-news-rundown li+li{margin-top:3px}}

@@ -21,3 +21,46 @@ test('News uses compact source-attributed rows with thumbnails and no full-story
  const source=fs.readFileSync('web/app.js','utf8').split('function empty(')[0],context={document:{querySelector(){return {};},querySelectorAll(){return [];}},window:{AuroSecurity:{session:{role:'Admin'}}}};vm.runInNewContext(source,context);vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
  const html=context.window.AuroCommunityNews.markup([{id:'news-id',title:'A headline',body:'Keep this long body inside the article.',type:'News',image:'/post-media/photo.jpg',date:'25 Nov 2026',url:'/posts/news-id/',author:'Community Updates',source:{website:'https://example.test/'},authorAvatar:{src:'/post-media/logo.jpg'}}]);assert.match(html,/class="post-row has-post-thumbnail"/);assert.match(html,/class="post-thumbnail"/);assert.match(html,/Community Updates/);assert.match(html,/href="https:\/\/example.test\/"/);assert.ok(!html.includes('Keep this long body'));assert.ok(!html.includes('community-news-photo'));assert.match(html,/data-post-news/);
 });
+
+
+function todayFeed(){
+ const context={window:{},Intl,Date};
+ vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
+ const time=Date.parse('2026-12-10T01:30:00Z'),today=Date.parse('2026-12-09T18:30:00Z');
+ const story=(n,fields={})=>({id:n.toString(16).padStart(8,'0')+'-1234-4321-9234-111111111111',title:'Headline '+n,type:'News',status:'Published',visibility:'Public',updatedAt:today+n*1000,body:'Community members can follow the new collection schedule. This second sentence must stay out.',...fields});
+ return {story,time,today,render:context.window.AuroCommunityNews.rundownMarkup};
+}
+
+test('Today’s rundown ranks published news by editorial priority and one-sentence summaries in Auroville time',()=>{
+ const {story,time,today,render}=todayFeed();
+ const input=[
+  story(2,{type:'Announcement',summary:'The café reopens on Sunday. No later sentence.'}),
+  story(4,{priority:'Urgent',updatedAt:today-1,title:'Yesterday’s urgent story'}),
+  story(5,{visibility:'Private',title:'Private content must stay private'}),
+  story(9,{priority:'Top story',publishedAt:today+800,summary:'The workshop moves to the new venue. Read on for more.'}),
+  story(22,{status:'Draft',title:'unpublished material'}),
+  story(3,{priority:'Urgent',body:'Dear friends, The gate opens at 9 am. More context follows.'}),
+  story(10,{type:'Discussion',title:'Unrelated discussion'}),
+  story(13,{priority:'Urgent',updatedAt:time+1000,title:'Scheduled in the future'}),
+ ];
+ const output=render(input,time);
+ assert.match(output,/Today’s top stories/);
+ assert.ok(output.indexOf('The gate opens')<output.indexOf('The workshop moves'));
+ assert.ok(output.indexOf('The workshop moves')<output.indexOf('The café reopens'));
+ assert.match(output,new RegExp('/posts/'+input[3].id+'/'));
+ assert.doesNotMatch(output,/Yesterday|No later|More context|Read on for|unpublished|Private content|Unrelated|Scheduled in the future/);
+ assert.equal((output.match(/<li>/g)||[]).length,3);
+});
+test('Recent stories are labelled honestly on days without news; duplicates and untrusted markup stay out',()=>{
+ const {story,time,today,render}=todayFeed();
+ const output=render([story(1,{title:'Recent news',updatedAt:today-1,summary:'A notice <em>cannot be injected</em> here.'}),story(2,{title:'Recent news',updatedAt:today-100}),story(3,{title:'Wrong link',id:'https://attacker.example/',updatedAt:today-200})],time);
+ assert.match(output,/Latest top stories/);
+ assert.doesNotMatch(output,/<em>|attacker\.example/);
+ assert.match(output,/&lt;em&gt;cannot be injected&lt;\/em&gt;/);
+ assert.equal((output.match(/<li>/g)||[]).length,1);
+ assert.equal(render([],time),'');
+ const home=fs.readFileSync('web/index.html','utf8'),app=fs.readFileSync('web/app.js','utf8');
+ assert.match(home,/data-private-post-filters hidden/);
+ assert.match(home,/data-daily-rundown hidden/);
+ assert.match(app,/publicBoard&&latest&&!filtered\?window\.AuroCommunityNews\?\.rundownMarkup/);
+});
