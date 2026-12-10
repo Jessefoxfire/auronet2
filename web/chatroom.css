@@ -141,3 +141,9 @@
 .chatroom-messages li p a,.chatroom-format-preview a{color:#184f74;text-decoration:underline;text-underline-offset:.13em}
 .chatroom-link-dialog form>button{margin-right:.45rem}
 .chatroom-link-dialog form>p:not(:empty){margin-bottom:.55rem}
+
+.chatroom-history-format{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.5rem var(--chatroom-content-inset);border-bottom:1px solid #e2ede8;background:#fbfdfc}
+.chatroom-history-format[hidden],.chatroom-history-format [hidden],.chatroom-format-feedback [hidden],.chatroom-format-feedback:empty{display:none}
+.chatroom-format-feedback{min-width:0}
+.chatroom-format-feedback:not(:has(.chatroom-format-preview:not([hidden]),.chatroom-format-status:not([hidden]))){display:none}
+.chatroom-history-format .chatroom-format-status{margin:0}

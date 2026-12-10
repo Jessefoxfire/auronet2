@@ -128,7 +128,7 @@
  }
  const chatIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 2v-4a7.5 7.5 0 0 1 5-13h3.5a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M8 9h8M8 13h5"/></svg>';
  function markup(){
-  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> Create Topic</button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required placeholder="What would you like to discuss?"><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header"><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-topic-media" data-chatroom-topic-media hidden><img data-topic-cover alt="Topic banner" decoding="async" hidden><div class="chatroom-topic-cover-controls" data-cover-controls hidden>'+inputMedia('cover')+'<button type="button" class="chatroom-media-button" data-cover-pick>Add banner</button><div class="chatroom-media-preview" data-cover-preview hidden><img alt="New banner preview" decoding="async"><button type="button" class="chatroom-media-button" data-cover-save>Save banner</button><button type="button" class="chatroom-media-button" data-cover-cancel>Cancel</button></div><p data-cover-status role="status" hidden></p></div></div><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><textarea id="chatroom-text" name="text" rows="2" aria-describedby="chatroom-compose-count" placeholder="Write a message…"></textarea><div class="chatroom-format" data-chat-format></div>'+inputMedia('chat-photo')+'<div class="chatroom-media-preview" data-chat-photo-preview hidden><img alt="Attached image preview" decoding="async"><button type="button" class="chatroom-media-button" data-chat-photo-remove>Remove photo</button></div><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<button type="button" class="chatroom-media-button" data-chat-photo-pick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/></svg>Add photo</button><span id="chatroom-compose-count" class="chatroom-count" data-chatroom-count></span></div></form></section></section>';
+  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> Create Topic</button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required placeholder="What would you like to discuss?"><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header"><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-topic-media" data-chatroom-topic-media hidden><img data-topic-cover alt="Topic banner" decoding="async" hidden><div class="chatroom-topic-cover-controls" data-cover-controls hidden>'+inputMedia('cover')+'<button type="button" class="chatroom-media-button" data-cover-pick>Add banner</button><div class="chatroom-media-preview" data-cover-preview hidden><img alt="New banner preview" decoding="async"><button type="button" class="chatroom-media-button" data-cover-save>Save banner</button><button type="button" class="chatroom-media-button" data-cover-cancel>Cancel</button></div><p data-cover-status role="status" hidden></p></div></div><div class="chatroom-history-format" data-chat-history-format hidden></div><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><div class="chatroom-format" data-chat-format></div><textarea id="chatroom-text" name="text" rows="2" aria-describedby="chatroom-compose-count" placeholder="Write a message…"></textarea><div class="chatroom-format-feedback" data-chat-format-feedback></div>'+inputMedia('chat-photo')+'<div class="chatroom-media-preview" data-chat-photo-preview hidden><img alt="Attached image preview" decoding="async"><button type="button" class="chatroom-media-button" data-chat-photo-remove>Remove photo</button></div><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<button type="button" class="chatroom-media-button" data-chat-photo-pick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/></svg>Add photo</button><span id="chatroom-compose-count" class="chatroom-count" data-chatroom-count></span></div></form></section></section>';
  }
  function bind(root){
   if(!root||root.dataset.chatroomBound)return;
@@ -161,7 +161,9 @@
    const {blob}=await window.AuroMarketplace.preparePhoto(file);
    return {blob,src:await mediaData(blob)};
   }
-  const count=form.querySelector('[data-chatroom-count]'),paintFormat=wireFormatting(form.querySelector('[data-chat-format]'),field);
+  const historyFormat=root.querySelector('[data-chat-history-format]');
+  wireHistoryFormatting(historyFormat);
+  const count=form.querySelector('[data-chatroom-count]'),paintFormat=wireFormatting(form.querySelector('[data-chat-format]'),field,form.querySelector('[data-chat-format-feedback]'));
   const paintPhoto=()=>{
    const draft=photos.get(topic);
    setPreview(photoPreview,!stopped&&draft?.photo);
@@ -296,7 +298,27 @@
    edit(record,record.editOpener,{draft,start,end});
    return true;
   }
-  function wireFormatting(host,text){
+  function bindStyleButton(control,mark,requiresPosted,fallback,show){
+   let pressedSelection=null;
+   control.onpointerdown=event=>{pressedSelection=requiresPosted?readPostedSelection():null;event.preventDefault();};
+   control.onpointercancel=()=>{pressedSelection=null;};
+   control.onmousedown=event=>{pressedSelection=(requiresPosted?readPostedSelection():null)||pressedSelection;event.preventDefault();};
+   control.onclick=event=>{
+    const picked=requiresPosted?(readPostedSelection()||(event?.detail?pressedSelection:null)):null;
+    pressedSelection=null;
+    if(!openSelectedEdit(picked,mark,show))fallback();
+   };
+  }
+  function wireHistoryFormatting(host){
+   if(!host)return;
+   const controls=make('div',undefined,'chatroom-format-tools'),bold=button('Bold','chatroom-format-button chatroom-format-bold'),underline=button('Underline','chatroom-format-button chatroom-format-underline'),status=make('span',undefined,'chatroom-format-status');
+   controls.setAttribute('role','group');controls.setAttribute('aria-label','Format selected text in your sent message');
+   status.setAttribute('role','status');status.hidden=true;
+   const show=value=>{status.textContent=value;status.hidden=!value;};
+   for(const [control,mark] of [[bold,'**'],[underline,'__']])bindStyleButton(control,mark,true,()=>show('Select text in one of your sent messages first.'),show);
+   controls.append(bold,underline);host.append(controls,status);
+  }
+  function wireFormatting(host,text,feedback){
    if(!host)return ()=>{};
    const controls=make('div',undefined,'chatroom-format-tools'),bold=button('Bold','chatroom-format-button'),underline=button('Underline','chatroom-format-button'),link=button('Add link','chatroom-format-button'),status=make('span',undefined,'chatroom-format-status');
    const preview=make('div',undefined,'chatroom-format-preview'),content=make('div');
@@ -304,7 +326,7 @@
    controls.setAttribute('role','group');controls.setAttribute('aria-label','Message formatting');
    bold.classList.add('chatroom-format-bold');underline.classList.add('chatroom-format-underline');
    link.setAttribute('aria-haspopup','dialog');status.setAttribute('role','status');status.hidden=true;
-   preview.append(make('strong','Message preview'),content);controls.append(bold,underline,link);host.append(controls,status,preview);
+   preview.append(make('strong','Message preview'),content);controls.append(bold,underline,link);host.append(controls);(feedback||host).append(status,preview);
    const show=value=>{status.hidden=!value;status.textContent=value;};
    const paint=()=>{
     const hasFormat=renderChatText(content,text.value);
@@ -326,17 +348,7 @@
     if(value.slice(start-2,start)===mark&&value.slice(end,end+2)===mark)commit(start-2,end+2,trimmed,start-2,end-2);
     else commit(start,end,mark+trimmed+mark,start+2,end+2);
    };
-   for(const [control,mark] of [[bold,'**'],[underline,'__']]){
-    let pressedSelection=null;
-    control.onpointerdown=event=>{pressedSelection=text===field?readPostedSelection():null;event.preventDefault();};
-    control.onpointercancel=()=>{pressedSelection=null;};
-    control.onmousedown=event=>{pressedSelection=(text===field?readPostedSelection():null)||pressedSelection;event.preventDefault();};
-    control.onclick=event=>{
-     const picked=text===field?(readPostedSelection()||(event?.detail?pressedSelection:null)):null;
-     pressedSelection=null;
-     if(!openSelectedEdit(picked,mark,show))style(mark);
-    };
-   }
+   for(const [control,mark] of [[bold,'**'],[underline,'__']])bindStyleButton(control,mark,text===field,()=>style(mark),show);
    link.onmousedown=event=>event.preventDefault();
    link.onclick=()=>{
     if(stopped||document.querySelector('.chatroom-link-dialog'))return;
@@ -376,15 +388,15 @@
   }
   function edit(record,opener,prepared){
    if(record.editor||!record.item.mine)return;
-   const original=record.item,scope=topic,editor=make('form',undefined,'chatroom-edit'),label=make('label','Edit message'),text=make('textarea'),controls=make('div',undefined,'chatroom-action'),save=button('Save changes','local-action'),cancel=button('Cancel','chatroom-refresh'),notice=make('p'),count=make('span',undefined,'chatroom-count'),format=make('div',undefined,'chatroom-format');
+   const original=record.item,scope=topic,editor=make('form',undefined,'chatroom-edit'),label=make('label','Edit message'),text=make('textarea'),controls=make('div',undefined,'chatroom-action'),save=button('Save changes','local-action'),cancel=button('Cancel','chatroom-refresh'),notice=make('p'),count=make('span',undefined,'chatroom-count'),format=make('div',undefined,'chatroom-format'),feedback=make('div',undefined,'chatroom-format-feedback');
    count.id='chatroom-edit-count-'+original.id;
    text.name='text';text.rows=4;text.value=prepared?.draft??original.text;text.required=true;text.setAttribute('aria-describedby',count.id);save.type='submit';notice.setAttribute('role','status');
-   label.append(text);controls.append(save,cancel);controls.insertAdjacentHTML('beforeend',textEmojiMarkup());controls.append(count);editor.append(label,format,controls,notice);record.editor=editor;record.body.hidden=true;opener.disabled=true;record.row.append(editor);
+   text.id='chatroom-edit-text-'+original.id;label.htmlFor=text.id;controls.append(save,cancel);controls.insertAdjacentHTML('beforeend',textEmojiMarkup());controls.append(count);editor.append(label,format,text,feedback,controls,notice);record.editor=editor;record.body.hidden=true;opener.disabled=true;record.row.append(editor);
    window.AuroPostEditor?.bindEmoji(editor,text);
    text.focus();text.setSelectionRange?.(prepared?.start??text.value.length,prepared?.end??text.value.length);
    if(prepared)notice.textContent=prepared.draft!==original.text?'Formatting ready. Save changes to update this message.':'That text already has this formatting.';
    const close=()=>{record.editor=null;record.body.hidden=false;editor.remove();opener.disabled=false;if(opener.isConnected)opener.focus();};
-   let saving=false;const paintFormat=wireFormatting(format,text);
+   let saving=false;const paintFormat=wireFormatting(format,text,feedback);
    function paintEdit(){paintFormat();const tooLong=paintTextLimit(text,count);save.disabled=saving||tooLong;cancel.disabled=saving;return tooLong;}
    text.oninput=paintEdit;paintEdit();
    cancel.onclick=close;
@@ -450,6 +462,7 @@
    }
    current=items;
    if(empty)empty.hidden=!loaded||items.length>0;
+   if(historyFormat){historyFormat.hidden=stopped||!items.some(item=>item.mine&&item.text);if(historyFormat.lastChild){historyFormat.lastChild.hidden=true;historyFormat.lastChild.textContent='';}}
    if(stick)list.scrollTop=list.scrollHeight;
    if(target&&!sharedOpened){
     const shared=rows.get(target)?.row;
