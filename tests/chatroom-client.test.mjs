@@ -9,7 +9,7 @@ const needsSubmit={preventDefault(){}};
 const flush=()=>new Promise(setImmediate);
 function ui(){
  class El{
-  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;this.classList={add(){}};}
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;const styles=new Set();this.classList={add:name=>styles.add(name),toggle:(name,on)=>on?styles.add(name):styles.delete(name),contains:name=>styles.has(name)};}
   setAttribute(key,value){this.attrs[key]=value;}
   getAttribute(key){return key==='src'?this.src:this.attrs[key];}
   removeAttribute(key){if(key==='src')delete this.src;else delete this.attrs[key];}
@@ -19,7 +19,7 @@ function ui(){
   insertAdjacentHTML(position,html){assert.equal(position,'beforeend');this.insertedMarkup=html;}
   setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;}
   setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.setSelectionRange(start+text.length,start+text.length);}
-  dispatchEvent(event){this.lastEvent=event;}
+  dispatchEvent(event){this.lastEvent=event;this['on'+event.type]?.(event);}
   append(...kids){for(const node of kids){node.parent=this;this.children.push(node);}}
   replaceChildren(...kids){this.children=[];this.append(...kids);}
   insertBefore(node,before){if(node.parent)node.remove();node.parent=this;node.isConnected=true;const i=this.children.indexOf(before);if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
@@ -31,14 +31,14 @@ function ui(){
   get firstElementChild(){return this.children[0]||null;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;}
  }
- const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),refresh=e('button'),filters=e('div'),topicTitle=e('h2'),empty=e('div'),startChat=e('button'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
+ const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),count=e('span'),refresh=e('button'),filters=e('div'),topicTitle=e('h2'),empty=e('div'),startChat=e('button'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
  const root=e('section'),page=e('main'),document={hidden:false,createElement:e,querySelector:()=>null,body:e('body')};
  const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'[data-chatroom-topic-filters]':filters,'#chatroom-active-topic':topicTitle,'[data-chatroom-empty]':empty,'[data-chatroom-start]':startChat,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm};
  for(const [key,tag] of Object.entries({'chat-photo-file':'input','chat-photo-pick':'button','chat-photo-remove':'button','chat-photo-preview':'div','chatroom-topic-media':'div','topic-cover':'img','cover-controls':'div','cover-file':'input','cover-pick':'button','cover-preview':'div','cover-save':'button','cover-cancel':'button','cover-status':'p'}))nodes['[data-'+key+']']=e(tag);
  nodes['[data-chat-photo-pick]'].append(e('#text'));
  nodes['[data-chat-photo-preview]'].append(e('img'));nodes['[data-cover-preview]'].append(e('img'));
  root.querySelector=selector=>nodes[selector];root.closest=()=>page;
- form.querySelector=key=>key==='textarea'?field:send;
+ form.querySelector=key=>key==='textarea'?field:key==='[data-chatroom-count]'?count:send;
  topicForm.querySelector=key=>key==='input'?topicInput:key==='[type=submit]'?topicSubmit:cancel;
  topicForm.hidden=true;
  const calls=[],moves=[],emoji=[],dispatch=[];
@@ -62,7 +62,7 @@ function ui(){
  class FileReader{readAsDataURL(){this.result='data:image/jpeg;base64,cGhvdG8=';this.onload();}}
  const runtime={window,document,navigator,Intl,Date,URLSearchParams,FormData,FileReader,setTimeout(){}};
  runInNewContext(readFileSync('web/chatroom.js','utf8'),runtime);
- return {window,document,navigator,root,list,status,form,field,filters,topicTitle,empty,startChat,create,topicForm,topicInput,calls,moves,emoji,dispatch,nodes,item};
+ return {window,document,navigator,root,list,status,form,field,send,count,filters,topicTitle,empty,startChat,create,topicForm,topicInput,calls,moves,emoji,dispatch,nodes,item};
 }
 
 test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
@@ -268,4 +268,44 @@ test('The featured topic shows only its own local banner and falls back to the c
  security.session={role:'User'};security.request=async()=>({topic:{id:topic,title:'Garden',banner:url+'&next=https://outside.example'}});
  x.window.AuroChatroom.homeSpotlight(root,true);await flush();
  assert.equal(image.src,undefined);assert.equal(icon.hidden,false);
+});
+
+
+test('Create and edit accept more than 1,000 characters with a counter and preserve over-limit drafts',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.match(x.count.textContent,/0 \/ 3,000 characters/);
+ assert.doesNotMatch(x.window.AuroChatroom.markup(),/name="text"[^>]+maxlength/);
+ const row=x.list.children[0];row.children[2].children[1].onclick();
+ const form=row.children.at(-1),[label,controls]=form.children,field=label.children[0],save=controls.children[0],counter=controls.lastChild;
+ assert.equal(field.attrs['aria-describedby'],counter.id);
+ assert.equal(field.maxLength,undefined);
+ field.value='Typed after the old cap. '.repeat(60).trim();
+ field.oninput();
+ assert.equal(save.disabled,false);assert.match(counter.textContent,/1,499 \/ 3,000/);
+ const longText='a'.repeat(3001);field.value=longText;field.oninput();
+ assert.match(counter.textContent,/1 over the 3,000-character limit/);
+ assert.equal(field.attrs['aria-invalid'],'true');assert.equal(save.disabled,true);
+ await form.onsubmit(needsSubmit);
+ assert.equal(field.value,longText);assert.equal(x.calls.some(call=>call.opts?.method==='PUT'),false);
+ field.value=longText.slice(1);field.oninput();await form.onsubmit(needsSubmit);
+ assert.equal(x.calls.at(-1).opts.data.text.length,3000);assert.equal(row.children[1].textContent.length,3000);
+ x.field.value=longText;x.field.oninput();assert.equal(x.send.disabled,true);await x.form.onsubmit(needsSubmit);
+ assert.equal(x.field.value,longText);assert.equal(x.calls.some(call=>call.opts?.method==='POST'),false);
+ x.field.value='b'.repeat(1600);x.field.oninput();assert.equal(x.send.disabled,false);await x.form.onsubmit(needsSubmit);
+ assert.equal(x.calls.at(-1).opts.data.text.length,1600);assert.equal(x.count.textContent,'0 / 3,000 characters');
+});
+
+test('The PTDC spotlight displays its own thumbnail, prefers an uploaded banner and clears on sign-out',async()=>{
+ const x=ui(),image=x.document.createElement('img'),icon=x.document.createElement('svg'),label=x.document.createElement('span'),title=x.document.createElement('strong'),link=x.document.createElement('a');
+ const nodes={image,icon,label,title,link},root={isConnected:true,querySelector:selector=>nodes[selector.slice('[data-chatroom-spotlight-'.length,-1)]};
+ const security=x.window.AuroSecurity,art='/chatroom/ptdc-maze-thumbnail.svg',cover='/api/chatroom/topics/'+topic+'/banner?v=one';
+ let banner;
+ security.request=async()=>({topic:{id:topic,title:'The PTDC Maze - How to keep track when prices are listed nowhere',banner}});
+ security.session={role:'User'};x.window.AuroChatroom.homeSpotlight(root,true);await flush();
+ assert.equal(image.src,art);image.onload();assert.equal(image.hidden,false);assert.equal(icon.hidden,true);
+ assert.match(readFileSync('web'+art,'utf8'),/viewBox="0 0 112 112"/);
+ security.session={role:'Visitor'};x.window.AuroChatroom.homeSpotlight(root,true);assert.equal(image.src,undefined);assert.equal(root.hidden,true);
+ security.session={role:'User'};banner=cover;x.window.AuroChatroom.homeSpotlight(root,true);await flush();
+ assert.equal(image.src,cover);image.onerror();assert.equal(image.src,art);image.onload();assert.equal(image.hidden,false);
 });

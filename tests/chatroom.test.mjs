@@ -63,7 +63,7 @@ test('A posted message is encrypted, shared with approved peers and uses only th
 
 test('Message validation rejects forged author and unsafe controls; posting is throttled',async t=>{
  const h=mock(t);
- for(const text of [null,'  ','z'.repeat(1001),'Control\u202e override','Bell\u0007']){
+ for(const text of [null,'  ','z'.repeat(3001),'Control\u202e override','Bell\u0007']){
   assert.equal((await h.send(text)).status,400);
  }
  assert.equal((await h.api({method:'POST',data:{text:'Hello',author:'Fake author'}})).status,400);
@@ -112,8 +112,9 @@ test('Only recent messages display and stale or excess storage is pruned',async 
 
 test('Chatroom client creates text nodes for messages without reintroducing the intro paragraph',async()=>{
  class El{
-  constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attrs={};}
+  constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attrs={};this.value='';}
   setAttribute(key,value){this.attrs[key]=value;}
+  removeAttribute(key){delete this.attrs[key];}
   append(...kids){for(const node of kids){node.parent=this;this.children.push(node);}}
   insertBefore(node,before){if(node.parent)node.remove();node.parent=this;const i=this.children.indexOf(before);if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
   remove(){const i=this.parent.children.indexOf(this);if(i!==-1)this.parent.children.splice(i,1);this.parent=null;}
@@ -123,7 +124,7 @@ test('Chatroom client creates text nodes for messages without reintroducing the 
  }
  const now=Date.now(),sample={id:now+'-'+crypto.randomUUID(),author:'<b>Not markup</b>',at:now,text:'<script>Literal</script>',mine:false,canRemove:false};
  const list=new El('ol'),status=new El('p'),form=new El('form'),text=new El('textarea'),send=new El('button'),refresh=new El('button');
- form.querySelector=()=>send;
+ form.querySelector=selector=>selector==='textarea'?text:selector==='button[type="submit"]'?send:null;
  const nodes={'.chatroom-messages':list,'.chatroom-status':status,form,textarea:text,'.chatroom-refresh':refresh};
  const root={dataset:{},querySelector:sel=>nodes[sel],isConnected:true};
  const window={AuroSecurity:{request:async()=>({messages:[sample]})}};
@@ -373,4 +374,16 @@ test('Worker protects message photos and topic covers, strips metadata and prune
   await Promise.all(maintenance);
   assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(media),undefined);
  }
+});
+
+
+test('Long multilingual chat text can be sent and edited, but not beyond 3,000 characters',async t=>{
+ const h=mock(t),text='அ'.repeat(3000);
+ const posted=await h.send(text);
+ assert.equal(posted.status,201,await posted.clone().text());
+ const {message}=await posted.json();assert.equal(message.text,text);
+ const edit=text=>h.api({path:base+'/'+message.id,method:'PUT',data:{text,editedAt:0}});
+ const attempted=await edit('z'.repeat(3001));assert.equal(attempted.status,400);assert.match((await attempted.json()).error,/3,000/);
+ const edited=await edit('∑'.repeat(3000));assert.equal(edited.status,200,await edited.clone().text());assert.equal((await edited.json()).message.text,'∑'.repeat(3000));
+ assert.equal((await (await h.api()).json()).messages[0].text.length,3000);
 });

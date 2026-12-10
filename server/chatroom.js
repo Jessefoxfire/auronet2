@@ -3,6 +3,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  const prefix='chatroom-message:',upper='chatroom-message;',base='/api/chatroom';
  const topicsPrefix='chatroom-topic:',topicsUpper='chatroom-topic;',threadPrefix='chatroom-thread:',threadUpper='chatroom-thread;';
  const photoPrefix='chatroom-photo:',bannerPrefix='chatroom-banner:',maxPhoto=500*1024;
+ const maxText=3000,textBodyLimit=20*1024; // Room for JSON escapes and multipart captions without weakening the photo limit.
  const keep=7*86400000,visible=60,stored=300,maxTopics=60,maxReactors=512;
  const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
  const topicPattern=new RegExp('^'+uuid+'$'),idPattern=new RegExp('^\\d{13}-'+uuid+'$');
@@ -60,11 +61,11 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  }
  function validatedText(value,allowEmpty=false){
   const text=typeof value==='string'?value.trim().normalize('NFC'):'';
-  if((typeof value!=='string'&&!(allowEmpty&&value===undefined))||(!text&&!allowEmpty)||text.length>1000||unsafe.test(text))throw new HttpError(400,'Write a message of 1 to 1,000 characters.');
+  if((typeof value!=='string'&&!(allowEmpty&&value===undefined))||(!text&&!allowEmpty)||text.length>maxText||unsafe.test(text))throw new HttpError(400,'Write a message of 1 to 3,000 characters.');
   return text;
  }
  async function photoForm(request,withData=false){
-  if(Number(request.headers.get('content-length'))>maxPhoto+8192)throw new HttpError(413,'The prepared photo is too large.');
+  if(Number(request.headers.get('content-length'))>maxPhoto+textBodyLimit+2048)throw new HttpError(413,'The prepared photo is too large.');
   const form=await photos.readForm(request);
   const expected=withData?['data','photo']:['photo'];
   if([...form.keys()].some(k=>!expected.includes(k))||expected.some(k=>form.getAll(k).length!==1))throw new HttpError(400,'Choose one photo.');
@@ -74,7 +75,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   let data;
   if(withData){
    const raw=form.get('data');
-   if(typeof raw!=='string'||new TextEncoder().encode(raw).length>6000)throw new HttpError(400,'The message form could not be read.');
+   if(typeof raw!=='string'||new TextEncoder().encode(raw).length>textBodyLimit)throw new HttpError(400,'The message form could not be read.');
    try{data=JSON.parse(raw);}catch{throw new HttpError(400,'The message form could not be read.');}
    if(!data||typeof data!=='object'||Array.isArray(data))throw new HttpError(400,'The message form could not be read.');
   }
@@ -89,7 +90,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
    await rateLimit(env,user,'chatroom-photo-hour',12,3600);
    await rateLimit(env,{id:'chatroom-media'},'chatroom-photo-day',100,86400);
    ({data,image}=await photoForm(request,true));
-  }else data=await readBody(request,6000);
+  }else data=await readBody(request,textBodyLimit);
   exactFields(data,['text','topic']);
   const text=validatedText(data.text,!!image);
   await rateLimit(env,user,'chatroom-send-minute',8,60);
@@ -194,7 +195,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  }
  async function edit(request,env,user,room,id){
   await rateLimit(env,user,'chatroom-edit',12,60);
-  const body=await readBody(request,6000);
+  const body=await readBody(request,textBodyLimit);
   exactFields(body,['text','editedAt']);
   if(!Number.isSafeInteger(body.editedAt)||body.editedAt<0)throw new HttpError(400,'Refresh the message before editing.');
   const data=await change(env,room,id,old=>{
