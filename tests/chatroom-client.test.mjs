@@ -11,6 +11,10 @@ function ui(){
  class El{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;this.classList={add(){}};}
   setAttribute(key,value){this.attrs[key]=value;}
+  insertAdjacentHTML(position,html){assert.equal(position,'beforeend');this.insertedMarkup=html;}
+  setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;}
+  setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.setSelectionRange(start+text.length,start+text.length);}
+  dispatchEvent(event){this.lastEvent=event;}
   append(...kids){for(const node of kids){node.parent=this;this.children.push(node);}}
   replaceChildren(...kids){this.children=[];this.append(...kids);}
   insertBefore(node,before){if(node.parent)node.remove();node.parent=this;node.isConnected=true;const i=this.children.indexOf(before);if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
@@ -30,11 +34,13 @@ function ui(){
  topicForm.querySelector=key=>key==='input'?topicInput:key==='[type=submit]'?topicSubmit:cancel;
  topicForm.hidden=true;
  const calls=[],moves=[],emoji=[],dispatch=[];
+ const realEditor={window:{},Event};
+ runInNewContext(readFileSync('web/post-editor.js','utf8'),realEditor);
  const location={pathname:'/chatroom/',search:''};
  const item={id,author:'Private Name',at:1796880000000,text:'Do not share this text',mine:true,canRemove:true,reactions:{counts:{},mine:null}};
  let created=false;
  const window={location,history:{pushState(_a,_b,path){moves.push(path);location.search=new URL(path,'https://www.auronet2.com').search;}},
-  AuroPostEditor:{emojiMarkup:()=>'<details aria-label="Emoji"></details>',bindEmoji:(...args)=>emoji.push(args)},
+  AuroPostEditor:{...realEditor.window.AuroPostEditor,bindEmoji:(...args)=>emoji.push(args)},
   AuroPostActions:{markup:()=>'<section class="post-actions"></section>',bind(post){dispatch.push(post);return ()=>{};}},
   AuroSecurity:{async request(path,opts){
    calls.push({path,opts});
@@ -51,7 +57,7 @@ function ui(){
 
 test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
  const x=ui();
- assert.match(x.window.AuroChatroom.markup(),/Create Topic[\s\S]*aria-label="Emoji"/);
+ assert.match(x.window.AuroChatroom.markup(),/Create Topic[\s\S]*aria-label="Add emoji"[\s\S]*<span>Add emoji<\/span>/);
  x.window.AuroChatroom.bind(x.root);await flush();
  assert.equal(x.select.children[0].textContent,'General');
  assert.equal(x.emoji[0][1],x.field);
@@ -96,4 +102,26 @@ test('Only valid chatroom links are retained through member sign-in',()=>{
  location.search='?return_to='+encodeURIComponent('/chatroom/?topic='+topic+'&message='+id+'&next=https://other.test');
  assert.equal(window.AuroAccount.signInTarget(),'/');
  assert.equal(window.AuroChatroom.messagePath('https://other.test',''),null);
+});
+
+test('Editing shows a labelled emoji picker bound to the message text, not reactions or the new message',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.window.AuroChatroom.bind(x.root);await flush();
+ x.field.value='Unsent new message';
+ const row=x.list.children[0];row.children[2].children[1].onclick();
+ const form=row.children.at(-1),field=form.children[0].children[0];
+ const [boundForm,boundField]=x.emoji[1];
+ assert.equal(boundForm,form);assert.equal(boundField,field);
+ assert.match(form.children[1].insertedMarkup,/data-message-emojis data-emoji-compact="true"/);
+ assert.match(form.children[1].insertedMarkup,/<span>Add emoji<\/span>/);
+ assert.equal(field.selectionStart,field.value.length);
+ field.setSelectionRange(13,17);
+ assert.equal(x.window.AuroPostEditor.insertEmoji(boundField,'😊'),true);
+ assert.equal(field.value,'Do not share 😊 text');
+ assert.equal(x.field.value,'Unsent new message');
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
+ await form.onsubmit(needsSubmit);
+ assert.equal(x.calls.at(-1).opts.method,'PUT');
+ assert.equal(x.calls.at(-1).opts.data.text,'Do not share 😊 text');
+ assert.equal(row.children[1].textContent,'Do not share 😊 text');
 });

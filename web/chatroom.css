@@ -15,7 +15,14 @@
 .chatroom-compose textarea{box-sizing:border-box;width:100%;resize:vertical;border:1px solid #b7cdc3;border-radius:8px;padding:.55rem .65rem;font:inherit;color:inherit;background:#fff}
 .chatroom-action{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
 .chatroom-action button{min-height:44px}
-.chatroom-action span{font-size:.8rem;color:#4b625a}
+.chatroom-action>span{font-size:.8rem;color:#4b625a}
+.chatroom-action>.message-emoji-tools{min-width:0;max-width:min(100%,27rem);margin:0}
+.chatroom-action>.message-emoji-tools[open]{flex:1 1 100%}
+.chatroom-action>.message-emoji-tools>summary{box-sizing:border-box;gap:.38rem;min-height:44px;padding:.4rem .65rem}
+.chatroom-action>.message-emoji-tools>summary svg{width:1.15rem;height:1.15rem;flex:none}
+.chatroom-action>.message-emoji-tools>summary:focus-visible{outline:2px solid #2d6454;outline-offset:2px}
+.chatroom-action .message-emoji-panel{box-sizing:border-box;max-height:14rem;overflow:auto}
+@media(max-width:440px){.chatroom-action .message-emoji-grid:not(.is-support){grid-template-columns:repeat(5,minmax(0,1fr))}}
 .chatroom-refresh{margin-top:.5rem}
 .chatroom button:focus-visible,.chatroom textarea:focus-visible,.chatroom-messages:focus-visible{outline:2px solid #2d6454;outline-offset:2px}
 .chatroom-topics,.chatroom-topic-form>div,.chatroom-message-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
