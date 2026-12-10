@@ -48,7 +48,15 @@
    const list=root.querySelector('[data-news-comments]'),form=root.querySelector('form'),message=form.querySelector('[role=status]');
    function paintComments(comments){list.innerHTML=comments.length?comments.map(c=>`<article class="news-comment"><header><strong>${esc(c.author)}</strong><time datetime="${new Date(c.createdAt).toISOString()}">${esc(date(c.createdAt))}</time>${c.canDelete?`<button type="button" data-delete-comment="${esc(c.id)}">Delete</button>`:''}</header><p>${esc(c.text)}</p></article>`).join(''):'<p class="news-no-comments">Be the first to comment.</p>';}
    paintComments(result.comments);window.AuroPostEditor.bindEmoji(form,form.elements.text);
-   form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;message.textContent='Posting your comment…';try{const data=await window.AuroSecurity.request('/api/external-news/'+id+'/comments',{method:'POST',data:{text:form.elements.text.value}});if(!root.isConnected)return;paintComments(data.comments);form.reset();message.textContent='Comment posted.';loadedAt=0;}catch(error){message.textContent=error.message;}finally{button.disabled=false;}};
+   const submit=form.querySelector('[type=submit]');
+   form.onsubmit=async e=>{
+    e.preventDefault();if(submit.disabled)return;submit.disabled=true;message.textContent='Posting your comment…';
+    let data;
+    try{data=await window.AuroSecurity.request('/api/external-news/'+encodeURIComponent(id)+'/comments',{method:'POST',data:{text:form.elements.text.value}});}
+    catch(error){if(form.isConnected)message.textContent=error.message;submit.disabled=false;return;}
+    loadedAt=0;if(!form.isConnected)return;
+    form.reset();window.AuroPostComments.confirmPosted(form,submit,message);paintComments(data.comments);
+   };
    list.onclick=async e=>{const button=e.target.closest('[data-delete-comment]');if(!button||!window.confirm('Delete this comment?'))return;button.disabled=true;try{const data=await window.AuroSecurity.request('/api/external-news/'+id+'/comments/'+button.dataset.deleteComment+'/delete',{method:'POST',data:{confirm:true}});if(root.isConnected)paintComments(data.comments);loadedAt=0;}catch(error){message.textContent=error.message;button.disabled=false;}};
    if(location.hash==='#comments')root.querySelector('#comments').scrollIntoView({block:'start'});
   }catch(error){root.textContent=error.message;}

@@ -5,7 +5,7 @@
  const civicPath=(path,params)=>path+'?'+new URLSearchParams(params);
  const row=(title,href,detail='')=>({title,href,detail});
  const acceptedPath=href=>typeof href==='string'&&href.startsWith('/')&&!href.startsWith('//')&&!/[\u0000-\u001f\\]/.test(href);
- const tabs={all:'All',people:'People',units:'Units',services:'Services'};
+ const tabs={all:'All',people:'People',units:'Units',services:'Services',posts:'Posts'};
  const dirEntry=(item,kind,detail)=>row(item.name,civicPath('/directory/',{kind,entry:item.id}),detail);
  async function queryAll(query,{request,posts,references,member,filter='all',onGroup}){
   const text=query.trim().slice(0,80),needle=normal(text),enc=encodeURIComponent(text);
@@ -31,8 +31,10 @@
    add('Services in the local guide',guide.then(data=>guideRows(data,'Service')),civicPath('/directory/',{guideq:text,guideKind:'Service'}));
    if(filter==='all')add('Products in the local guide',guide.then(data=>guideRows(data,'Product')),civicPath('/directory/',{guideq:text,guideKind:'Product'}));
   }
-  if(filter==='all'){
+  if(shown('posts')){
    add('Community posts',Promise.resolve().then(posts).then(data=>list(data).filter(item=>uid(item.id)&&matches(item.title,item.author,item.body,item.type)).map(item=>row(item.title,'/posts/'+item.id+'/',item.author||item.type))),queryPath('/',{}));
+  }
+  if(filter==='all'){
    if(member){
     add('News & Notes',read('/api/news-notes/search?q='+enc).then(data=>list(data.results).map(item=>row(item.title,item.url,'Issue '+item.issueNumber+' · Page '+item.pageNumber))),queryPath('/',{filter:'Newsletter'}));
     add('Groups',read('/api/community-groups').then(data=>list(data.groups).filter(item=>uid(item.id)&&matches(item.name,item.description)).map(item=>row(item.name,'/groups/'+item.id+'/','Community group'))),queryPath('/groups/',{}));
@@ -132,7 +134,7 @@
     const session=await window.AuroSecurity.ready;
     if(rev!==run)return;
     const member=approved(session);
-    if(!member&&filter!=='all')setFilter('all');
+    if(!member&&filter!=='all'&&filter!=='posts')setFilter('all');
     const active=filter,heading=active==='all'?'Results':tabs[active];
     const sections=new Map(),alternatives=new Set();
     let choices;
@@ -191,10 +193,17 @@
   input.addEventListener('compositionstart',()=>{composing=true;cancelTyping();run++;clear();});
   input.addEventListener('compositionend',()=>{composing=false;queueSearch();});
   input.addEventListener('input',event=>{if(!composing&&!event.isComposing)queueSearch();});
+  return mode=>{
+   const next=mode==='posts'?'posts':filter==='posts'?'all':filter;
+   if(next===filter)return;
+   setFilter(next);
+   if(input.value.trim().length>=2)void search();
+  };
  }
- function bindLaunchers(dialog){
+ function bindLaunchers(dialog,setMode){
   const input=dialog.querySelector('#global-query');
-  const open=()=>{
+  const open=mode=>{
+   setMode?.(mode);
    if(!dialog.open)dialog.showModal();
    input.focus();
   };
@@ -208,7 +217,7 @@
     nav.classList.remove('expanded');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Show navigation');
     if(nav.contains(trigger))toggle.focus({preventScroll:true});
    }
-   open();
+   open(trigger.dataset?.searchStartFilter);
   });
   const url=new URL(location.href);
   if(url.pathname==='/'&&url.searchParams.get('search')==='1'){

@@ -88,3 +88,8 @@
 .feed-query-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:.5rem 0;color:#3d5871}
 .feed-query-summary[hidden]{display:none}
 .feed-query-summary button{flex:none;background:none;color:#315d91;text-decoration:underline}
+.news-comment-form .local-action.comment-posted:disabled{background:#176a43;color:#fff;opacity:1;cursor:default;transform:none}
+.community-news-footer{gap:.5rem;flex-wrap:wrap}
+.community-news-list-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.community-news-list-actions .show-more{min-height:44px}
+.community-news-list-actions [hidden]{display:none}

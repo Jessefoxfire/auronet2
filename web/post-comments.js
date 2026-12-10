@@ -3,6 +3,18 @@
  function imagesOf(comment){return Array.isArray(comment.images)?comment.images:comment.image?[comment.image]:[];}
  function imageMarkup(images=[]){return `<div class="comment-photo-fields">${window.AuroPostEditor.imageUploadMarkup()}<input type="hidden" name="image" value="${esc(images[0]||'')}"><input type="hidden" name="images" value="${esc(JSON.stringify(images))}"><input type="hidden" name="video" value=""><input type="hidden" name="link" value=""><div class="post-image-preview post-image-grid" hidden></div><p data-photo-status role="status" aria-live="polite"></p></div>`;}
  function markup(key=''){const suffix=key?'-'+esc(key):'';return `<section class="post-comments news-comments" id="comments${suffix}" aria-labelledby="post-comments-title${suffix}"><h2 id="post-comments-title${suffix}">Conversation <span data-comment-total></span></h2><p>Share your thoughts with the community.</p><div data-post-comment-list><p role="status">Loading comments…</p></div><form class="news-comment-form"><label for="post-comment${suffix}">Your comment</label><textarea id="post-comment${suffix}" name="text" rows="4" maxlength="2000" placeholder="Add to the conversation…"></textarea>${window.AuroPostEditor.emojiMarkup()}${imageMarkup()}${window.AuroPostEditor.documentFields()}<div><button type="submit" class="local-action">Post comment</button><p data-comment-submit-status role="status" aria-live="polite"></p></div></form></section>`;}
+ function confirmPosted(form,button,status){
+  if(!form.isConnected)return;
+  button.textContent='Posted!';button.classList.add('comment-posted');
+  form.elements.text.readOnly=true;
+  status.textContent='Comment posted. Returning to the home page…';
+  const source=location.href;
+  setTimeout(()=>{
+   if(!form.isConnected||location.href!==source)return;
+   if(window.AuroNetNavigation?.go)window.AuroNetNavigation.go('/',location.pathname!=='/'||Boolean(location.search||location.hash));
+   else location.assign('/');
+  },1400);
+ }
  async function bind(post,root){
   if(!root||root.dataset.bound)return;root.dataset.bound='true';
   const path='/api/posts/'+encodeURIComponent(post.id)+'/comments',list=root.querySelector('[data-post-comment-list]'),total=root.querySelector('[data-comment-total]'),form=root.querySelector('form'),status=form.querySelector('[data-comment-submit-status]'),submit=form.querySelector('[type=submit]');let busy=false,editing=null,comments=[];
@@ -16,9 +28,19 @@
    editor.onsubmit=async event=>{event.preventDefault();if(busy)return;busy=true;save.disabled=cancel.disabled=true;save.textContent='Saving…';feedback.textContent='Saving changes…';try{const media=await attachment.values(),textValue=editor.elements.text.value.trim();if(!textValue&&!media.images.length&&!window.AuroPostEditor.selectedDocument(editor)&&(!comment.document||editor.querySelector('[data-remove-document]')?.checked))throw Error('Write a comment or add an attachment.');const result=await window.AuroPostEditor.documentRequest(path+'/'+encodeURIComponent(comment.id),editor,{method:'PUT',data:{text:textValue,image:media.image,images:media.images}});editing=null;draw(result);status.textContent='Comment updated.';}catch(error){feedback.textContent=error.message;save.textContent='Save changes';}finally{busy=false;save.disabled=cancel.disabled=false;submit.disabled=!!editing;}};
   }
   const attachment=window.AuroPostEditor.bindFields(form);
-  form.onsubmit=async event=>{event.preventDefault();if(busy||editing)return;busy=true;submit.disabled=true;status.textContent='Posting your comment…';try{const media=await attachment.values(),textValue=form.elements.text.value.trim();if(!textValue&&!media.images.length&&!window.AuroPostEditor.selectedDocument(form))throw Error('Write a comment or add an attachment.');const result=await window.AuroPostEditor.documentRequest(path,form,{method:'POST',data:{text:textValue,image:media.image,images:media.images}});draw(result);if(root.isConnected){form.reset();attachment.reset();status.textContent='Comment posted.';}}catch(error){if(root.isConnected)status.textContent=error.message;}finally{busy=false;submit.disabled=false;}};
+  form.onsubmit=async event=>{
+   event.preventDefault();if(busy||editing)return;busy=true;submit.disabled=true;status.textContent='Posting your comment…';
+   let result;
+   try{
+    const media=await attachment.values(),textValue=form.elements.text.value.trim();
+    if(!textValue&&!media.images.length&&!window.AuroPostEditor.selectedDocument(form))throw Error('Write a comment or add an attachment.');
+    result=await window.AuroPostEditor.documentRequest(path,form,{method:'POST',data:{text:textValue,image:media.image,images:media.images}});
+   }catch(error){if(root.isConnected)status.textContent=error.message;busy=false;submit.disabled=false;return;}
+   if(form.isConnected){form.reset();attachment.reset();confirmPosted(form,submit,status);}
+   draw(result);
+  };
   list.onclick=async event=>{if(busy||editing)return;const edit=event.target.closest('[data-edit-comment]');if(edit){editComment(edit);return;}const button=event.target.closest('[data-remove-comment]');if(!button||!window.confirm('Delete this comment?'))return;busy=true;button.disabled=true;try{draw(await window.AuroSecurity.request(path+'/'+encodeURIComponent(button.dataset.removeComment)+'/delete',{method:'POST',data:{confirm:true}}));status.textContent='Comment deleted.';}catch(error){status.textContent=error.message;button.disabled=false;}finally{busy=false;}};
   try{draw(await window.AuroSecurity.request(path));if(root.isConnected&&location.hash==='#comments')root.scrollIntoView({block:'start'});}catch(error){if(root.isConnected)list.textContent=error.message;}
  }
- window.AuroPostComments={markup,bind};
+ window.AuroPostComments={markup,bind,confirmPosted};
 })();

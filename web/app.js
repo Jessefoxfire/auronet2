@@ -97,8 +97,8 @@ function render() {
   if(!news.length&&!announcements.length&&!discussions.length&&!showEmptySections&&!newsletter)panel.innerHTML=empty('No posts found','Try a different phrase or clear your post filters.','search');
   panel.innerHTML+=newsletter;
   if(state.filter==='all')panel.innerHTML+=window.AuroExternalNews?.feedMarkup()||'';
+  window.AuroCommunityNews?.bind(panel,news);
  }
- window.AuroCommunityNews?.bind(panel);
  const externalNewsRoot=panel.querySelector('[data-external-news]');if(externalNewsRoot)window.AuroExternalNews?.bindFeed(externalNewsRoot,state.query);
  panel.setAttribute('aria-busy','false');
  window.AuroNetNavigation?.refresh();
@@ -132,11 +132,11 @@ panel.addEventListener('click',event=>{
 $('.groups-more').addEventListener('click',event=>{const expanded=$('.groups-card').classList.toggle('expanded');event.target.textContent=expanded?'Show fewer groups':'Show all groups';event.target.setAttribute('aria-expanded',String(expanded));});
 const publishDialog=$('.publish-dialog'),searchDialog=$('.search-dialog');
 $('.account-actions>.publish-button').addEventListener('click',()=>{if(window.AuroSecurity.session?.role==='Visitor'){if(window.AuroSecurity.session.authenticated)window.AuroNetNavigation.go('/account/');else $('.sign-in-dialog').showModal();return;}publishDialog.showModal();});
-window.AuroUnifiedSearch.bind(searchDialog,{
+const setSearchMode=window.AuroUnifiedSearch.bind(searchDialog,{
  posts:()=>postsReady?managedPosts:window.AuroSecurity.request('/api/content').then(result=>result.posts),
  references:async()=>{const response=await fetch('/assets/references.json',{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Reference library unavailable');return response.json();}
 });
-window.AuroUnifiedSearch.bindLaunchers(searchDialog);
+window.AuroUnifiedSearch.bindLaunchers(searchDialog,setSearchMode);
 $$('dialog').forEach(dialog=>{
  $$('[data-close]',dialog).forEach(button=>button.addEventListener('click',()=>dialog.close()));
  dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();});

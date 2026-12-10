@@ -92,7 +92,7 @@ test('Search filter controls are directly underneath the single search form',()=
  assert.ok(markup.indexOf('</form>')<markup.indexOf('data-search-filters'));
  assert.doesNotMatch(markup,/<button[^>]*type="submit"/);
  assert.match(markup,/enterkeyhint="search"/);
- assert.deepEqual(Array.from(markup.matchAll(/data-search-filter="([^"]+)"/g),m=>m[1]),['all','people','units','services']);
+ assert.deepEqual(Array.from(markup.matchAll(/data-search-filter="([^"]+)"/g),m=>m[1]),['all','people','units','services','posts']);
 });
 
 test('Directory and the magnifying glass open and focus the same search on the current page',()=>{
@@ -101,16 +101,16 @@ test('Directory and the magnifying glass open and focus the same search on the c
  assert.match(markup,/<button class="header-search icon-button" aria-label="Open search" aria-haspopup="dialog">/);
  const clickHarness=path=>{
   let click,shown=0,focused=0,collapsed=0,menuFocus=0;
-  const writes=[],attrs={};
+  const writes=[],attrs={},modes=[];
   const nav={classList:{remove:()=>collapsed++},contains:trigger=>trigger.inMenu};
   const toggle={setAttribute:(key,value)=>{attrs[key]=value;},focus:()=>menuFocus++};
   const document={addEventListener:(type,cb)=>{assert.equal(type,'click');click=cb;},querySelector:sel=>sel==='#main-nav.expanded'?(collapsed?null:nav):sel==='.nav-toggle'?toggle:null};
   const dialog={open:false,showModal(){shown++;this.open=true;},querySelector:()=>({focus:()=>focused++})};
   const runtime={window:{},document,URL,location:{href:'https://example.test'+path},history:{state:{},replaceState:(...args)=>writes.push(args)}};
   runInNewContext(readFileSync('web/unified-search.js','utf8'),runtime);
-  runtime.window.AuroUnifiedSearch.bindLaunchers(dialog);
-  return {writes,attrs,counts:()=>[shown,focused,collapsed,menuFocus],activate(selector,options={}){
-   let prevented=false;click({button:0,...options,target:{closest:selectors=>selectors.split(',').includes(selector)?{inMenu:selector!=='.header-search'}:null},preventDefault(){prevented=true;}});return prevented;
+  runtime.window.AuroUnifiedSearch.bindLaunchers(dialog,mode=>modes.push(mode));
+  return {writes,attrs,modes,counts:()=>[shown,focused,collapsed,menuFocus],activate(selector,options={}){
+   let prevented=false;click({button:0,...options,target:{closest:selectors=>selectors.split(',').includes(selector)?{inMenu:selector!=='.header-search',dataset:{searchStartFilter:options.searchStartFilter}}:null},preventDefault(){prevented=true;}});return prevented;
   }};
  };
  const fromMenu=clickHarness('/posts/abc/');
@@ -122,6 +122,9 @@ test('Directory and the magnifying glass open and focus the same search on the c
  assert.equal(fromIcon.activate('.header-search'),true);
  assert.deepEqual(fromIcon.counts(),[1,1,1,0]);
  assert.equal(fromIcon.activate('[data-open-unified-search]',{ctrlKey:true}),false);
+ const fromPosts=clickHarness('/');
+ assert.ok(fromPosts.activate('[data-open-unified-search]',{searchStartFilter:'posts'}));
+ assert.deepEqual(fromPosts.modes,['posts']);
  assert.deepEqual(fromIcon.counts(),[1,1,1,0]);
  const fromOldUrl=clickHarness('/?search=1&scope=private#main');
  assert.deepEqual(fromOldUrl.counts(),[1,1,0,0]);
@@ -165,7 +168,8 @@ function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{
   replaceChildren(){this.children=[];},insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);},setAttribute(key,value){this.attrs[key]=value;},
   addEventListener(type,listener){this.events[type]=listener;},emit(type,e={}){this.events[type]?.(e);},focus(){this.focused=true;},click(){this.onclick?.();}});
  const form=make(),input=make(),status=make(),results=make(),group=make();
- const filters=['all','people','units','services'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
+ input.value='';
+ const filters=['all','people','units','services','posts'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
  const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
  const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
  const session={role},timers=new Map();
@@ -174,9 +178,24 @@ function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{
   setTimeout(cb,delay){const id=++nextId;timers.set(id,{cb,delay});return id;},clearTimeout:id=>timers.delete(id)};
 
  runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
- sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
- return {form,input,status,results,filters,timers,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
+ const setMode=sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
+ return {form,input,status,results,filters,timers,setMode,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
 }
+
+test('Search Posts uses only the existing post search and keeps older titles searchable',async()=>{
+ const requests=[];
+ const ui=searchUI(async path=>{requests.push(path);return {};},{posts:()=>[{id:post,title:'Old festival notice'}],references:()=>({pages:{}})});
+ ui.setMode('posts');
+ ui.input.value='festival';ui.input.emit('input');ui.runTypingTimer();
+ await new Promise(setImmediate);
+ assert.equal(ui.filters[4].attrs['aria-pressed'],'true');
+ assert.match(ui.status.textContent,/Posts for “festival”/);
+ assert.equal(ui.results.children[0].children[0].textContent,'Community posts');
+ assert.deepEqual(requests,[]);
+ ui.input.value='';
+ ui.setMode();
+ assert.equal(ui.filters[0].attrs['aria-pressed'],'true');
+});
 
 test('Only contactable member results get Message next to Share; Message opens the existing contact dialog',async()=>{
  const opened=[],requested=[];
