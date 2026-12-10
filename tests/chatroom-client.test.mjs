@@ -26,9 +26,9 @@ function ui(){
   get firstElementChild(){return this.children[0]||null;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;}
  }
- const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),refresh=e('button'),select=e('select'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
+ const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),refresh=e('button'),filters=e('div'),topicTitle=e('h2'),empty=e('div'),startChat=e('button'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
  const root=e('section'),page=e('main'),document={hidden:false,createElement:e,querySelector:()=>null,body:e('body')};
- const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'#chatroom-topic':select,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm};
+ const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'[data-chatroom-topic-filters]':filters,'#chatroom-active-topic':topicTitle,'[data-chatroom-empty]':empty,'[data-chatroom-start]':startChat,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm};
  root.querySelector=selector=>nodes[selector];root.closest=()=>page;
  form.querySelector=key=>key==='textarea'?field:send;
  topicForm.querySelector=key=>key==='input'?topicInput:key==='[type=submit]'?topicSubmit:cancel;
@@ -52,27 +52,27 @@ function ui(){
  const navigator={async share(data){navigator.sent=data;}};
  const runtime={window,document,navigator,Intl,Date,URLSearchParams,setTimeout(){}};
  runInNewContext(readFileSync('web/chatroom.js','utf8'),runtime);
- return {window,document,navigator,root,list,status,form,field,select,create,topicForm,topicInput,calls,moves,emoji,dispatch};
+ return {window,document,navigator,root,list,status,form,field,filters,topicTitle,empty,startChat,create,topicForm,topicInput,calls,moves,emoji,dispatch};
 }
 
 test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
  const x=ui();
  assert.match(x.window.AuroChatroom.markup(),/Create Topic[\s\S]*aria-label="Add emoji"[\s\S]*<span>Add emoji<\/span>/);
  x.window.AuroChatroom.bind(x.root);await flush();
- assert.equal(x.select.children[0].textContent,'General');
+ assert.equal(x.filters.children[0].textContent,'General');
  assert.equal(x.emoji[0][1],x.field);
  x.field.value='Draft for General';
  x.create.onclick();assert.equal(x.topicForm.hidden,false);
  x.topicInput.value='Garden club';
  await x.topicForm.onsubmit(needsSubmit);await flush();
- assert.equal(x.select.value,topic);assert.equal(x.field.value,'');
+ assert.equal(x.filters.children[1].attrs['aria-pressed'],'true');assert.equal(x.topicTitle.textContent,'Garden club');assert.equal(x.field.value,'');
  assert.equal(x.moves[0],'/chatroom/?topic='+topic);
  const createCall=x.calls.find(call=>call.opts?.method==='POST');
  assert.equal(createCall.path,'/api/chatroom/topics');assert.equal(createCall.opts.data.title,'Garden club');
  x.field.value='Topic only';await x.form.onsubmit(needsSubmit);
  const send=x.calls.at(-1);assert.equal(send.opts.data.topic,topic);assert.equal(send.opts.data.text,'Topic only');
  assert.equal(x.dispatch[0].kind,'chatroom');assert.equal(x.dispatch[0].topic,topic);
- x.select.value='';x.select.onchange();await flush();
+ x.filters.children[0].onclick();await flush();
  assert.equal(x.field.value,'Draft for General');
 });
 
@@ -95,7 +95,7 @@ test('A message can be edited in place and Share passes a member-only link, not 
 test('Only valid chatroom links are retained through member sign-in',()=>{
  const {window}=ui(),location={search:''};
  runInNewContext(readFileSync('web/account.js','utf8'),{window,location,URLSearchParams});
- for(const target of ['/chatroom/?message='+id,'/chatroom/?topic='+topic,'/chatroom/?topic='+topic+'&message='+id]){
+ for(const target of ['/chatroom/?topic=ptdc-maze','/chatroom/?message='+id,'/chatroom/?topic='+topic,'/chatroom/?topic='+topic+'&message='+id]){
   location.search='?return_to='+encodeURIComponent(target);
   assert.equal(window.AuroAccount.signInTarget(),target);
  }
@@ -126,11 +126,11 @@ test('Editing shows a labelled emoji picker bound to the message text, not react
  assert.equal(row.children[1].textContent,'Do not share 😊 text');
 });
 
-test('The Chatroom header uses the approved protected conversation photo and full-width crop',()=>{
+test('The Chatroom header restores the protected original photo and preserves the full-width crop',()=>{
  const x=ui(),markup=x.window.AuroChatroom.bannerMarkup(),css=readFileSync('web/chatroom.css','utf8'),nav=readFileSync('web/navigation.js','utf8');
- assert.match(markup,/src="\/chatroom\/conversation-photo-v1\.webp"/);
- assert.match(markup,/alt="Adults and children chatting outdoors/);
- assert.match(css,/object-fit:cover;object-position:50% 54%/);
+ assert.match(markup,/src="\/chatroom\/community-photo-v1\.jpg"/);
+ assert.match(markup,/alt="Adults and children celebrating together outdoors/);
+ assert.match(css,/object-fit:cover;object-position:50% 56%/);
  assert.match(css,/\.chatroom-banner-photo\{position:absolute;z-index:-2;inset:0/);
  assert.match(css,/\.chatroom-page-heading::before\{[^}]+linear-gradient/);
  assert.match(nav,/name==='chatroom'[^\n]*AuroChatroom\.bannerMarkup/);
@@ -154,4 +154,24 @@ test('The Chatroom banner text overrides the ordinary dark heading and does not 
  const x=ui(),css=readFileSync('web/chatroom.css','utf8');
  assert.match(css,/\.local-page-heading\.chatroom-page-heading h1,\.local-page-heading\.chatroom-page-heading p\{color:#fff/);
  assert.doesNotMatch(x.window.AuroChatroom.markup(),/chatroom-intro|Everyone in the room can read/);
+});
+
+test('Topic filters replace the select and a friendly PTDC invite opens the named conversation',async()=>{
+ const x=ui();x.window.location.search='?topic=ptdc-maze';
+ const request=x.window.AuroSecurity.request;
+ x.window.AuroSecurity.request=(path,options)=>path==='/api/chatroom/topics'?Promise.resolve({topics:[{id:topic,title:'The PTDC Maze - How to keep track when prices are listed nowhere'}]}):request(path,options);
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.doesNotMatch(x.window.AuroChatroom.markup(),/<select/);
+ assert.match(x.window.AuroChatroom.markup(),/aria-label="Filter chat by topic"/);
+ assert.equal(x.filters.children[0].attrs['aria-pressed'],'false');
+ assert.equal(x.filters.children[1].attrs['aria-pressed'],'true');
+ assert.match(x.topicTitle.textContent,/PTDC Maze/);
+ assert.equal(x.calls[0].path,'/api/chatroom?topic='+topic);
+ assert.equal(x.list.children.length,1);
+});
+test('An empty topic offers a first-message prompt without inserting any message',async()=>{
+ const x=ui();x.window.AuroChatroom.bind(x.root);await flush();
+ assert.equal(x.empty.hidden,false);
+ x.startChat.onclick();assert.equal(x.field.focused,true);
+ assert.equal(x.calls.some(call=>call.opts?.method),false);
 });

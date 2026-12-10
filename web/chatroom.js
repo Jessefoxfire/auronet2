@@ -5,7 +5,15 @@
  const messagePath=(id,topic)=>idPattern.test(id||'')?'/chatroom/'+query(topic,id):null;
  const textEmojiMarkup=()=>window.AuroPostEditor?.emojiMarkup(true,true)||'';
  function bannerMarkup(){
-  return '<figure class="chatroom-banner-photo"><img src="/chatroom/conversation-photo-v1.webp" width="1536" height="1024" decoding="async" alt="Adults and children chatting outdoors in small groups"></figure>';
+  return '<figure class="chatroom-banner-photo"><svg class="chatroom-photo-grade" width="0" height="0" aria-hidden="true" focusable="false"><defs><filter id="chatroom-colour-grade" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table" tableValues=".022 .294 .555 .792 1"/><feFuncG type="table" tableValues=".018 .279 .54 .781 1"/><feFuncB type="table" tableValues=".017 .271 .529 .775 1"/></feComponentTransfer><feColorMatrix type="saturate" values="1.1"/></filter></defs></svg><img src="/chatroom/community-photo-v1.jpg" width="1024" height="683" decoding="async" alt="Adults and children celebrating together outdoors with their hands raised"></figure>';
+ }
+ const aliasPattern=/^[a-z][a-z0-9-]{1,79}$/;
+ const slug=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+ function matchTopic(name,topics){
+  const exact=[...topics].filter(([id,title])=>id&&slug(title)===name);
+  if(exact.length)return exact.length===1?exact[0][0]:'';
+  const short=[...topics].filter(([id,title])=>id&&slug(title.split(/\s+[-–—]\s+|:\s+/)[0])===name);
+  return short.length===1?short[0][0]:'';
  }
  const homeCards=new WeakMap();
  function homeSpotlight(root,show){
@@ -25,26 +33,51 @@
    root.querySelector('[data-chatroom-spotlight-link]').href='/chatroom/'+query(id);
   }).catch(()=>{}).finally(()=>{card.pending=false;card.checkedAt=Date.now();if(!approved())root.hidden=true;});
  }
+ const chatIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 2v-4a7.5 7.5 0 0 1 5-13h3.5a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M8 9h8M8 13h5"/></svg>';
  function markup(){
-  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><label for="chatroom-topic">Topic</label><select id="chatroom-topic"><option value="">General</option></select><button type="button" class="local-action chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic">Create Topic</button></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><textarea id="chatroom-text" name="text" rows="2" maxlength="1000" required placeholder="Write a message…"></textarea><div class="chatroom-action"><button type="submit" class="local-action">Send</button>'+textEmojiMarkup()+'<span>Keep it to 1,000 characters.</span></div></form><button type="button" class="chatroom-refresh">Refresh chat</button></section>';
+  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="local-action chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> Create Topic</button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required placeholder="What would you like to discuss?"><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header"><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><textarea id="chatroom-text" name="text" rows="2" maxlength="1000" required placeholder="Write a message…"></textarea><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<span>1,000 characters max.</span></div></form></section></section>';
  }
  function bind(root){
   if(!root||root.dataset.chatroomBound)return;
   root.dataset.chatroomBound='true';
   const request=(path,options)=>window.AuroSecurity.request(path,options);
   const list=root.querySelector('.chatroom-messages'),status=root.querySelector('.chatroom-status'),form=root.querySelector('.chatroom-compose')||root.querySelector('form'),field=form.querySelector('textarea')||root.querySelector('textarea'),send=form.querySelector('button[type="submit"]'),refreshButton=root.querySelector('.chatroom-refresh');
-  const select=root.querySelector('#chatroom-topic'),create=root.querySelector('.chatroom-create-topic'),topicForm=root.querySelector('.chatroom-topic-form');
+  const filters=root.querySelector('[data-chatroom-topic-filters]'),topicTitle=root.querySelector('#chatroom-active-topic'),empty=root.querySelector('[data-chatroom-empty]'),startChat=root.querySelector('[data-chatroom-start]'),create=root.querySelector('.chatroom-create-topic'),topicForm=root.querySelector('.chatroom-topic-form');
   const opening=window.location?new URLSearchParams(window.location.search):null;
   let topic=opening?.get('topic')||'',target=opening?.get('message')||'';
+  let alias=!topicPattern.test(topic)&&aliasPattern.test(topic)?topic:'';
   if(!topicPattern.test(topic))topic='';if(!idPattern.test(target))target='';
-  let current=[],loading=false,sending=false,creating=false,version=0,poll=0,pollFailed=false,stopped=false,ticks=0,sharedOpened=false;
-  const rows=new Map(),drafts=new Map();
+  let current=[],loaded=false,loading=false,sending=false,creating=false,version=0,poll=0,topicRequest=0,pollFailed=false,stopped=false,ticks=0,sharedOpened=false,filterSignature='';
+  const rows=new Map(),drafts=new Map(),filterButtons=new Map();
+  let topics=new Map([['','General']]);
   const active=()=>root.isConnected&&(!window.location||/^\/chatroom\/?$/.test(window.location.pathname));
   const make=(tag,text,css)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(css)el.className=css;return el;};
   const button=(label,css)=>{const el=make('button',label,css);el.type='button';return el;};
   const say=text=>{if(status.textContent!==text)status.textContent=text;};
   const pathFor=(id,action='',scope=topic)=>route+'/'+id+action+query(scope);
   window.AuroPostEditor?.bindEmoji(form,field);
+  if(startChat)startChat.onclick=()=>field.focus();
+  function paintTopicFilters(){
+   const choices=new Map(topics);
+   if(topic&&!choices.has(topic))choices.set(topic,'Unavailable topic');
+   const title=alias?'Opening topic…':choices.get(topic)||'General';
+   if(topicTitle&&topicTitle.textContent!==title)topicTitle.textContent=title;
+   if(!filters)return;
+   const signature=JSON.stringify([...choices]);
+   if(signature!==filterSignature){
+    const focused=[...filterButtons].find(([,node])=>node===document.activeElement)?.[0];
+    filterSignature=signature;filterButtons.clear();
+    for(const [id,label] of choices){
+     const chip=button(label,'chatroom-topic-filter');chip.dataset.chatroomTopic=id;chip.title=label;
+     chip.onclick=()=>writeTopic(id);filterButtons.set(id,chip);
+    }
+    filters.replaceChildren(...filterButtons.values());
+    if(focused!==undefined)filterButtons.get(focused)?.focus({preventScroll:true});
+   }
+   for(const [id,chip] of filterButtons){chip.setAttribute('aria-pressed',String(!alias&&id===topic));chip.disabled=stopped||sending;}
+  }
+  paintTopicFilters();
+
   function updateLocal(message){
    if(!idPattern.test(message?.id))return;
    version++;
@@ -129,6 +162,7 @@
     if(record.row===before)before=before.nextElementSibling;else list.insertBefore(record.row,before);
    }
    current=items;
+   if(empty)empty.hidden=!loaded||items.length>0;
    if(stick)list.scrollTop=list.scrollHeight;
    if(target&&!sharedOpened){
     const shared=rows.get(target)?.row;
@@ -136,44 +170,54 @@
    }
   }
   async function refresh(){
-   if(stopped||!active()||document.hidden||loading)return;
+   if(stopped||alias||!active()||document.hidden||loading)return;
    loading=true;refreshButton.disabled=true;
    const start=version,requestNo=++poll;
    try{
     const {messages,missingMessage}=await request(route+query(topic,target));
     if(!active()||requestNo!==poll||version!==start)return;
-    paint(messages.filter(item=>idPattern.test(item.id)));
+    loaded=true;paint(messages.filter(item=>idPattern.test(item.id)));
     if(missingMessage&&!sharedOpened&&!sending){sharedOpened=true;say('This shared message is no longer available.');}
-    else if(!sending&&(pollFailed||status.textContent==='Loading chat…'||!status.textContent||status.textContent.startsWith('No messages yet')))say(messages.length?'':'No messages yet. Start the conversation.');
+    else if(!sending&&(pollFailed||status.textContent==='Loading chat…'||!status.textContent||status.textContent.startsWith('No messages yet')))say(messages.length||empty?'':'No messages yet. Start the conversation.');
     pollFailed=false;
    }catch(error){
     if(!root.isConnected||requestNo!==poll)return;
     pollFailed=true;say(error.message||'Chat could not refresh. Try again.');
-    if(error.status===401||error.status===403){stopped=true;send.disabled=true;if(create)create.disabled=true;if(select)select.disabled=true;paint([]);}
+    if(error.status===401||error.status===403){stopped=true;loaded=false;send.disabled=true;if(create)create.disabled=true;paintTopicFilters();paint([]);}
    }finally{if(requestNo===poll){loading=false;if(root.isConnected)refreshButton.disabled=stopped;}}
   }
-  function writeTopic(next){
-   if(!root.isConnected||stopped)return;
-   if(sending){if(select)select.value=topic;say('Wait for your message to finish sending.');return;}
-   if(next===topic)return;
+  function writeTopic(next,replace=false){
+   if(!root.isConnected||stopped||next&&!topicPattern.test(next))return;
+   if(sending){say('Wait for your message to finish sending.');return;}
+   alias='';
+   if(next===topic){paintTopicFilters();void refresh();return;}
    drafts.set(topic,field.value);topic=next;target='';sharedOpened=false;field.value=drafts.get(topic)||'';
-   version++;poll++;loading=false;paint([]);if(select)select.value=topic;
+   version++;poll++;loading=false;loaded=false;paint([]);paintTopicFilters();
    const nextPath='/chatroom/'+query(topic);
-   window.history?.pushState(null,'',nextPath);
+   window.history?.[replace?'replaceState':'pushState']?.(null,'',nextPath);
    const page=root.closest?.('#local-page');if(page)page.dataset.routeKey=nextPath;
    say('Loading chat…');void refresh();
   }
   async function refreshTopics(){
-   if(!select||stopped||!active())return;
+   if(!filters||stopped||!active())return;
+   const serial=++topicRequest;
    try{
-    const {topics}=await request(route+'/topics');
-    if(!root.isConnected)return;
-    const options=[{id:'',title:'General'},...topics.filter(item=>topicPattern.test(item.id))];
-    if(topic&&!options.some(item=>item.id===topic))options.push({id:topic,title:'Unavailable topic'});
-    select.replaceChildren(...options.map(item=>{const option=make('option',item.title);option.value=item.id;return option;}));select.value=topic;
-   }catch(error){if(root.isConnected&&error.status!==401&&error.status!==403)say(error.message||'Could not load topics.');}
+    const result=await request(route+'/topics');
+    if(!active()||serial!==topicRequest)return;
+    topics=new Map([['','General']]);
+    for(const item of result.topics||[])if(topicPattern.test(item.id)&&typeof item.title==='string'&&item.title.trim())topics.set(item.id,item.title);
+    if(alias){
+     const id=matchTopic(alias,topics);alias='';
+     if(id){writeTopic(id,true);return;}
+     say('That topic is not available. Showing General.');void refresh();
+    }
+    paintTopicFilters();
+   }catch(error){
+    if(!active()||serial!==topicRequest)return;
+    if(alias){alias='';paintTopicFilters();void refresh();}
+    if(error.status!==401&&error.status!==403)say(error.message||'Could not load topics.');
+   }
   }
-  if(select)select.onchange=()=>writeTopic(select.value);
   if(create&&topicForm){
    const name=topicForm.querySelector('input'),submit=topicForm.querySelector('[type=submit]'),cancel=topicForm.querySelector('[data-cancel-topic]');
    const toggle=open=>{topicForm.hidden=!open;create.setAttribute('aria-expanded',String(open));(open?name:create).focus();};
@@ -184,7 +228,7 @@
     event.preventDefault();const title=name.value.trim();
     if(creating||stopped||sending||!title)return;
     creating=true;submit.disabled=true;cancel.disabled=true;
-    try{const response=await request(route+'/topics',{method:'POST',data:{title}});if(!root.isConnected)return;name.value='';toggle(false);writeTopic(response.topic.id);await refreshTopics();}
+    try{const response=await request(route+'/topics',{method:'POST',data:{title}});if(!root.isConnected)return;name.value='';toggle(false);topics.set(response.topic.id,response.topic.title);writeTopic(response.topic.id);filterButtons.get(response.topic.id)?.focus();await refreshTopics();}
     catch(error){if(root.isConnected)say(error.message||'Topic could not be created.');}
     finally{creating=false;if(root.isConnected)submit.disabled=cancel.disabled=false;}
    };
@@ -193,16 +237,16 @@
    event.preventDefault();
    const text=field.value.trim(),draft=field.value,scope=topic;
    if(sending||stopped||!text)return;
-   sending=true;send.disabled=true;if(select)select.disabled=true;say('Sending…');
+   sending=true;send.disabled=true;paintTopicFilters();say('Sending…');
    try{
     const {message}=await request(route,{method:'POST',data:{text,...(scope?{topic:scope}:{})}});
     if(!root.isConnected)return;
     if(field.value===draft)field.value='';
     version++;
-    paint([...current.filter(item=>item.id!==message.id),message].sort((a,b)=>a.id.localeCompare(b.id)),{forceBottom:true});
+    loaded=true;paint([...current.filter(item=>item.id!==message.id),message].sort((a,b)=>a.id.localeCompare(b.id)),{forceBottom:true});
     say('Message sent.');
    }catch(error){if(root.isConnected)say(error.message||'Message was not confirmed. Refresh before trying again.');}
-   finally{sending=false;if(root.isConnected){send.disabled=stopped;if(select)select.disabled=stopped;}}
+   finally{sending=false;if(root.isConnected){send.disabled=stopped;paintTopicFilters();}}
   };
   refreshButton.onclick=()=>{void refreshTopics();void refresh();};
   const tick=async()=>{
