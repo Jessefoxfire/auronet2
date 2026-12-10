@@ -510,11 +510,14 @@
   }
   function showShare(item,scope,opener){
    const path=messagePath(item.id,scope);if(!path||document.querySelector('.chatroom-share-dialog'))return;
-   const url='https://www.auronet2.com'+path,dialog=make('dialog',undefined,'post-share-dialog chatroom-share-dialog');
+   const meta=topicMeta.get(scope),ptdcOriginal='ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere';
+   const ptdcCard=!!meta&&(Array.isArray(meta.aliases)&&meta.aliases.length?meta.aliases.includes(ptdcOriginal)&&meta.aliases.includes('ptdc-maze'):slug(meta.title)===ptdcOriginal);
+   const url='https://www.auronet2.com'+path+(ptdcCard?'&card=1':''),dialog=make('dialog',undefined,'post-share-dialog chatroom-share-dialog');
    dialog.setAttribute('aria-label','Share chat message');
    const head=make('header'),close=button('Close'),label=make('label','Member-only link'),value=make('input'),actions=make('div',undefined,'post-share-actions'),copy=button('Copy link'),share=button('Share'),feedback=make('p');
    feedback.setAttribute('role','status');value.value=url;value.readOnly=true;value.type='url';
-   head.append(make('h2','Share chat message'),close);label.append(value);actions.append(copy,share);dialog.append(head,make('p','Only approved AuroNet2 members can open this link. It does not include your message text.'),label,actions,feedback);
+   head.append(make('h2','Share chat message'),close);label.append(value);actions.append(copy,share);
+   dialog.append(head,make('p',ptdcCard?'The topic headline and artwork can appear in the preview. Only approved members can see the message.':'Only approved AuroNet2 members can open this link. It does not include your message text.'),label,actions,feedback);
    close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();if(opener.isConnected)opener.focus();},{once:true});
    copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);feedback.textContent='Link copied.';}catch{value.focus();value.select();feedback.textContent='Copy the selected link.';}};
    share.onclick=async()=>{if(!navigator.share){await copy.onclick();return;}try{await navigator.share({title:'AuroNet2 chat message',url});feedback.textContent='Link shared.';}catch(error){if(error.name!=='AbortError')feedback.textContent='Use Copy link to share this message.';}};

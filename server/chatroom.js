@@ -25,6 +25,18 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  const originalAliases=title=>[...new Set([title,title.split(/\s+[-–—]\s+|:\s+/)[0]].map(text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')).filter(slug=>/^[a-z][a-z0-9-]{1,79}$/.test(slug)))];
  const aliasesFor=data=>Array.isArray(data.aliases)&&data.aliases.length?{aliases:data.aliases}:{};
  const topicFor=(id,data,user)=>({id,title:data.title,...bannerFor(id,data),...aliasesFor(data),...(canManageTopic(data,user)?{canEditBanner:true,canEditTitle:true}:{})});
+ // Match only the documented original title; do not return the saved title, owner, image or messages.
+ async function approvedPtdcShare(env,id){
+  if(!topicPattern.test(id??''))return false;
+  const key=topicsPrefix+id;
+  try{
+   const row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+   if(!row)return false;
+   const topic=await decrypt(env,row.value,key);
+   const initial=aliasesFor(topic).aliases??originalAliases(topic.title);
+   return initial.includes('ptdc-maze')&&initial.includes('ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere');
+  }catch{return false;}
+ }
  const messageFor=(id,data,user,topic)=>({id,text:data.text,author:data.author,at:Number(id.slice(0,13)),mine:owner(data,user),canRemove:canRemove(data,user),reactions:reactionsFor(data,user),...(data.editedAt?{editedAt:data.editedAt}:{}),...(data.photo===true?{photo:messagePath(id,topic)}:{})});
  function reactionsFor(data,user){
   const counts={};let mine=null;
@@ -287,5 +299,5 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   }
   throw new HttpError(404,'Not found.');
  }
- return {api,cleanup,cleanupPhotos};
+ return {api,cleanup,cleanupPhotos,approvedPtdcShare};
 }

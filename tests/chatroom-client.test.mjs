@@ -116,6 +116,19 @@ test('A message can be edited in place and Share passes a member-only link, not 
  assert.equal(save.opts.data.editedAt,0);assert.equal(row.children[1].textContent,'Corrected');
 });
 
+test('The PTDC share button retains the specific message and requests fresh preview metadata',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ const request=x.window.AuroSecurity.request;
+ x.window.AuroSecurity.request=(path,options)=>path==='/api/chatroom/topics'?Promise.resolve({topics:[{id:topic,title:'The PTDC Maze – How to keep track when prices are listed nowhere'}]}):request(path,options);
+ x.window.AuroChatroom.bind(x.root);await flush();
+ shareButton(x).onclick();
+ const dialog=x.document.body.children[0];
+ assert.match(dialog.children[1].textContent,/Only approved members can see the message/);
+ await dialog.children[3].children[1].onclick();
+ assert.equal(x.navigator.sent.url,'https://www.auronet2.com/chatroom/?topic='+topic+'&message='+id+'&card=1');
+ assert.equal(x.navigator.sent.text,undefined);
+});
+
 test('Only valid chatroom links are retained through member sign-in',()=>{
  const {window}=ui(),location={search:''};
  runInNewContext(readFileSync('web/account.js','utf8'),{window,location,URLSearchParams});

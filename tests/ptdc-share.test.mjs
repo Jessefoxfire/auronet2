@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createWorker} from '../server/worker.js';
+import {createWorker,encrypt} from '../server/worker.js';
 import {setup} from './support.mjs';
 
 const origin='https://www.auronet2.com',path='/share/ptdc-maze/',image=path+'banner-v1.jpg';
@@ -11,7 +11,7 @@ const app=createWorker({assets:{
  '/ptdc-share.css':asset('ptdc-share.css','text/css; charset=utf-8'),
  '/assets/ptdc-maze-preview-v1.jpg':asset('assets/ptdc-maze-preview-v1.jpg','image/jpeg'),
 },routes:{},privateData:{},publicAccess:false});
-const req=(url,env,method='GET')=>app.fetch(new Request(origin+url,{method}),env,{});
+const req=(url,env,method='GET',headers={})=>app.fetch(new Request(origin+url,{method,headers}),env,{});
 
 test('The one approved teaser serves preview metadata and a small JPEG without a session',async()=>{
  // It must work with no membership database or decryption key at all.
@@ -35,9 +35,35 @@ test('The approved preview never includes messages, members or any topic’s upl
  const query='?message=private-reference&topic=other';
  assert.equal(await (await req(path+query,h.env)).text(),await (await req(path,h.env)).text());
  const chat=await req('/chatroom/?topic=ptdc-maze',h.env);
- assert.equal(chat.status,302);
- assert.equal(chat.headers.get('location'),'/sign-in/?return_to='+encodeURIComponent('/chatroom/?topic=ptdc-maze'));
+ assert.equal(chat.status,200);
+ assert.match(await chat.text(),/href="\/sign-in\/\?return_to=%2Fchatroom%2F%3Ftopic%3Dptdc-maze"/);
  for(const restricted of ['/api/chatroom','/api/chatroom/topics','/api/chatroom/spotlight','/api/chatroom/topics/11111111-1111-4111-8111-111111111111/banner',path+'other-topic.jpg','/share/another-topic/preview.jpg']){
   assert.equal((await req(restricted,h.env)).status,401,restricted);
  }
+});
+
+test('Existing PTDC message links have the public card on the first response and preserve their sign-in destination',async t=>{
+ const h=setup();t.after(()=>h.sqlite.close());
+ const ptdc='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',msg='1796880000000-33333333-3333-4333-8333-333333333333';
+ const insert=async(id,record)=>{
+  const key='chatroom-topic:'+id;
+  h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(key,await encrypt(h.env,record,key));
+ };
+ await insert(ptdc,{title:'Unpublished change to topic title',creator:'Test member',bannerVersion:other,aliases:['ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere','ptdc-maze']});
+ await insert(other,{title:'Another member-only topic',creator:'Test member'});
+ const direct='/chatroom/?topic='+ptdc+'&message='+msg;
+ for(const path of [direct,direct+'&card=1']){
+  const preview=await req(path,h.env,'GET',{'user-agent':'WhatsApp/2.26'});
+  assert.equal(preview.status,200);
+  assert.equal(preview.headers.get('location'),null);
+  const html=await preview.text();
+  assert.match(html,/<meta property="og:title" content="The PTDC Maze/);
+  assert.ok(html.includes('property="og:image" content="'+origin+image+'"'));
+  assert.ok(html.includes('property="og:url" content="'+origin+path.replaceAll('&','&amp;')+'"'));
+  assert.ok(html.includes('href="/sign-in/?return_to='+encodeURIComponent(direct)+'"'));
+  assert.doesNotMatch(html,/Unpublished change|Test member|auronet-bootstrap|\/api\/chatroom/);
+ }
+ assert.equal(await (await req(direct,h.env,'HEAD')).text(),'');
+ for(const path of ['/chatroom/?message='+msg,'/chatroom/?topic='+other+'&message='+msg,direct+'&topic=ptdc-maze',direct+'&return_to=https://outside.example',direct+'&card=bad'])assert.equal((await req(path,h.env)).status,302);
+ assert.equal((await req('/api/chatroom?topic='+ptdc+'&message='+msg,h.env)).status,401);
 });

@@ -212,6 +212,24 @@ const approvedTopicPreviewAssets=new Map([
  ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
  ['/share/ptdc-maze/preview.css','/ptdc-share.css']
 ]);
+const ptdcShareKeys=new Set(['topic','message','card']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+async function approvedChatCard(env,url,assets){
+ if(!/^\/chatroom\/?$/.test(url.pathname)||!assets['/ptdc-share.html']||url.search.length>180)return null;
+ const params=url.searchParams,topic=params.get('topic'),message=params.get('message'),card=params.get('card');
+ for(const k of params.keys())if(!ptdcShareKeys.has(k)||params.getAll(k).length!==1)return null;
+ if((card!==null&&card!=='1')||(message!==null&&!shareMessageId.test(message??'')))return null;
+ if(topic==='ptdc-maze'){if(message)return null;}
+ else if(!await chatroom.approvedPtdcShare(env,topic))return null;
+ const destination=new URLSearchParams({topic});
+ if(message)destination.set('message',message);
+ const returnTo='/chatroom/?'+destination;
+ if(card)destination.set('card',card);
+ const shared='https://www.auronet2.com/chatroom/?'+destination.toString().replaceAll('&','&amp;');
+ const html=decoder.decode(unb64(assets['/ptdc-share.html'].body))
+  .replaceAll('https://www.auronet2.com/share/ptdc-maze/"',shared+'"')
+  .replace('href="/chatroom/?topic=ptdc-maze"','href="/sign-in/?return_to='+encodeURIComponent(returnTo)+'"');
+ return html;
+}
 const pwaAssets=new Set(['/install.html','/push-worker.js','/aurosocial/install.html','/aurosocial/install.css','/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
 function socialAppContext(url){if(/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(url.pathname))return true;try{const target=new URL(url.searchParams.get('return_to')||'/',url.origin);return target.origin===url.origin&&/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(target.pathname);}catch{return false;}}
 function appShellHtml(html,url){if(!socialAppContext(url))return html;return html.replace('href="/manifest.webmanifest"','href="/aurosocial/manifest.webmanifest"').replace('href="/assets/pwa/apple-touch-icon.png"','href="/assets/pwa/social-apple-touch.png"').replace('name="apple-mobile-web-app-title" content="Auronet2"','name="apple-mobile-web-app-title" content="AuroSocial"').replace('name="theme-color" content="#425dd3"','name="theme-color" content="#ffffff"').replace('<title>Home | Auronet2</title>','<title>AuroSocial</title>').replace('</head>','<meta name="auronet-app" content="social"></head>');}
@@ -466,7 +484,9 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
    // Any signed-out post navigation gets a data-free session check. Proxies and mobile browsers may omit or rewrite Fetch Metadata.
    const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&request.method==='GET'&&/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname)&&assets['/session-resume.html'];
-   if(sharedNavigation)response=new Response(unb64(assets['/session-resume.html'].body),{headers:{'content-type':'text/html; charset=utf-8'}});
+   const sharedChat=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&['GET','HEAD'].includes(request.method)?await approvedChatCard(env,url,assets):null;
+   if(sharedChat)response=new Response(sharedChat,{headers:{'content-type':'text/html; charset=utf-8'}});
+   else if(sharedNavigation)response=new Response(unb64(assets['/session-resume.html'].body),{headers:{'content-type':'text/html; charset=utf-8'}});
    else if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)+(error.code==='SESSION_IDLE_TIMEOUT'?'&reason=idle':'')}});
    else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId,...(error.code==='SESSION_IDLE_TIMEOUT'?{code:error.code}:{})},status,status===429?{'retry-after':'60'}:{});
 
