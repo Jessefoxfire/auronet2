@@ -15,7 +15,7 @@ function mock(t){
  t.after(()=>h.sqlite.close());
  class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
  const room=createChatroom({
-  HttpError,json:(data,status=200)=>Response.json(data,{status}),encrypt,decrypt,
+  HttpError,json:(data,status=200)=>Response.json(data,{status}),encrypt,decrypt,reactionEmojis:new Set(['👍','🎉']),
   readBody:async(request,max)=>{
    if(request.headers.get('content-type')!=='application/json')throw new HttpError(415,'JSON is required.');
    const text=await request.text();if(Buffer.byteLength(text)>max)throw new HttpError(413,'Too large.');
@@ -28,7 +28,7 @@ function mock(t){
  });
  async function api({user=member,path=base,method='GET',data}={}){
   const request=new Request('https://community.test'+path,{method,...(data!==undefined?{body:JSON.stringify(data),headers:{'Content-Type':'application/json'}}:{})});
-  try{return await room.api(request,h.env,user,path,'fixture-request');}catch(error){if(error instanceof HttpError)return Response.json({error:error.message},{status:error.status});throw error;}
+  try{return await room.api(request,h.env,user,new URL(request.url).pathname,'fixture-request');}catch(error){if(error instanceof HttpError)return Response.json({error:error.message},{status:error.status});throw error;}
  }
  const send=(text,user=member)=>api({user,method:'POST',data:{text}});
  const remove=(id,user=member,confirm=true)=>api({user,method:'POST',path:base+'/'+id+'/remove',data:{confirm}});
@@ -58,7 +58,7 @@ test('A posted message is encrypted, shared with approved peers and uses only th
  const otherView=(await (await h.api({user:other})).json()).messages;
  assert.deepEqual(otherView,[{...sent,mine:false,canRemove:false}]);
  assert.equal((await (await h.api({user:moderator})).json()).messages[0].canRemove,true);
- assert.deepEqual(Object.keys(otherView[0]).sort(),['at','author','canRemove','id','mine','text']);
+ assert.deepEqual(Object.keys(otherView[0]).sort(),['at','author','canRemove','id','mine','reactions','text']);
 });
 
 test('Message validation rejects forged author and unsafe controls; posting is throttled',async t=>{
@@ -123,7 +123,7 @@ test('Chatroom client creates text nodes for messages and gives a clear shared-r
  const root={dataset:{},querySelector:sel=>nodes[sel],isConnected:true};
  const window={AuroSecurity:{request:async()=>({messages:[sample]})}};
  const document={hidden:false,createElement:tag=>new El(tag)};
- runInNewContext(readFileSync('web/chatroom.js','utf8'),{window,document,Intl,Date,setTimeout(){}});
+ runInNewContext(readFileSync('web/chatroom.js','utf8'),{window,document,Intl,Date,URLSearchParams,setTimeout(){}});
  assert.match(window.AuroChatroom.markup(),/Everyone in the room can read/);
  window.AuroChatroom.bind(root);
  await new Promise(setImmediate);
@@ -140,8 +140,9 @@ test('The real Worker keeps chat private and applies the regular write protectio
  const owner=who('chat-demo-admin','owner@example.test'),sender=who('chat-demo-sender','chat-demo@example.test'),pending=who('chat-pending','chat-pending@example.test');
  const req=(path,identity={},options={})=>{
   const method=options.method||'GET';
-  const headers={...identity,...(method==='POST'?{origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':options.csrf||''}:{})};
-  return app.fetch(new Request(origin+path,{method,headers,...(method==='POST'?{body:JSON.stringify(options.data)}:{})}),h.env,options.ctx||{});
+  const writing=['POST','PUT'].includes(method);
+  const headers={...identity,...(writing?{origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':options.csrf||''}:{})};
+  return app.fetch(new Request(origin+path,{method,headers,...(writing?{body:JSON.stringify(options.data)}:{})}),h.env,options.ctx||{});
  };
  const ownerCsrf=(await (await req('/api/session',owner)).json()).csrfToken;
  for(const [name,identity,status] of [['Sender',sender,'Approved'],['Pending',pending,'Pending']]){
@@ -161,6 +162,15 @@ test('The real Worker keeps chat private and applies the regular write protectio
  assert.equal(listing.status,200);
  assert.match(listing.headers.get('cache-control'),/no-store/);
  assert.equal((await listing.json()).messages[0].mine,false);
+ const edit=base+'/'+message.id;
+ assert.equal((await req(edit,sender,{method:'PUT',data:{text:'Changed',editedAt:0}})).status,403);
+ const updated=await req(edit,sender,{method:'PUT',csrf:senderCsrf,data:{text:'Changed',editedAt:0}});
+ assert.equal(updated.status,200,await updated.clone().text());
+ assert.equal((await updated.json()).message.text,'Changed');
+ const reaction=await req(edit+'/reactions',owner,{method:'POST',csrf:ownerCsrf,data:{emoji:'👍'}});
+ assert.equal(reaction.status,200,await reaction.clone().text());
+ assert.deepEqual(await reaction.json(),{counts:{'👍':1},mine:'👍'});
+
  assert.equal((await req(base+'/'+message.id+'/remove',owner,{method:'POST',csrf:ownerCsrf,data:{confirm:true}})).status,200);
  assert.deepEqual(await (await req(base,sender)).json(),{messages:[]});
  const expiredKey=prefix+(Date.now()-8*86400000)+'-'+crypto.randomUUID();
@@ -169,4 +179,77 @@ test('The real Worker keeps chat private and applies the regular write protectio
  assert.equal((await req('/api/session',sender,{ctx:{waitUntil(job){maintenance.push(job);}}})).status,200);
  await Promise.all(maintenance);
  assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(expiredKey),undefined);
+});
+
+test('Topic conversations are separate, metadata encrypted, and messages can only be read by approved members',async t=>{
+ const h=mock(t),call=(path,method,data,user)=>h.api({path,method,data,user});
+ const {topic}=await (await call(base+'/topics','POST',{title:'Community gardens'})).json();
+ const query='?topic='+topic.id;
+ assert.deepEqual(await (await call(base+'/topics','GET')).json(),{topics:[topic]});
+ const metadata=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get('chatroom-topic:'+topic.id);
+ assert.doesNotMatch(metadata.value,/Community gardens/);
+ assert.equal((await call(base+'/topics','POST',{title:'General'})).status,400);
+ assert.equal((await call(base+'/topics','GET',undefined,null)).status,403);
+ assert.equal((await call(base+'/topics','POST',{title:'No'},null)).status,403);
+ const {message}=await (await call(base,'POST',{text:'Topic only',topic:topic.id})).json();
+ assert.deepEqual(await (await h.api()).json(),{messages:[]});
+ assert.deepEqual(await (await call(base+query+'&message='+message.id,'GET')).json(),{messages:[message]});
+ assert.deepEqual(await (await call(base+'?message='+message.id,'GET')).json(),{messages:[],missingMessage:true});
+ assert.equal((await call(base+query+'&message='+message.id,'GET',undefined,null)).status,403);
+ const now=Date.now(),oldKey='chatroom-thread:'+topic.id+':'+(now-8*86400000)+'-'+crypto.randomUUID();
+ h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(oldKey,'stale fixture');
+ await h.room.cleanup(h.env,now).run();
+ assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(oldKey),undefined);
+ assert.equal((await call(base+'/'+message.id+'/remove','POST',{confirm:true})).status,404);
+ assert.equal((await call(base+'/'+message.id+'/remove'+query,'POST',{confirm:true},moderator)).status,200);
+});
+
+test('Shared link can include an older retained message, but not an expired or removed one',async t=>{
+ const h=mock(t),now=Date.now();
+ const older=(now-5000)+'-'+crypto.randomUUID(),expired=(now-8*86400000)+'-'+crypto.randomUUID();
+ const insert=async(id,text)=>{
+  const key=prefix+id;
+  h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(key,await encrypt(h.env,{text,author:'Member',actor:member.actor},key));
+ };
+ await insert(older,'Old but retained');
+ await insert(expired,'Expired');
+ for(let i=0;i<61;i++)await insert((now-1000+i)+'-'+crypto.randomUUID(),'Recent '+i);
+ const get=id=>h.api({path:base+'?message='+id,user:other});
+ assert.equal((await (await h.api()).json()).messages.some(message=>message.id===older),false);
+ const linked=await (await get(older)).json();
+ assert.equal(linked.messages.length,60);
+ assert.equal(linked.messages[0].id,older);
+ assert.equal(linked.messages[0].text,'Old but retained');
+ assert.equal((await (await get(expired)).json()).missingMessage,true);
+ await h.remove(older);
+ assert.equal((await (await get(older)).json()).missingMessage,true);
+});
+
+test('Only authors edit their messages; reactions survive edits, use the allowlist, and do not identify reactors',async t=>{
+ const h=mock(t),{message:{id}}=await (await h.send('Before')).json();
+ const edit=(user,text,editedAt)=>h.api({path:base+'/'+id,method:'PUT',data:{text,editedAt},user});
+ const react=(user,emoji)=>h.api({path:base+'/'+id+'/reactions',method:'POST',data:{emoji},user});
+ assert.equal((await edit(other,'Not allowed',0)).status,404);
+ assert.equal((await edit(moderator,'Not allowed',0)).status,404);
+ assert.equal((await edit(member,'',0)).status,400);
+ assert.equal((await react(other,'not an emoji')).status,400);
+ assert.equal((await react(null,'👍')).status,403);
+ const [a,b]=await Promise.all([react(member,'👍'),react(other,'👍')]);
+ assert.equal(a.status,200);
+ assert.equal(b.status,200);
+ const afterEdit=await edit(member,'After',0);
+ assert.equal(afterEdit.status,200);
+ const edited=(await afterEdit.json()).message;
+ assert.equal(edited.text,'After');
+ assert.equal(Number.isSafeInteger(edited.editedAt),true);
+ assert.deepEqual(edited.reactions,{counts:{'👍':2},mine:'👍'});
+ assert.equal((await edit(member,'Stale editor',0)).status,409);
+ assert.deepEqual(await (await react(other,'🎉')).json(),{counts:{'👍':1,'🎉':1},mine:'🎉'});
+ assert.deepEqual(await (await react(member,null)).json(),{counts:{'🎉':1},mine:null});
+ const moderatorView=(await (await h.api({user:moderator})).json()).messages[0];
+ assert.deepEqual(moderatorView.reactions,{counts:{'🎉':1},mine:null});
+ assert.doesNotMatch(JSON.stringify(moderatorView),/other-actor|test-actor/);
+ const stored=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(prefix+id).value;
+ assert.doesNotMatch(stored,/other-actor|test-actor|After|🎉/);
+ assert.equal((await edit(member,'Again',edited.editedAt)).status,200);
 });

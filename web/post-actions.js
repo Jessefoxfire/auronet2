@@ -6,8 +6,8 @@
  const shareLink=post=>post.kind==='marketplace'?'https://www.auronet2.com/buy-sell-donate/?listing='+encodeURIComponent(post.id):'https://www.auronet2.com'+(post.kind==='external-news'?'/news/':'/posts/')+encodeURIComponent(post.id)+'/';
  const localLink=post=>{const url=new URL(shareLink(post));return (window.location?.origin||'https://www.auronet2.com')+url.pathname+url.search+url.hash;};
  const shareText=post=>post.kind==='marketplace'?[post.title,[post.listingKind,post.price].filter(Boolean).join(' · '),post.body,[post.location,post.condition].filter(Boolean).join(' · '),'Shared from Auronet2 Buy / Sell / Donate'].filter(Boolean).join('\n\n'):[post.title,[post.author,post.date].filter(Boolean).join(' · '),post.body,post.video,post.link,'Shared from Auronet2'].filter(Boolean).join('\n\n');
- const reactionPath=post=>post.kind==='comment'?'/api/posts/'+encodeURIComponent(post.postId)+'/comments/'+encodeURIComponent(post.id)+'/reactions':(post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions';
- function markup(post){return `<section class="post-actions" aria-label="Post reactions and sharing"><div><span class="post-actions-label">React</span><div class="post-reactions" role="group" aria-label="Choose your reaction"></div></div>${post.kind==='comment'?'':'<button type="button" class="post-share-button">Share</button>'+(post.kind==='external-news'?'':'<button type="button" class="post-copy-link">Copy story link</button>')}<p class="post-reaction-status" role="status" aria-live="polite">Loading reactions…</p></section>`;}
+ const reactionPath=post=>post.kind==='chatroom'?'/api/chatroom/'+encodeURIComponent(post.id)+'/reactions'+(post.topic?'?topic='+encodeURIComponent(post.topic):''):post.kind==='comment'?'/api/posts/'+encodeURIComponent(post.postId)+'/comments/'+encodeURIComponent(post.id)+'/reactions':(post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions';
+ function markup(post){return `<section class="post-actions" aria-label="${post.kind==='chatroom'?'Message reactions':'Post reactions and sharing'}"><div><span class="post-actions-label">React</span><div class="post-reactions" role="group" aria-label="Choose your reaction"></div></div>${['comment','chatroom'].includes(post.kind)?'':'<button type="button" class="post-share-button">Share</button>'+(post.kind==='external-news'?'':'<button type="button" class="post-copy-link">Copy story link</button>')}<p class="post-reaction-status" role="status" aria-live="polite">Loading reactions…</p></section>`;}
  function openShare(post){
   const listing=post.kind==='marketplace';
   const dialog=document.createElement('dialog');dialog.className='post-share-dialog';dialog.setAttribute('aria-labelledby','post-share-title');dialog.innerHTML='<header><h2 id="post-share-title">Share this '+(listing?'listing':'post')+'</h2><button type="button" data-close>Close</button></header><div class="post-share-modes" role="group" aria-label="Share format"><button type="button" data-mode="link">Link</button><button type="button" data-mode="text">Text</button></div><p data-share-hint></p><label>Ready to share<textarea readonly rows="6" spellcheck="false"></textarea></label><div class="post-share-actions"><button type="button" data-share>Share</button><button type="button" data-copy>Copy link</button><a class="post-whatsapp-share" data-whatsapp data-external target="_blank" rel="noopener noreferrer">WhatsApp</a><a class="post-telegram-share" data-telegram data-external target="_blank" rel="noopener noreferrer">Telegram</a></div><p role="status" aria-live="polite"></p>';
@@ -20,7 +20,7 @@
  }
  function bindCopy(post,copy,root){if(!copy||!root)return;const status=root.querySelector('.post-reaction-status');if(copy)copy.onclick=async()=>{const url=localLink(post);let field=root.querySelector('.post-story-link');if(!field){field=document.createElement('input');field.className='post-story-link';field.readOnly=true;field.setAttribute('aria-label','Story link');root.append(field);}field.value=url;field.focus();field.select?.();status.textContent='Story link ready. Copy the selected address and paste it into another story.';try{await Promise.race([navigator.clipboard.writeText(url),new Promise((resolve,reject)=>setTimeout(()=>reject(Error('Clipboard unavailable')),1500))]);status.textContent='Story link copied. Paste it into another story.';}catch{status.textContent='Copy the selected story link and paste it into another story.';}};}
  async function bind(post,root,initialState){
-  if(!root)return;if(!['external-news','comment'].includes(post.kind)&&!root.id)root.id='reactions';const share=root.querySelector('.post-share-button');if(share)share.onclick=()=>openShare(post);
+  if(!root)return;const isPost=!['external-news','comment','chatroom'].includes(post.kind);if(isPost&&!root.id)root.id='reactions';const share=root.querySelector('.post-share-button');if(share)share.onclick=()=>openShare(post);
   const group=root.querySelector('.post-reactions'),status=root.querySelector('.post-reaction-status');bindCopy(post,root.querySelector('.post-copy-link'),root);let state=initialState||{counts:{},mine:null},loaded=!!initialState,busy=false,confirmed=state,desired=state.mine,revision=0,dismiss=null,picker=null,opener=null;
   const variants=(base,hasTones)=>hasTones?tones.map(t=>base+t):[base];
   function closePicker(){if(picker){picker.remove();picker=null;}if(opener)opener.setAttribute('aria-expanded','false');if(dismiss){document.removeEventListener('pointerdown',dismiss);dismiss=null;}}
@@ -46,18 +46,26 @@
    const more=document.createElement('button');more.type='button';more.className='post-reaction post-reaction-more';more.textContent='＋';more.disabled=!loaded;more.setAttribute('aria-label','More emoji reactions');more.setAttribute('aria-expanded','false');more.onclick=()=>openMore(more);group.append(more);
   }
   function project(base,emoji){const counts={...base.counts};if(base.mine)counts[base.mine]=Math.max(0,(Number(counts[base.mine])||0)-1);if(emoji)counts[emoji]=(Number(counts[emoji])||0)+1;return{...base,counts,mine:emoji};}
-  function paint(){draw();post.onReactions?.(state);if(!['external-news','comment'].includes(post.kind))window.updatePostActivity?.(post.id,{reactionCount:Object.values(state.counts||{}).reduce((n,count)=>n+Number(count||0),0)});}
+  function paint(){draw();post.onReactions?.(state);if(isPost)window.updatePostActivity?.(post.id,{reactionCount:Object.values(state.counts||{}).reduce((n,count)=>n+Number(count||0),0)});}
   async function send(emoji){
    if(!loaded)return;desired=emoji;revision++;state=project(confirmed,desired);paint();status.textContent='Saving reaction…';if(busy)return;busy=true;
    try{while(root.isConnected){
     const sent=desired,version=revision;let saved=false;
-    try{confirmed=await window.AuroSecurity.request(reactionPath(post),{method:'POST',data:{emoji:sent}});saved=true;}
+    try{confirmed=await window.AuroSecurity.request(reactionPath(post),{method:'POST',data:{emoji:sent}});saved=true;post.onSavedReactions?.(confirmed);}
     catch(error){if(version===revision){desired=confirmed.mine;state=confirmed;if(root.isConnected){paint();status.textContent='Reaction could not be saved. '+error.message;}return false;}}
     if(!root.isConnected)return;state=project(confirmed,desired);paint();
     if(version===revision||saved&&desired===confirmed.mine){status.textContent=desired?'Reaction added.':'Reaction removed.';return true;}
    }}finally{busy=false;}
   }
-  draw();if(initialState){status.textContent='';return;}try{const result=await window.AuroSecurity.request(reactionPath(post));if(!root.isConnected)return;state=result;confirmed=result;desired=result.mine;if(!['external-news','comment'].includes(post.kind))window.updatePostActivity?.(post.id,{reactionCount:Object.values(result.counts||{}).reduce((n,count)=>n+Number(count||0),0)});loaded=true;for(const [base,,hasTones] of choices)if(hasTones&&variants(base,true).includes(state.mine))preferredTone=state.mine.slice(base.length);status.textContent='';draw();if(!['external-news','comment'].includes(post.kind)&&location.hash==='#reactions')root.scrollIntoView({block:'start'});}catch(error){if(root.isConnected)status.textContent=error.message;}
+  draw();
+  if(initialState){
+   status.textContent='';
+   return next=>{
+    if(!next||busy||JSON.stringify(confirmed)===JSON.stringify(next))return;
+    state=confirmed=next;desired=next.mine;draw();
+   };
+  }
+  try{const result=await window.AuroSecurity.request(reactionPath(post));if(!root.isConnected)return;state=result;confirmed=result;desired=result.mine;if(isPost)window.updatePostActivity?.(post.id,{reactionCount:Object.values(result.counts||{}).reduce((n,count)=>n+Number(count||0),0)});loaded=true;for(const [base,,hasTones] of choices)if(hasTones&&variants(base,true).includes(state.mine))preferredTone=state.mine.slice(base.length);status.textContent='';draw();if(isPost&&location.hash==='#reactions')root.scrollIntoView({block:'start'});}catch(error){if(root.isConnected)status.textContent=error.message;}
  }
  window.AuroPostActions={markup,bind,bindCopy,localLink,shareLink,shareText,openShare};
 })();

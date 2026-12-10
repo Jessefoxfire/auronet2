@@ -1,0 +1,99 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+
+const id='1796880000000-22222222-2222-4222-8222-222222222222';
+const topic='11111111-1111-4111-8111-111111111111';
+const needsSubmit={preventDefault(){}};
+const flush=()=>new Promise(setImmediate);
+function ui(){
+ class El{
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;this.classList={add(){}};}
+  setAttribute(key,value){this.attrs[key]=value;}
+  append(...kids){for(const node of kids){node.parent=this;this.children.push(node);}}
+  replaceChildren(...kids){this.children=[];this.append(...kids);}
+  insertBefore(node,before){if(node.parent)node.remove();node.parent=this;node.isConnected=true;const i=this.children.indexOf(before);if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
+  remove(){this.isConnected=false;if(this.parent){const i=this.parent.children.indexOf(this);if(i!==-1)this.parent.children.splice(i,1);this.parent=null;}}
+  focus(){this.focused=true;}
+  scrollIntoView(){this.scrolled=true;}
+  showModal(){this.open=true;}
+  addEventListener(){}
+  get firstElementChild(){return this.children[0]||null;}
+  get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;}
+ }
+ const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),refresh=e('button'),select=e('select'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
+ const root=e('section'),page=e('main'),document={hidden:false,createElement:e,querySelector:()=>null,body:e('body')};
+ const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'#chatroom-topic':select,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm};
+ root.querySelector=selector=>nodes[selector];root.closest=()=>page;
+ form.querySelector=key=>key==='textarea'?field:send;
+ topicForm.querySelector=key=>key==='input'?topicInput:key==='[type=submit]'?topicSubmit:cancel;
+ topicForm.hidden=true;
+ const calls=[],moves=[],emoji=[],dispatch=[];
+ const location={pathname:'/chatroom/',search:''};
+ const item={id,author:'Private Name',at:1796880000000,text:'Do not share this text',mine:true,canRemove:true,reactions:{counts:{},mine:null}};
+ let created=false;
+ const window={location,history:{pushState(_a,_b,path){moves.push(path);location.search=new URL(path,'https://www.auronet2.com').search;}},
+  AuroPostEditor:{emojiMarkup:()=>'<details aria-label="Emoji"></details>',bindEmoji:(...args)=>emoji.push(args)},
+  AuroPostActions:{markup:()=>'<section class="post-actions"></section>',bind(post){dispatch.push(post);return ()=>{};}},
+  AuroSecurity:{async request(path,opts){
+   calls.push({path,opts});
+   if(path.endsWith('/topics')){if(opts?.method==='POST'){created=true;return {topic:{id:topic,title:opts.data.title}};}return {topics:created?[{id:topic,title:'Garden club'}]:[]};}
+   if(opts?.method==='PUT')return {message:{...item,text:opts.data.text,editedAt:1796880100000}};
+   if(opts?.method==='POST')return {message:{...item,text:opts.data.text}};
+   return {messages:path.includes('topic=')?[item]:[]};
+  }}};
+ const navigator={async share(data){navigator.sent=data;}};
+ const runtime={window,document,navigator,Intl,Date,URLSearchParams,setTimeout(){}};
+ runInNewContext(readFileSync('web/chatroom.js','utf8'),runtime);
+ return {window,document,navigator,root,list,status,form,field,select,create,topicForm,topicInput,calls,moves,emoji,dispatch};
+}
+
+test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
+ const x=ui();
+ assert.match(x.window.AuroChatroom.markup(),/Create Topic[\s\S]*aria-label="Emoji"/);
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.equal(x.select.children[0].textContent,'General');
+ assert.equal(x.emoji[0][1],x.field);
+ x.field.value='Draft for General';
+ x.create.onclick();assert.equal(x.topicForm.hidden,false);
+ x.topicInput.value='Garden club';
+ await x.topicForm.onsubmit(needsSubmit);await flush();
+ assert.equal(x.select.value,topic);assert.equal(x.field.value,'');
+ assert.equal(x.moves[0],'/chatroom/?topic='+topic);
+ const createCall=x.calls.find(call=>call.opts?.method==='POST');
+ assert.equal(createCall.path,'/api/chatroom/topics');assert.equal(createCall.opts.data.title,'Garden club');
+ x.field.value='Topic only';await x.form.onsubmit(needsSubmit);
+ const send=x.calls.at(-1);assert.equal(send.opts.data.topic,topic);assert.equal(send.opts.data.text,'Topic only');
+ assert.equal(x.dispatch[0].kind,'chatroom');assert.equal(x.dispatch[0].topic,topic);
+ x.select.value='';x.select.onchange();await flush();
+ assert.equal(x.field.value,'Draft for General');
+});
+
+test('A message can be edited in place and Share passes a member-only link, not the text',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const row=x.list.children[0],actions=row.children[2],share=actions.children[0],edit=actions.children[1];
+ assert.equal(share.textContent,'Share');assert.equal(edit.textContent,'Edit');assert.equal(actions.children[2].textContent,'Delete');
+ share.onclick();
+ const dialog=x.document.body.children[0],controls=dialog.children[3];await controls.children[1].onclick();
+ assert.equal(x.navigator.sent.url,'https://www.auronet2.com/chatroom/?topic='+topic+'&message='+id);
+ assert.equal(x.navigator.sent.text,undefined);assert.doesNotMatch(JSON.stringify(x.navigator.sent),/Private Name|Do not share/);
+ edit.onclick();
+ const form=row.children.at(-1);form.children[0].children[0].value='Corrected';
+ await form.onsubmit(needsSubmit);
+ const save=x.calls.at(-1);assert.equal(save.path,'/api/chatroom/'+id+'?topic='+topic);assert.equal(save.opts.method,'PUT');
+ assert.equal(save.opts.data.editedAt,0);assert.equal(row.children[1].textContent,'Corrected');
+});
+
+test('Only valid chatroom links are retained through member sign-in',()=>{
+ const {window}=ui(),location={search:''};
+ runInNewContext(readFileSync('web/account.js','utf8'),{window,location,URLSearchParams});
+ for(const target of ['/chatroom/?message='+id,'/chatroom/?topic='+topic,'/chatroom/?topic='+topic+'&message='+id]){
+  location.search='?return_to='+encodeURIComponent(target);
+  assert.equal(window.AuroAccount.signInTarget(),target);
+ }
+ location.search='?return_to='+encodeURIComponent('/chatroom/?topic='+topic+'&message='+id+'&next=https://other.test');
+ assert.equal(window.AuroAccount.signInTarget(),'/');
+ assert.equal(window.AuroChatroom.messagePath('https://other.test',''),null);
+});
