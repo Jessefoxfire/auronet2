@@ -115,6 +115,7 @@ test('Chatroom client creates text nodes for messages without reintroducing the 
   constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attrs={};this.value='';}
   setAttribute(key,value){this.attrs[key]=value;}
   removeAttribute(key){delete this.attrs[key];}
+  replaceChildren(...kids){this.children=[];this.append(...kids);}
   append(...kids){for(const node of kids){node.parent=this;this.children.push(node);}}
   insertBefore(node,before){if(node.parent)node.remove();node.parent=this;const i=this.children.indexOf(before);if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
   remove(){const i=this.parent.children.indexOf(this);if(i!==-1)this.parent.children.splice(i,1);this.parent=null;}
