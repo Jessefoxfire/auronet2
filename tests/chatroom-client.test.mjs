@@ -47,7 +47,7 @@ function ui(){
  const topicModes=e('div'),newMode=e('button'),editMode=e('button'),topicActionLabel=e('span'),topicNotice=e('p');
  nodes['[data-topic-status]']=topicNotice;
  create.querySelector=key=>key==='[data-topic-action-label]'?topicActionLabel:null;
- for(const [key,tag] of Object.entries({'chat-photo-file':'input','chat-photo-pick':'button','chat-photo-remove':'button','chat-photo-preview':'div','chatroom-topic-media':'div','topic-cover':'img','cover-controls':'div','cover-file':'input','cover-pick':'button','cover-preview':'div','cover-save':'button','cover-cancel':'button','cover-status':'p'}))nodes['[data-'+key+']']=e(tag);
+ for(const [key,tag] of Object.entries({'chat-photo-file':'input','chat-photo-pick':'button','chat-photo-remove':'button','chat-photo-preview':'div','chatroom-topic-media':'div','topic-header':'header','topic-cover':'img','cover-controls':'div','cover-file':'input','cover-pick':'button','cover-preview':'div','cover-save':'button','cover-cancel':'button','cover-status':'p'}))nodes['[data-'+key+']']=e(tag);
  nodes['[data-chat-photo-pick]'].append(e('#text'));
  nodes['[data-chat-photo-preview]'].append(e('img'));nodes['[data-cover-preview]'].append(e('img'));
  root.querySelector=selector=>nodes[selector];root.closest=()=>page;
@@ -297,6 +297,34 @@ test('Topic banner is opt-in, requires explicit save and uses local paths only',
  assert.equal(get('topic-cover').src,url+'?v=changed');
  manager=false;x.root.querySelector('.chatroom-refresh').onclick();await flush();
  assert.equal(get('cover-controls').hidden,true);assert.equal(get('topic-cover').src,url+'?v=changed');
+});
+
+test('An edited topic title stays readable over the same image, with an ordinary heading when there is no cover',async()=>{
+ const x=ui(),get=key=>x.nodes['[data-'+key+']'],url='/api/chatroom/topics/'+topic+'/banner?v=original';
+ const cover=get('topic-cover'),heading=get('topic-header'),original='The PTDC Maze – How to keep track when prices are listed nowhere';
+ x.window.location.search='?topic='+topic;
+ let title=original,hasBanner=true;
+ const topicData=()=>({id:topic,title,...(hasBanner?{banner:url}:{}),canEditTitle:true,canEditBanner:true});
+ const request=x.window.AuroSecurity.request;
+ x.window.AuroSecurity.request=async(path,opts)=>{
+  if(path==='/api/chatroom/topics')return {topics:[topicData()]};
+  if(path==='/api/chatroom/topics/'+topic){assert.equal(opts.method,'PUT');title=opts.data.title;return {topic:topicData()};}
+  return request(path,opts);
+ };
+ const markup=x.window.AuroChatroom.markup(),css=readFileSync('web/chatroom.css','utf8');
+ assert.match(markup,/<header[^>]*data-topic-header[^>]*><img data-topic-cover alt=""[^>]*>[\s\S]*?<h2 id="chatroom-active-topic">/);
+ assert.equal((markup.match(/id="chatroom-active-topic"/g)||[]).length,1);
+ assert.match(css,/\.has-topic-cover h2\{[^}]*background:rgba\(7,24,22,\.85\);color:#fff/);
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.equal(x.topicTitle.textContent,original);assert.equal(cover.src,url);
+ assert.equal(heading.classList.contains('has-topic-cover'),false);
+ cover.onload();assert.equal(heading.classList.contains('has-topic-cover'),true);
+ x.create.onclick();x.topicInput.value='PTDC prices and balances';await x.topicForm.onsubmit(needsSubmit);await flush();
+ assert.equal(x.topicTitle.textContent,'PTDC prices and balances');assert.equal(cover.src,url);assert.equal(heading.classList.contains('has-topic-cover'),true);
+ cover.onerror();assert.equal(heading.classList.contains('has-topic-cover'),false);assert.equal(cover.hidden,true);
+ hasBanner=false;x.root.querySelector('.chatroom-refresh').onclick();await flush();
+ assert.equal(x.topicTitle.textContent,'PTDC prices and balances');assert.equal(cover.src,undefined);
+ x.filters.children[0].onclick();await flush();assert.equal(x.topicTitle.textContent,'General');assert.equal(heading.classList.contains('has-topic-cover'),false);
 });
 
 test('The featured topic shows only its own local banner and falls back to the chat icon',async()=>{
