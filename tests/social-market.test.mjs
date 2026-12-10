@@ -194,3 +194,28 @@ test('Legacy marketplace posts use their creation date and can still be marked s
   const r=await h.request('/api/marketplace/'+item.id+'/complete',{method:'POST',token:user.csrfToken,data:{version:1}},member);assert.equal(r.status,200,await r.clone().text());const sold=(await r.json()).listing;assert.equal(sold.status,'Completed');assert.equal(sold.phone,'');assert.equal(sold.author,'Member');assert.equal(sold.expiresAt,start+28*86400000);assert.ok(sold.soldAt>0);
  }finally{h.close();}
 });
+
+test('Marketplace search returns limited safe summaries of currently active matched listings',async()=>{
+ const h=harness();
+ try{
+  const admin=await session(h);await memberSession(h,admin);
+  const bicycle=await create(h,admin.csrfToken,{...listing,title:'Café bicycle'});
+  const sold=await create(h,admin.csrfToken,{...listing,title:'Café bicycle sold',status:'Completed'});
+  const expired=await create(h,admin.csrfToken,{...listing,title:'Café bicycle expired'});
+  const expiredData=await decrypt(h.env,h.sqlite.prepare('SELECT payload FROM auronet_market_listings WHERE id=?').get(expired.id).payload,'market:'+expired.id);
+  expiredData.publishedAt=Date.now()-29*86400000;h.sqlite.prepare('UPDATE auronet_market_listings SET payload=? WHERE id=?').run(await encrypt(h.env,expiredData,'market:'+expired.id),expired.id);
+  const removed=await create(h,admin.csrfToken,{...listing,title:'Café bicycle removed'});
+  h.sqlite.prepare("UPDATE auronet_market_listings SET status='Removed' WHERE id=?").run(removed.id);
+  await create(h,admin.csrfToken,{...listing,title:'Café table',description:'Small oak table'});
+  const path='/api/marketplace/search?q=CAFE%20bicycle';
+  const response=await h.request(path,{},member);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{listings:[{id:bicycle.id,title:'Café bicycle',kind:'Sell',pricePaise:120025}]});
+  assert.equal((await h.request(path,{},{})).status,401);
+  assert.equal((await h.request(path,{method:'POST',token:admin.csrfToken,data:{}})).status,405);
+  assert.deepEqual(await(await h.request('/api/marketplace/search?q=contact%40example.test',{},member)).json(),{listings:[]});
+  assert.deepEqual(await(await h.request('/api/marketplace/search?q=C',{},member)).json(),{listings:[]});
+  assert.equal(h.sqlite.prepare('SELECT status FROM auronet_market_listings WHERE id=?').get(sold.id).status,'Completed');
+  assert.equal(h.sqlite.prepare('SELECT status FROM auronet_market_listings WHERE id=?').get(expired.id).status,'Active','search is read-only');
+ }finally{h.close();}
+});

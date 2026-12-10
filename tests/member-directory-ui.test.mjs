@@ -50,3 +50,18 @@ test('Telegram is shown on opted-in cards and opens the Telegram-only contact di
 });
 test('Emergency contacts are prominent before directory tools and preserve the verified dial strings',()=>{const context={window:{}};vm.runInNewContext(fs.readFileSync('web/member-directory.js','utf8'),context);const directory=context.window.AuroMemberDirectory,contacts=directory.emergencyContacts;assert.equal(contacts.length,8);const byName=new Map(contacts.map(contact=>[contact.name,contact.dial]));assert.equal(byName.get('Auroville Ambulance'),'+919442224680');assert.equal(byName.get('Auroville Safety & Security'),'+919443090107');assert.equal(byName.get('India emergency response'),'112');assert.equal(byName.get('Tamil Nadu ambulance'),'108');assert.equal(byName.get('Auroville Police Station'),'+914132677318');assert.equal(byName.get('Vanur Fire Station'),'+914132677368');assert.ok(contacts.every(contact=>contact.source.startsWith('https://')&&/^\+?\d+$/.test(contact.dial)));const html=directory.markup();assert.ok(html.indexOf('data-emergency-contacts')<html.indexOf('directory-import'));assert.match(html,/href="tel:\+919442224680"/);});
 test('Labelled contacts show their purposes with direct call, email and WhatsApp actions',()=>{const context={window:{}};vm.runInNewContext(fs.readFileSync('web/member-directory.js','utf8'),context);const directory=context.window.AuroMemberDirectory,record={name:'Service',email:'office@example.test',phone:'0413 2622452',contacts:[{kind:'phone',label:'Bookings',value:'0413 2622453'},{kind:'phone',label:'Mobile bookings',value:'9876543210'},{kind:'email',label:'Reservations',value:'booking@example.test'}]},html=directory.contacts(record),actions=directory.contactActions(record);assert.match(html,/Bookings/);assert.match(html,/href="tel:04132622453"/);assert.match(html,/Reservations/);assert.match(html,/href="mailto:booking@example.test"/);assert.match(actions,/WhatsApp · Mobile bookings/);assert.match(actions,/wa.me\/919876543210/);assert.match(actions,/Email · Reservations/);assert.ok(!actions.includes('wa.me/0413'));assert.match(html,/office@example.test/);assert.ok(!directory.contacts({...record,contacts:[{kind:'phone',label:'<img src=x onerror=alert(1)>',value:'9876543210'}]}).includes('<img'));});
+
+test('A contact card lists active offer links and renders the supplied title as text',async()=>{
+ const status={},results={querySelectorAll:()=>[],querySelector:()=>null};
+ const root={isConnected:true,classList:{add(){}},querySelector:s=>({'.directory-status':status,'.directory-results':results})[s]};
+ const id='22222222-2222-4222-8222-222222222222',entry={name:'Seller'};
+ const data={entry,marketplaceListings:[{id,title:'Guitar <b>stand</b>',kind:'Sell',pricePaise:120000},{id:'javascript:alert(1)',title:'Invalid link',kind:'Sell'}]};
+ const context={URL,URLSearchParams,location:{href:'https://test.example/directory/?entry=31'},window:{AuroSecurity:{ready:Promise.resolve({role:'User'}),request:async()=>data}}};
+ vm.runInNewContext(fs.readFileSync('web/member-directory.js','utf8'),context);
+ context.window.AuroMemberDirectory.bind(root);await new Promise(setImmediate);
+ assert.match(results.innerHTML,/Marketplace listings/);
+ assert.ok(results.innerHTML.includes('href="/buy-sell-donate/?listing='+id+'"'));
+ assert.match(results.innerHTML,/Guitar &lt;b&gt;stand&lt;\/b&gt;/);assert.doesNotMatch(results.innerHTML,/javascript:|data-message-member/);
+ data.marketplaceListings=[];context.window.AuroMemberDirectory.bind(root);await new Promise(setImmediate);
+ assert.doesNotMatch(results.innerHTML,/Marketplace listings/);
+});

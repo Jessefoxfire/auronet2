@@ -64,6 +64,27 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
  }
  async function api(request,env,user,path,requestId){
   allowed(user);
+  if(path==='/api/marketplace/search'){
+   if(request.method!=='GET')throw new HttpError(405,'Method not allowed.');
+   const q=(new URL(request.url).searchParams.get('q')||'').trim().slice(0,80);
+   const normalize=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
+   const needle=normalize(q),now=Date.now(),listings=[];
+   if(needle.length<2)return json({listings});
+   // Payloads are encrypted; scan active records in bounded batches, without touching any rows.
+   const statement=env.DB.prepare("SELECT id,payload,created_at FROM auronet_market_listings WHERE status='Active' ORDER BY updated_at DESC,id ASC LIMIT 40 OFFSET ?");
+   for(let offset=0;offset<1000&&listings.length<7;offset+=40){
+    const {results}=await statement.bind(offset).all();
+    const items=await Promise.all(results.map(row=>decrypt(env,row.payload,'market:'+row.id)));
+    for(const [i,row] of results.entries()){
+     const item=items[i];
+     if(publishedAt(row,item)+listingRetention<=now||!normalize([item.title,item.description,item.location,item.kind,item.condition].filter(Boolean).join(' ')).includes(needle))continue;
+     listings.push({id:row.id,title:item.title,kind:item.kind,pricePaise:item.pricePaise});
+     if(listings.length===7)break;
+    }
+    if(results.length<40)break;
+   }
+   return json({listings});
+  }
   await expireListings(env);
   if(path==='/api/marketplace/count'){
    if(request.method!=='GET')throw new HttpError(405,'Method not allowed.');
@@ -109,5 +130,18 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
   if(!visible){const {results}=await env.DB.prepare("SELECT * FROM auronet_market_listings WHERE status IN ('Active','Completed') OR owner_actor=? LIMIT 1000").bind(user.actor).all();for(const row of results)if(await usable(row)){visible=true;break;}}
   if(!visible)throw new HttpError(404,'Photo not found.');const object=card?await env.BUCKET.get(path.slice(1).replace('market-media/','market-thumbs/'))||await env.BUCKET.get(path.slice(1)):await env.BUCKET.get(path.slice(1));if(!object)throw new HttpError(404,'Photo not found.');return new Response(object.body,{headers:{'content-type':'image/jpeg','content-disposition':'inline; filename="listing-photo.jpg"'}});
  }
- return {api,media,interpret};
+ async function forOwner(env,user,actor){
+  allowed(user);
+  if(typeof actor!=='string'||!actor)return [];
+  const {results}=await env.DB.prepare("SELECT id,payload,created_at FROM auronet_market_listings WHERE owner_actor=? AND status='Active' ORDER BY updated_at DESC,id LIMIT 1000").bind(actor).all();
+  const listings=[],now=Date.now();
+  for(const row of results){
+   if(!idPattern.test(row.id))continue;
+   let item;try{item=await decrypt(env,row.payload,'market:'+row.id);}catch{continue;}
+   if(!['Sell','Donate'].includes(item.kind)||publishedAt(row,item)+listingRetention<=now||!item.title?.trim())continue;
+   listings.push({id:row.id,title:item.title,kind:item.kind,pricePaise:item.pricePaise??null});
+  }
+  return listings;
+ }
+ return {api,media,interpret,forOwner};
 }

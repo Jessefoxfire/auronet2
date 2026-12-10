@@ -293,6 +293,13 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      if(request.method==='GET'&&path==='/api/directory'&&(url.searchParams.get('kind')||'people')==='people'&&url.searchParams.has('entry')&&response.ok){
       const memberId=await memberDirectory.linkedAccountId(env,user,url.searchParams.get('entry'));
       const matched=memberId?await discoverableMember(env,memberId):null;
+      if(memberId){
+       const account=matched||await env.DB.prepare("SELECT provider_user_id FROM auronet_members WHERE id=? AND status='Approved'").bind(memberId).first();
+       if(account?.provider_user_id){
+        const marketplaceListings=await marketplaceService.forOwner(env,user,await digest(env,account.provider_user_id));
+        if(marketplaceListings.length)response=json({...await response.json(),marketplaceListings});
+       }
+      }
       if(memberId&&memberId===user.memberId){
        const [settings,saved]=await Promise.all([telegramContactLink.status(request,env,user),memberContact.read(env,user.actor)]);
        const mode=settings.enabled&&settings.configured?'request':saved?.share&&saved.telegram?'direct':null;
@@ -714,7 +721,8 @@ async function memberSearchApi(request,env,user,path){
   // Keep search and directory contact options tied to the same verified account.
   let linked=null;
   try{linked=await memberDirectory.linkedPerson(env,user,{memberId:id,email:m.email});}catch(error){if(error.status!==503)throw error;}
-  return json({name:m.name,entry:linked,...directoryTelegram(available)});
+  const marketplaceListings=await marketplaceService.forOwner(env,user,actor);
+  return json({name:m.name,entry:linked,...directoryTelegram(available),...(marketplaceListings.length?{marketplaceListings}:{})});
  }
  if(request.method==='POST')return telegramRequests.send(request,env,user,actor,async()=>(await env.DB.prepare("SELECT 1 AS enabled FROM auronet_settings WHERE key=? AND value='enabled'").bind('find-member:'+id).first())?.enabled===1);
  return json(await enabledContactMethods(request,env,user,actor));

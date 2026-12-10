@@ -92,7 +92,7 @@ test('Search filter controls are directly underneath the single search form',()=
  assert.ok(markup.indexOf('</form>')<markup.indexOf('data-search-filters'));
  assert.doesNotMatch(markup,/<button[^>]*type="submit"/);
  assert.match(markup,/enterkeyhint="search"/);
- assert.deepEqual(Array.from(markup.matchAll(/data-search-filter="([^"]+)"/g),m=>m[1]),['all','people','units','services','posts']);
+ assert.deepEqual(Array.from(markup.matchAll(/data-search-filter="([^"]+)"/g),m=>m[1]),['all','people','units','services','posts','marketplace']);
 });
 
 test('Directory and the magnifying glass open and focus the same search on the current page',()=>{
@@ -163,18 +163,18 @@ test('Empty People, Units and Services suggest only other categories with confir
  assert.equal(guest.unavailable,0);assert.equal(guest.alternatives.length,0);
 });
 
-function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{role='User',openByMember}={}){
+function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{role='User',openByMember,openShare}={}){
  const make=()=>({children:[],attrs:{},dataset:{},events:{},textContent:'',append(child){this.children.push(child);},
   replaceChildren(){this.children=[];},insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);},setAttribute(key,value){this.attrs[key]=value;},
   addEventListener(type,listener){this.events[type]=listener;},emit(type,e={}){this.events[type]?.(e);},focus(){this.focused=true;},click(){this.onclick?.();}});
  const form=make(),input=make(),status=make(),results=make(),group=make();
  input.value='';
- const filters=['all','people','units','services','posts'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
+ const filters=['all','people','units','services','posts','marketplace'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
  const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
  const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
  const session={role},timers=new Map();
  let nextId=0;
- const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request},AuroMemberContact:{openByMember}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent,
+ const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request},AuroMemberContact:{openByMember},AuroPostActions:{openShare}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent,
   setTimeout(cb,delay){const id=++nextId;timers.set(id,{cb,delay});return id;},clearTimeout:id=>timers.delete(id)};
 
  runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
@@ -343,4 +343,43 @@ test('Clearing a live search ignores matches from a previous request that finish
  await new Promise(setImmediate);
  assert.equal(ui.results.children.length,0);
  assert.equal(ui.status.textContent,'');
+});
+
+
+test('Marketplace is a private filter, appears under All, and suggests the other matching category',async()=>{
+ const ids=Array.from({length:7},(_,i)=>'12345678-1111-4111-8111-'+String(i).padStart(12,'0'));
+ const listings=ids.map((id,i)=>({id,title:'Bicycle '+i,kind:'Sell',pricePaise:120000}));
+ const calls=[],options={member:true,posts:()=>[],references:()=>({pages:{}}),async request(path){
+  calls.push(path);
+  const url=new URL(path,'https://test.example');
+  if(url.pathname==='/api/marketplace/search'&&url.searchParams.get('q')==='bicycle')return {listings};
+  if(url.pathname==='/api/directory'&&url.searchParams.get('kind')==='people'&&url.searchParams.get('q')==='Resident')return {entries:[{id:'person',name:'Resident'}]};
+  return {};
+ }};
+ const scoped=await window.AuroUnifiedSearch.queryAll('bicycle',{...options,filter:'marketplace'});
+ assert.deepEqual(calls,['/api/marketplace/search?q=bicycle']);
+ assert.equal(scoped.groups[0].label,'Marketplace');
+ assert.match(scoped.groups[0].items[0].detail,/For sale · ₹1,200/);
+ assert.equal(scoped.groups[0].more,'/buy-sell-donate/?q=bicycle');
+ assert.deepEqual(paths(scoped),ids.slice(0,6).map(id=>'/buy-sell-donate/?listing='+id));
+ const all=await window.AuroUnifiedSearch.queryAll('bicycle',options);
+ assert.ok(all.groups.some(group=>group.label==='Marketplace'));
+ const fromPeople=await window.AuroUnifiedSearch.queryWithAlternatives('bicycle',{...options,filter:'people'});
+ assert.deepEqual(Array.from(fromPeople.alternatives),['marketplace']);
+ const fromMarket=await window.AuroUnifiedSearch.queryWithAlternatives('Resident',{...options,filter:'marketplace'});
+ assert.deepEqual(Array.from(fromMarket.alternatives),['people']);
+ const guest=await window.AuroUnifiedSearch.queryAll('bicycle',{...options,member:false,filter:'marketplace',request(){throw Error('No private request');}});
+ assert.equal(guest.groups.length,0);assert.equal(guest.unavailable,0);
+});
+
+test('Marketplace result sharing passes only the listing identifier to the link-only share dialog',async()=>{
+ const shared=[];
+ const ui=searchUI(async path=>path.startsWith('/api/marketplace/search?')?{listings:[{id:key,title:'Private listing title',kind:'Sell',pricePaise:20000,description:'Private listing description',phone:'Private phone'}]}:{},undefined,{openShare:(...args)=>shared.push(args)});
+ ui.filters[5].click();ui.input.value='listing';ui.input.emit('input');ui.runTypingTimer();
+ await new Promise(setImmediate);
+ const share=ui.results.children[0].children[1].children[0].children[1];
+ assert.equal(share.textContent,'Share');
+ share.click();
+ assert.deepEqual(JSON.parse(JSON.stringify(shared[0][0])),{kind:'marketplace',id:key,linkOnly:true});
+ assert.equal(shared[0][1],share);
 });

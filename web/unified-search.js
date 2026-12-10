@@ -2,10 +2,12 @@
  const normal=text=>String(text||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
  const list=value=>Array.isArray(value)?value:[];
  const uid=value=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value||'');
+ const marketPrice=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
+ const marketCategories={Sell:'For sale',Buy:'Wanted',Donate:'Free'};
  const civicPath=(path,params)=>path+'?'+new URLSearchParams(params);
  const row=(title,href,detail='')=>({title,href,detail});
  const acceptedPath=href=>typeof href==='string'&&href.startsWith('/')&&!href.startsWith('//')&&!/[\u0000-\u001f\\]/.test(href);
- const tabs={all:'All',people:'People',units:'Units',services:'Services',posts:'Posts'};
+ const tabs={all:'All',people:'People',units:'Units',services:'Services',posts:'Posts',marketplace:'Marketplace'};
  const dirEntry=(item,kind,detail)=>row(item.name,civicPath('/directory/',{kind,entry:item.id}),detail);
  async function queryAll(query,{request,posts,references,member,filter='all',onGroup}){
   const text=query.trim().slice(0,80),needle=normal(text),enc=encodeURIComponent(text);
@@ -34,11 +36,16 @@
   if(shown('posts')){
    add('Community posts',Promise.resolve().then(posts).then(data=>list(data).filter(item=>uid(item.id)&&matches(item.title,item.author,item.body,item.type)).map(item=>row(item.title,'/posts/'+item.id+'/',item.author||item.type))),queryPath('/',{}));
   }
+  if(member&&shown('marketplace')){
+   add('Marketplace',read(queryPath('/api/marketplace/search',{})).then(data=>list(data.listings).filter(item=>uid(item.id)&&Object.hasOwn(marketCategories,item.kind)).map(item=>({
+    ...row(item.title,civicPath('/buy-sell-donate/',{listing:item.id}),[marketCategories[item.kind],item.kind!=='Donate'&&Number.isFinite(item.pricePaise)?marketPrice.format(item.pricePaise/100):''].filter(Boolean).join(' · ')),
+    listingId:item.id
+   }))),queryPath('/buy-sell-donate/',{}));
+  }
   if(filter==='all'){
    if(member){
     add('News & Notes',read('/api/news-notes/search?q='+enc).then(data=>list(data.results).map(item=>row(item.title,item.url,'Issue '+item.issueNumber+' · Page '+item.pageNumber))),queryPath('/',{filter:'Newsletter'}));
     add('Groups',read('/api/community-groups').then(data=>list(data.groups).filter(item=>uid(item.id)&&matches(item.name,item.description)).map(item=>row(item.name,'/groups/'+item.id+'/','Community group'))),queryPath('/groups/',{}));
-    add('Marketplace',read('/api/marketplace').then(data=>list(data.listings).filter(item=>uid(item.id)&&matches(item.title,item.description,item.location,item.kind)).map(item=>row(item.title,civicPath('/buy-sell-donate/',{listing:item.id}),item.kind))),queryPath('/buy-sell-donate/',{}));
     add('References',Promise.resolve().then(references).then(data=>Object.entries(data?.pages||{}).filter(([key,item])=>/^[a-z0-9-]+$/.test(key)&&!['about','help','guidelines'].includes(key)&&matches(item.title,String(item.html||'').replace(/<[^>]*>/g,' '))).map(([key,item])=>row(item.title,'/references/'+key+'/','Reference library'))),queryPath('/references/',{}));
    }
    add('Events',read('/api/events').then(data=>list(data.events).filter(item=>uid(item.id)&&matches(item.title,item.description,item.venue,item.location)).map(item=>row(item.title,'/events/'+item.id+'/',item.location||item.venue))));
@@ -109,6 +116,8 @@
     }
     const share=add(actions,'Share','button');share.type='button';share.className='unified-result-share';share.setAttribute('aria-label','Share '+item.title);
     share.onclick=async()=>{
+     if(rev!==run)return;
+     if(item.listingId&&window.AuroPostActions?.openShare)return window.AuroPostActions.openShare({kind:'marketplace',id:item.listingId,linkOnly:true},share);
      const out=await shareResult(item.href,location.origin,navigator);
      if(!out||rev!==run)return;
      let feedback=li.querySelector('.unified-share-feedback');

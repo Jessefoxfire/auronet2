@@ -156,3 +156,46 @@ test('Fast unified search shares the snapshot read and returns only bounded, app
   assert.equal((await(await h.request(root+'kind=people&q=P',{},member)).json()).entries.length,0);
  }finally{h.sqlite.close();}
 });
+
+test('Contact details join active offers by verified Marketplace owner, independently of messaging opt-in',async()=>{
+ const h=await harness();try{
+  const {admin,user}=await sessions(h),detail='/api/directory?kind=people&entry=31';
+  const ownerId=h.sqlite.prepare('SELECT id FROM auronet_members WHERE email=?').get('member@example.test').id;
+  async function add(title,kind='Sell',identity=member,csrf=user.csrfToken){
+   const res=await h.request('/api/marketplace',{method:'POST',token:csrf,data:{title,description:'Only shown on Marketplace',kind,price:800,sellerName:'Person 31',phone:'+91 9888888888',email:'only-in-market@example.test'}},identity);
+   assert.equal(res.status,201,await res.clone().text());return (await res.json()).listing;
+  }
+  const sale=await add('Acoustic guitar'),gift=await add('Book shelf','Donate');
+  await add('Different account, same seller name','Sell',owner,admin.csrfToken);
+  await add('Looking for a mixer','Buy');
+  const sold=await add('Sold lamp'),removed=await add('Removed rug'),expired=await add('Expired desk');
+  assert.equal((await h.request('/api/marketplace/'+sold.id+'/complete',{method:'POST',token:user.csrfToken,data:{version:sold.version}},member)).status,200);
+  assert.equal((await h.request('/api/marketplace/'+removed.id+'/remove',{method:'POST',token:user.csrfToken,data:{version:removed.version,confirm:true}},member)).status,200);
+  const payload=await encrypt(h.env,{...expired,publishedAt:Date.now()-29*86400000},'market:'+expired.id);
+  h.sqlite.prepare('UPDATE auronet_market_listings SET payload=? WHERE id=?').run(payload,expired.id);
+  const get=async(path=detail,identity=owner)=>(await(await h.request(path,{},identity)).json());
+  assert.equal((await get()).marketplaceListings,undefined,'Unverified imported emails must not link a Marketplace account');
+  h.sqlite.prepare('UPDATE auronet_members SET email_verified=1 WHERE id=?').run(ownerId);
+  const card=await get(),ids=card.marketplaceListings.map(row=>row.id).sort();
+  assert.deepEqual(ids,[sale.id,gift.id].sort());assert.equal(card.messageMember,undefined);
+  const own=await get(detail,member);
+  assert.deepEqual(own.marketplaceListings,card.marketplaceListings);
+  assert.deepEqual(card.marketplaceListings.find(row=>row.id===sale.id),{id:sale.id,title:'Acoustic guitar',kind:'Sell',pricePaise:80000});
+  assert.doesNotMatch(JSON.stringify(card),/9888888888|only-in-market|Only shown on Marketplace/);
+  assert.equal((await get('/api/directory?entry=30')).marketplaceListings,undefined);
+  assert.equal((await get('/api/directory?kind=units&entry=unit1')).marketplaceListings,undefined);
+  assert.doesNotMatch(JSON.stringify(await get('/api/directory?q=Person%2031')),/marketplaceListings|Acoustic guitar/);
+  assert.equal((await h.request(detail,{},{})).status,401);
+  const searchEntry='/api/member-search/'+ownerId+'/entry';
+  assert.equal((await h.request(searchEntry)).status,404,'Search still requires Find me and messaging permission');
+  assert.equal((await h.request('/api/profile/contact',{method:'PUT',token:user.csrfToken,data:{channel:'whatsapp',value:'+91 9888888888'}},member)).status,200);
+  assert.equal((await h.request('/api/profile/member-search',{method:'PUT',token:user.csrfToken,data:{enabled:true}},member)).status,200);
+  assert.deepEqual((await get(searchEntry)).marketplaceListings,card.marketplaceListings);
+  const original=(await get(detail,member)).entry;
+  assert.equal((await h.request('/api/directory/people/31',{method:'PUT',token:user.csrfToken,data:{...editFields(original),email:'owner@example.test'}},member)).status,200);
+  assert.deepEqual((await get()).marketplaceListings,card.marketplaceListings,'Edited contact is not a Marketplace identity');
+  h.sqlite.prepare("UPDATE auronet_members SET status='Suspended' WHERE id=?").run(ownerId);
+  assert.equal((await get()).marketplaceListings,undefined,'Suspended account is no longer linked');
+  assert.equal((await h.request(searchEntry)).status,404);
+ }finally{h.sqlite.close();}
+});

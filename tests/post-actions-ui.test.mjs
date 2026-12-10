@@ -9,7 +9,7 @@ class Element{
  replaceChildren(...nodes){this.children=nodes;}
  querySelector(selector){if(this.map?.[selector])return this.map[selector];return this.children.find(c=>selector==='.'+c.className)||null;}
  querySelectorAll(selector){if(selector==='[data-mode]')return this.modes;return this.children.flatMap(c=>[...(selector==='.'+c.className?[c]:[]),...c.querySelectorAll(selector)]);}
- set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=['link','text'].map(mode=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]'].map(s=>[s,new Element('div')]));}}
+ set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]'].map(s=>[s,new Element('div')]));}}
  focus(){}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
@@ -62,3 +62,17 @@ test('Copy story link uses the current Auronet origin for pasting into another s
 test('Blocked clipboard writes still expose a selectable current-site story link',async()=>{const h=ui(),copy=new Element('button');h.root.map['.post-copy-link']=copy;h.context.window.location={origin:'https://www.auronet2.com'};h.context.URL=URL;h.context.setTimeout=setTimeout;h.context.navigator.clipboard.writeText=async()=>{throw Error('blocked');};await h.context.window.AuroPostActions.bind(h.post,h.root,{counts:{},mine:null});await copy.onclick();assert.equal(h.root.querySelector('.post-story-link').value,'https://www.auronet2.com/posts/'+h.post.id+'/');assert.match(h.status.textContent,/Copy the selected story link/);});
 
 test('News, posts and listings share canonical Auronet2 links even when opened on the old Vercel host',async()=>{for(const kind of ['external-news','Article','marketplace']){const h=ui();h.context.window.location={origin:'https://auronet2-private.vercel.app'};h.post.kind=kind;await h.context.window.AuroPostActions.bind(h.post,h.root,{counts:{},mine:null});h.share.onclick();const dialog=h.context.document.body.children[0],link=dialog.querySelector('textarea').value;assert.equal(new URL(link).origin,'https://www.auronet2.com');assert.equal(new URL(dialog.querySelector('[data-whatsapp]').href).searchParams.get('text'),link);assert.equal(new URL(dialog.querySelector('[data-telegram]').href).searchParams.get('url'),link);await dialog.querySelector('[data-copy]').onclick();assert.equal(h.copies[0],link);await dialog.querySelector('[data-share]').onclick();assert.equal(h.shares[0].url,link);}});
+
+test('The Share Marketplace action offers the member-only canonical link without listing text',async()=>{
+ const h=ui(),actions=h.context.window.AuroPostActions,opener={isConnected:true,focus(){this.focused=true;}};
+ const url='https://www.auronet2.com/buy-sell-donate/';
+ actions.openShare({kind:'marketplace-page',title:'Private title',body:'Private description'},opener);
+ const dialog=h.context.document.body.children[0],field=dialog.querySelector('textarea');
+ assert.match(dialog.html,/Share Marketplace/);assert.equal(dialog.modes.length,0);
+ assert.equal(field.value,url);assert.match(dialog.querySelector('[data-share-hint]').textContent,/approved AuroNet2 account/);
+ assert.equal(new URL(dialog.querySelector('[data-whatsapp]').href).searchParams.get('text'),url);
+ const telegram=new URL(dialog.querySelector('[data-telegram]').href);
+ assert.equal(telegram.searchParams.get('url'),url);assert.equal(telegram.searchParams.get('text'),'');
+ await dialog.querySelector('[data-copy]').onclick();assert.equal(h.copies[0],url);
+ await dialog.querySelector('[data-share]').onclick();assert.equal(h.shares[0].url,url);assert.equal(h.shares[0].text,undefined);
+});
