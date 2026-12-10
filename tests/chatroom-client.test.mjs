@@ -146,6 +146,23 @@ test('A named topic Share dialog connects preview choice to the copied link',asy
  dlg.close();assert.equal(closed,true);
 });
 
+test('Sharing a renamed PTDC topic gives the new headline a fresh card URL',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ let title='The PTDC Maze – Can we see prices before checkout?',seen=[];
+ const request=x.window.AuroSecurity.request;
+ x.window.AuroSecurity.request=(path,options)=>path==='/api/chatroom/topics'?Promise.resolve({topics:[{id:topic,title,aliases:['ptdc-maze','ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere']}]}):request(path,options);
+ x.window.AuroSharePreview={bind(_container,props){seen.push(props.approved);return {destroy(){}};}};
+ x.window.AuroChatroom.bind(x.root);await flush();
+ shareButton(x).onclick();
+ assert.equal(seen[0].title,title);
+ assert.match(seen[0].url,/^https:\/\/www\.auronet2\.com\/chatroom\/\?topic=ptdc-maze&card=1&v=[a-f0-9]{8}$/);
+ x.document.body.children[0].close();
+ title='The PTDC Maze – Prices and balances';
+ x.root.querySelector('.chatroom-refresh').onclick();await flush();shareButton(x).onclick();
+ assert.equal(seen[1].title,title);assert.notEqual(seen[1].url,seen[0].url);
+ assert.equal(seen[1].imageUrl,seen[0].imageUrl);
+});
+
 test('Topic title gives up to 160 characters and preserves what was typed beyond the limit',async()=>{
  const x=ui();
  x.window.AuroChatroom.bind(x.root);await flush();

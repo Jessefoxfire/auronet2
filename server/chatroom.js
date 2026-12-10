@@ -26,17 +26,26 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  const originalAliases=title=>[...new Set([title,title.split(/\s+[-–—]\s+|:\s+/)[0]].map(text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')).filter(slug=>/^[a-z][a-z0-9-]{1,79}$/.test(slug)))];
  const aliasesFor=data=>Array.isArray(data.aliases)&&data.aliases.length?{aliases:data.aliases}:{};
  const topicFor=(id,data,user)=>({id,title:data.title,...bannerFor(id,data),...aliasesFor(data),...(canManageTopic(data,user)?{canEditBanner:true,canEditTitle:true}:{})});
- // Match only the documented original title; do not return the saved title, owner, image or messages.
- async function approvedPtdcShare(env,id){
-  if(!topicPattern.test(id??''))return false;
-  const key=topicsPrefix+id;
+ // Only this explicitly approved topic updates its public headline from the room.
+ // Match its original aliases and return no other field or uploaded media.
+ async function approvedPtdcHeadline(env,id){
+  if(id!==undefined&&!topicPattern.test(id??''))return null;
+  const headline=async row=>{
+   try{
+    const topic=await decrypt(env,row.value,row.key),title=validatedTitle(topic.title);
+    const initial=aliasesFor(topic).aliases??originalAliases(title);
+    return initial.includes('ptdc-maze')&&initial.includes('ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere')?title:null;
+   }catch{return null;}
+  };
   try{
-   const row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
-   if(!row)return false;
-   const topic=await decrypt(env,row.value,key);
-   const initial=aliasesFor(topic).aliases??originalAliases(topic.title);
-   return initial.includes('ptdc-maze')&&initial.includes('ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere');
-  }catch{return false;}
+   if(id){
+    const key=topicsPrefix+id,row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+    if(!row||!await headline({key,value:row.value}))return null;
+   }
+   const {results}=await query(env,'SELECT key,value FROM auronet_settings WHERE key>=? AND key<? ORDER BY key LIMIT ?',topicsPrefix,topicsUpper,maxTopics).all();
+   const matches=(await Promise.all(results.map(async row=>({key:row.key,title:await headline(row)})))).filter(row=>row.title);
+   return matches.length===1&&(!id||matches[0].key===topicsPrefix+id)?matches[0].title:null;
+  }catch{return null;}
  }
  async function shareSource(env,id){
   if(!topicPattern.test(id??''))return null;
@@ -315,5 +324,5 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   }
   throw new HttpError(404,'Not found.');
  }
- return {api,cleanup,cleanupPhotos,approvedPtdcShare,shareSource};
+ return {api,cleanup,cleanupPhotos,approvedPtdcHeadline,shareSource};
 }

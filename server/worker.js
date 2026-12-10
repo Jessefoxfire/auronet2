@@ -207,28 +207,42 @@ const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,no
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
-// This is an approved promotional snapshot, not a view into the members' Chatroom.
-// Never derive this public allowlist from topic records, message IDs, or uploaded covers.
+// Only the expressly approved PTDC headline and fixed artwork are public.
+// Never add an uploaded cover or discussion content to this allowlist.
 const approvedTopicPreviewAssets=new Map([
  ['/share/ptdc-maze/','/ptdc-share.html'],
  ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
  ['/share/ptdc-maze/preview.css','/ptdc-share.css']
 ]);
 const publicSharePreview=/^\/share\/preview\/[plt]-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(?:image\.jpg)?$/;
-const ptdcShareKeys=new Set(['topic','message','card']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const ptdcShareKeys=new Set(['topic','message','card','v']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const htmlText=text=>text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+function ptdcCardHtml(asset,title){
+ const html=decoder.decode(unb64(asset.body));
+ if(!title)return html;
+ const head=title.match(/^(The PTDC Maze)\s*[-–—:]\s*(.+)$/iu);
+ const heading=htmlText(head?.[1]??title),subtitle=head?'<p class="subtitle">'+htmlText(head[2])+'</p>':'';
+ return html.replace('<title>The PTDC Maze | AuroNet2</title>',()=>'<title>'+htmlText(title)+' | AuroNet2</title>')
+  .replace(/(<meta property="og:title" content=")[^"]*"/,(_match,prefix)=>prefix+htmlText(title)+'"')
+  .replace(/<h1>The PTDC Maze<\/h1>\s*<p class="subtitle">[^<]*<\/p>/,()=>'<h1>'+heading+'</h1>'+subtitle);
+}
 async function approvedChatCard(env,url,assets){
  if(!/^\/chatroom\/?$/.test(url.pathname)||!assets['/ptdc-share.html']||url.search.length>180)return null;
- const params=url.searchParams,topic=params.get('topic'),message=params.get('message'),card=params.get('card');
+ const params=url.searchParams,topic=params.get('topic'),message=params.get('message'),card=params.get('card'),version=params.get('v');
  for(const k of params.keys())if(!ptdcShareKeys.has(k)||params.getAll(k).length!==1)return null;
  if((card!==null&&card!=='1')||(message!==null&&!shareMessageId.test(message??'')))return null;
- if(topic==='ptdc-maze'){if(message)return null;}
- else if(!await chatroom.approvedPtdcShare(env,topic))return null;
+ if(version!==null&&(card!=='1'||!(/^[a-f0-9]{8}$/.test(version))))return null;
+ const alias=topic==='ptdc-maze';
+ if(alias&&message)return null;
+ const title=await chatroom.approvedPtdcHeadline(env,alias?undefined:topic);
+ if(!alias&&!title)return null;
  const destination=new URLSearchParams({topic});
  if(message)destination.set('message',message);
  const returnTo='/chatroom/?'+destination;
  if(card)destination.set('card',card);
+ if(version)destination.set('v',version);
  const shared='https://www.auronet2.com/chatroom/?'+destination.toString().replaceAll('&','&amp;');
- const html=decoder.decode(unb64(assets['/ptdc-share.html'].body))
+ const html=ptdcCardHtml(assets['/ptdc-share.html'],title)
   .replaceAll('https://www.auronet2.com/share/ptdc-maze/"',shared+'"')
   .replace('href="/chatroom/?topic=ptdc-maze"','href="/sign-in/?return_to='+encodeURIComponent(returnTo)+'"');
  return html;
@@ -277,7 +291,8 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else{
      const asset=assets[approvedTopicPreviewAssets.get(url.pathname)];
      if(!asset)throw new HttpError(404,'Not found.');
-     response=new Response(unb64(asset.body),{headers:{'content-type':asset.type}});
+     const content=url.pathname==='/share/ptdc-maze/'?ptdcCardHtml(asset,await chatroom.approvedPtdcHeadline(env)):unb64(asset.body);
+     response=new Response(content,{headers:{'content-type':asset.type}});
     }
    }
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){

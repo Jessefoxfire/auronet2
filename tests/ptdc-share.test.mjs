@@ -49,21 +49,30 @@ test('Existing PTDC message links have the public card on the first response and
   const key='chatroom-topic:'+id;
   h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(key,await encrypt(h.env,record,key));
  };
- await insert(ptdc,{title:'Unpublished change to topic title',creator:'Test member',bannerVersion:other,aliases:['ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere','ptdc-maze']});
+ const renamed='The PTDC Maze – Prices & balances before checkout?';
+ await insert(ptdc,{title:renamed,creator:'Test member',bannerVersion:other,aliases:['ptdc-maze-how-to-keep-track-when-prices-are-listed-nowhere','ptdc-maze']});
  await insert(other,{title:'Another member-only topic',creator:'Test member'});
  const direct='/chatroom/?topic='+ptdc+'&message='+msg;
- for(const path of [direct,direct+'&card=1']){
+ for(const path of [direct,direct+'&card=1',direct+'&card=1&v=1234abcd']){
   const preview=await req(path,h.env,'GET',{'user-agent':'WhatsApp/2.26'});
   assert.equal(preview.status,200);
   assert.equal(preview.headers.get('location'),null);
   const html=await preview.text();
-  assert.match(html,/<meta property="og:title" content="The PTDC Maze/);
+  assert.match(html,/<meta property="og:title" content="The PTDC Maze – Prices &amp; balances before checkout\?"/);
   assert.ok(html.includes('property="og:image" content="'+origin+image+'"'));
   assert.ok(html.includes('property="og:url" content="'+origin+path.replaceAll('&','&amp;')+'"'));
   assert.ok(html.includes('href="/sign-in/?return_to='+encodeURIComponent(direct)+'"'));
-  assert.doesNotMatch(html,/Unpublished change|Test member|auronet-bootstrap|\/api\/chatroom/);
+  assert.doesNotMatch(html,/Test member|auronet-bootstrap|\/api\/chatroom|Another member-only topic/);
+ }
+ for(const path of ['/chatroom/?topic=ptdc-maze&card=1&v=112233aa','/share/ptdc-maze/']){
+  const publicPage=await req(path,h.env);
+  assert.match(await publicPage.text(),/<meta property="og:title" content="The PTDC Maze – Prices &amp; balances before checkout\?"/);
  }
  assert.equal(await (await req(direct,h.env,'HEAD')).text(),'');
- for(const path of ['/chatroom/?message='+msg,'/chatroom/?topic='+other+'&message='+msg,direct+'&topic=ptdc-maze',direct+'&return_to=https://outside.example',direct+'&card=bad'])assert.equal((await req(path,h.env)).status,302);
+ for(const path of ['/chatroom/?message='+msg,'/chatroom/?topic='+other+'&message='+msg,direct+'&topic=ptdc-maze',direct+'&return_to=https://outside.example',direct+'&card=bad',direct+'&card=1&v=too-long'])assert.equal((await req(path,h.env)).status,302);
  assert.equal((await req('/api/chatroom?topic='+ptdc+'&message='+msg,h.env)).status,401);
+ const matchingTitle='The PTDC Maze – How to keep track when prices are listed nowhere';
+ await insert('99999999-9999-4999-8999-999999999999',{title:matchingTitle,creator:'Different topic'});
+ const ambiguous=await (await req('/chatroom/?topic=ptdc-maze',h.env)).text();
+ assert.ok(ambiguous.includes(matchingTitle));assert.doesNotMatch(ambiguous,/Prices &amp; balances before checkout/);
 });

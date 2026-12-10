@@ -13,7 +13,7 @@
   try{
    const url=new URL(value,site);
    const match=/^\/share\/preview\/[plt]-([a-f0-9-]{36})-([a-f0-9-]{36})\/$/.exec(url.pathname);
-   return url.origin===site&&(match&&uuid.test(match[1])&&uuid.test(match[2])&&!url.search||url.pathname==='/chatroom/'&&url.search==='?topic=ptdc-maze&card=1')&&!url.hash&&!url.username&&!url.password?url.href:'';
+   return url.origin===site&&(match&&uuid.test(match[1])&&uuid.test(match[2])&&!url.search||url.pathname==='/chatroom/'&&/^\?topic=ptdc-maze&card=1(?:&v=[a-f0-9]{8})?$/.test(url.search))&&!url.hash&&!url.username&&!url.password?url.href:'';
   }catch{return '';}
  }
  function imageLink(value){
