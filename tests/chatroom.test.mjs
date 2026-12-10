@@ -232,6 +232,33 @@ test('Shared link can include an older retained message, but not an expired or r
  assert.equal((await (await get(older)).json()).missingMessage,true);
 });
 
+test('Only a topic creator or administrator can rename it, without changing the thread or original invite',async t=>{
+ const h=mock(t),admin={...moderator,role:'Admin'};
+ const title='The PTDC Maze – How to keep track when prices are listed nowhere';
+ const {topic}=await (await h.api({path:base+'/topics',method:'POST',data:{title}})).json();
+ const named=base+'/topics/'+topic.id,thread=base+'?topic='+topic.id;
+ const rename=(user,title,previousTitle=topic.title)=>h.api({path:named,method:'PUT',data:{title,previousTitle},user});
+ const {message}=await (await h.api({method:'POST',data:{topic:topic.id,text:'Existing message'}})).json();
+ const peer=(await (await h.api({path:base+'/topics',user:other})).json()).topics[0];
+ assert.equal(peer.canEditTitle,undefined);assert.equal(topic.canEditTitle,true);
+ for(const user of [other,moderator,null])assert.equal((await rename(user,'Not authorised')).status,403);
+ for(const name of ['General',' ','x'.repeat(81)])assert.equal((await rename(member,name)).status,400);
+ assert.equal((await rename(member,'Stale title','Out of date')).status,409);
+ const saved=await rename(member,'Can we see prices before checkout?');
+ assert.equal(saved.status,200);
+ const updated=(await saved.json()).topic;
+ assert.equal(updated.id,topic.id);assert.equal(updated.title,'Can we see prices before checkout?');
+ assert.ok(updated.aliases.includes('ptdc-maze'));
+ const {topic:fromHome}=await (await h.api({path:base+'/spotlight',user:other})).json();
+ assert.equal(fromHome.title,updated.title);assert.ok(fromHome.aliases.includes('ptdc-maze'));
+ assert.equal((await (await h.api({path:thread+'&message='+message.id,user:other})).json()).messages[0].id,message.id);
+ const adminEdit=await rename(admin,'Prices and balances',updated.title);
+ assert.equal(adminEdit.status,200);assert.deepEqual((await adminEdit.json()).topic.aliases,updated.aliases);
+ assert.equal(h.auditLog.filter(entry=>entry.action==='chatroom.topic.rename').length,2);
+ const encrypted=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get('chatroom-topic:'+topic.id).value;
+ assert.doesNotMatch(encrypted,/Prices and balances|ptdc-maze/);
+});
+
 test('Only authors edit their messages; reactions survive edits, use the allowlist, and do not identify reactors',async t=>{
  const h=mock(t),{message:{id}}=await (await h.send('Before')).json();
  const edit=(user,text,editedAt)=>h.api({path:base+'/'+id,method:'PUT',data:{text,editedAt},user});
@@ -318,6 +345,12 @@ test('Worker protects message photos and topic covers, strips metadata and prune
  assert.equal((await findTopic(peer)).banner,cover);
  assert.equal((await req(cover)).status,401);
  assert.equal((await req(cover,pending)).status,403);
+ const renamePath=base+'/topics/'+topic.id,rename={title:'Room with photos',previousTitle:topic.title};
+ assert.equal((await req(renamePath,sender,'PUT',rename)).status,403);
+ assert.equal((await req(renamePath,peer,'PUT',rename,peerCsrf)).status,403);
+ const renamed=await req(renamePath,sender,'PUT',rename,senderCsrf);
+ assert.equal(renamed.status,200,await renamed.clone().text());
+ assert.equal((await renamed.json()).topic.banner,cover);
  const safeImage=async path=>{
   const res=await req(path,peer);
   assert.equal(res.status,200);
@@ -334,6 +367,7 @@ test('Worker protects message photos and topic covers, strips metadata and prune
  assert.equal(coverAgain.status,200,await coverAgain.clone().text());
  const latestCover=(await coverAgain.json()).topic.banner;
  assert.notEqual(latestCover,cover);
+ assert.equal((await findTopic(peer)).title,rename.title);
  const legacyId=crypto.randomUUID(),legacyTopic='chatroom-topic:'+legacyId,legacyBanner=base+'/topics/'+legacyId+'/banner';
  h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(legacyTopic,await encrypt(h.env,{title:'Old topic'},legacyTopic));
  assert.equal((await req(legacyBanner,sender,'PUT',form(),senderCsrf)).status,403);
@@ -352,7 +386,7 @@ test('Worker protects message photos and topic covers, strips metadata and prune
  await safeImage(expected);
  assert.equal((await req(expected,peer,'HEAD')).status,200);
  const {topic:spotlight}=await (await req(base+'/spotlight',peer)).json();
- assert.deepEqual(spotlight,{id:topic.id,title:topic.title,hot:false,banner:latestCover});
+ assert.deepEqual(spotlight,{id:topic.id,title:rename.title,hot:false,banner:latestCover,aliases:['photo-room']});
  const photoKey='chatroom-photo:chatroom-thread:'+topic.id+':'+message.id;
  const row=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(photoKey);
  assert.equal(typeof row.value,'string');

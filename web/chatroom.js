@@ -128,7 +128,9 @@
  }
  const aliasPattern=/^[a-z][a-z0-9-]{1,79}$/;
  const slug=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
- function matchTopic(name,topics){
+ function matchTopic(name,topics,metadata){
+  const original=[...metadata].filter(([,item])=>Array.isArray(item.aliases)&&item.aliases.includes(name));
+  if(original.length)return original.length===1?original[0][0]:'';
   const exact=[...topics].filter(([id,title])=>id&&slug(title)===name);
   if(exact.length)return exact.length===1?exact[0][0]:'';
   const short=[...topics].filter(([id,title])=>id&&slug(title.split(/\s+[-–—]\s+|:\s+/)[0])===name);
@@ -155,13 +157,13 @@
    root.querySelector('[data-chatroom-spotlight-label]').textContent=topic?.hot?'Hot Chatroom topic':'Chatroom';
    root.querySelector('[data-chatroom-spotlight-title]').textContent=String(topic?.title||'Community Chatroom');
    root.querySelector('[data-chatroom-spotlight-link]').href='/chatroom/'+query(id);
-   const title=topic?.title,thumbnail=id&&typeof title==='string'&&slug(title.split(/\s+[-–—]\s+|:\s+/)[0])==='ptdc-maze'?ptdcThumbnail:'';
+   const title=topic?.title,thumbnail=id&&typeof title==='string'&&(slug(title.split(/\s+[-–—]\s+|:\s+/)[0])==='ptdc-maze'||topic.aliases?.includes('ptdc-maze'))?ptdcThumbnail:'';
    setMedia(root.querySelector('[data-chatroom-spotlight-image]'),coverMedia(id,topic?.banner)||thumbnail,root.querySelector('[data-chatroom-spotlight-icon]'),thumbnail);
   }).catch(()=>{}).finally(()=>{card.pending=false;card.checkedAt=Date.now();if(!approved())root.hidden=true;});
  }
  const chatIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 2v-4a7.5 7.5 0 0 1 5-13h3.5a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M8 9h8M8 13h5"/></svg>';
  function markup(){
-  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> Create Topic</button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required placeholder="What would you like to discuss?"><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header"><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-topic-media" data-chatroom-topic-media hidden><img data-topic-cover alt="Topic banner" decoding="async" hidden><div class="chatroom-topic-cover-controls" data-cover-controls hidden>'+inputMedia('cover')+'<button type="button" class="chatroom-media-button" data-cover-pick>Add banner</button><div class="chatroom-media-preview" data-cover-preview hidden><img alt="New banner preview" decoding="async"><button type="button" class="chatroom-media-button" data-cover-save>Save banner</button><button type="button" class="chatroom-media-button" data-cover-cancel>Cancel</button></div><p data-cover-status role="status" hidden></p></div></div><div class="chatroom-history-format" data-chat-history-format hidden></div><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><div class="chatroom-format" data-chat-format></div><textarea id="chatroom-text" name="text" rows="2" aria-describedby="chatroom-compose-count" placeholder="Write a message…"></textarea><div class="chatroom-format-feedback" data-chat-format-feedback></div>'+inputMedia('chat-photo')+'<div class="chatroom-media-preview" data-chat-photo-preview hidden><img alt="Attached image preview" decoding="async"><button type="button" class="chatroom-media-button" data-chat-photo-remove>Remove photo</button></div><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<button type="button" class="chatroom-media-button" data-chat-photo-pick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/></svg>Add photo</button><span id="chatroom-compose-count" class="chatroom-count" data-chatroom-count></span></div></form></section></section>';
+  return '<section class="chatroom" data-chatroom aria-label="Community chat"><div class="chatroom-topics"><h2>Topics</h2><button type="button" class="chatroom-create-topic" aria-expanded="false" aria-controls="chatroom-new-topic"><span aria-hidden="true">+</span> <span data-topic-action-label>Create Topic</span></button></div><div class="chatroom-topic-filters" data-chatroom-topic-filters role="group" aria-label="Filter chat by topic"></div><form class="chatroom-topic-form" id="chatroom-new-topic" hidden><div class="chatroom-topic-modes" role="group" aria-label="Topic action" data-topic-modes hidden><button type="button" data-topic-new>Create new topic</button><button type="button" data-topic-edit>Edit selected title</button></div><label for="chatroom-topic-title">Topic name</label><input id="chatroom-topic-title" name="title" maxlength="80" required placeholder="What would you like to discuss?"><div><button type="submit" class="local-action">Create</button><button type="button" data-cancel-topic>Cancel</button></div></form><p class="chatroom-topic-status" data-topic-status role="status"></p><section class="chatroom-thread" aria-labelledby="chatroom-active-topic"><header class="chatroom-thread-header"><span class="chatroom-thread-icon">'+chatIcon+'</span><h2 id="chatroom-active-topic">General</h2><button type="button" class="chatroom-refresh">Refresh chat</button></header><div class="chatroom-topic-media" data-chatroom-topic-media hidden><img data-topic-cover alt="Topic banner" decoding="async" hidden><div class="chatroom-topic-cover-controls" data-cover-controls hidden>'+inputMedia('cover')+'<button type="button" class="chatroom-media-button" data-cover-pick>Add banner</button><div class="chatroom-media-preview" data-cover-preview hidden><img alt="New banner preview" decoding="async"><button type="button" class="chatroom-media-button" data-cover-save>Save banner</button><button type="button" class="chatroom-media-button" data-cover-cancel>Cancel</button></div><p data-cover-status role="status" hidden></p></div></div><div class="chatroom-history-format" data-chat-history-format hidden></div><div class="chatroom-log-shell"><ol class="chatroom-messages" aria-label="Recent chat messages" aria-live="polite" aria-relevant="additions" role="log" tabindex="0"></ol><div class="chatroom-empty" data-chatroom-empty hidden><span class="chatroom-empty-icon">'+chatIcon+'</span><strong>No messages in this topic yet.</strong><button type="button" data-chatroom-start>Start the conversation</button></div></div><p class="chatroom-status" role="status">Loading chat…</p><form class="chatroom-compose"><label for="chatroom-text">Message the room</label><div class="chatroom-format" data-chat-format></div><textarea id="chatroom-text" name="text" rows="2" aria-describedby="chatroom-compose-count" placeholder="Write a message…"></textarea><div class="chatroom-format-feedback" data-chat-format-feedback></div>'+inputMedia('chat-photo')+'<div class="chatroom-media-preview" data-chat-photo-preview hidden><img alt="Attached image preview" decoding="async"><button type="button" class="chatroom-media-button" data-chat-photo-remove>Remove photo</button></div><div class="chatroom-action"><button type="submit" class="local-action chatroom-send">Send</button>'+textEmojiMarkup()+'<button type="button" class="chatroom-media-button" data-chat-photo-pick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/></svg>Add photo</button><span id="chatroom-compose-count" class="chatroom-count" data-chatroom-count></span></div></form></section></section>';
  }
  function bind(root){
   if(!root||root.dataset.chatroomBound)return;
@@ -175,6 +177,7 @@
   if(!topicPattern.test(topic))topic='';if(!idPattern.test(target))target='';
   let current=[],loaded=false,loading=false,sending=false,creating=false,version=0,poll=0,topicRequest=0,pollFailed=false,stopped=false,ticks=0,sharedOpened=false,filterSignature='',actionMessage='';
   let editAction=null,shareAction=null;
+  let paintTopicEditor=()=>{},resetTopicEditor=()=>{};
   const rows=new Map(),drafts=new Map(),filterButtons=new Map();
   let topics=new Map([['','General']]),topicMeta=new Map();
   const photos=new Map();
@@ -205,7 +208,7 @@
    if(photoRemove)photoRemove.disabled=stopped||sending;
    paintFormat();
    const tooLong=paintTextLimit(field,count);
-   send.disabled=stopped||sending||!!draft?.pending||tooLong;
+   send.disabled=stopped||sending||creating||!!draft?.pending||tooLong;
   };
   field.oninput=paintPhoto;paintPhoto();
   if(photoFile&&photoPick&&photoRemove){
@@ -268,6 +271,7 @@
    const title=alias?'Opening topic…':choices.get(topic)||'General';
    if(topicTitle&&topicTitle.textContent!==title)topicTitle.textContent=title;
    paintCover();
+   paintTopicEditor();
    if(!filters)return;
    const signature=JSON.stringify([...choices]);
    if(signature!==filterSignature){
@@ -280,7 +284,7 @@
     filters.replaceChildren(...filterButtons.values());
     if(focused!==undefined)filterButtons.get(focused)?.focus({preventScroll:true});
    }
-   for(const [id,chip] of filterButtons){chip.setAttribute('aria-pressed',String(!alias&&id===topic));chip.disabled=stopped||sending;}
+   for(const [id,chip] of filterButtons){chip.setAttribute('aria-pressed',String(!alias&&id===topic));chip.disabled=stopped||sending||creating;}
   }
   paintTopicFilters();
 
@@ -682,8 +686,10 @@
   function writeTopic(next,replace=false){
    if(!root.isConnected||stopped||next&&!topicPattern.test(next))return;
    if(sending){say('Wait for your message to finish sending.');return;}
+   if(creating)return;
    alias='';
    if(next===topic){paintTopicFilters();void refresh();return;}
+   resetTopicEditor();
    drafts.set(topic,field.value);actionMessage='';topic=next;target='';sharedOpened=false;field.value=drafts.get(topic)||'';
    coverDraft=null;coverSequence++;coverBusy=false;sayCover('');
    version++;poll++;loading=false;loaded=false;paint([]);paintPhoto();paintTopicFilters();
@@ -701,7 +707,7 @@
     topics=new Map([['','General']]);topicMeta=new Map();
     for(const item of result.topics||[])if(topicPattern.test(item.id)&&typeof item.title==='string'&&item.title.trim()){topics.set(item.id,item.title);topicMeta.set(item.id,item);}
     if(alias){
-     const id=matchTopic(alias,topics);alias='';
+     const id=matchTopic(alias,topics,topicMeta);alias='';
      if(id){writeTopic(id,true);return;}
      say('That topic is not available. Showing General.');void refresh();
     }
@@ -714,23 +720,76 @@
   }
   if(create&&topicForm){
    const name=topicForm.querySelector('input'),submit=topicForm.querySelector('[type=submit]'),cancel=topicForm.querySelector('[data-cancel-topic]');
-   const toggle=open=>{topicForm.hidden=!open;create.setAttribute('aria-expanded',String(open));(open?name:create).focus();};
-   create.onclick=()=>{if(!creating&&!stopped)toggle(topicForm.hidden);};
-   cancel.onclick=()=>{if(!creating)toggle(false);};
-   topicForm.onkeydown=event=>{if(event.key==='Escape'&&!creating){event.preventDefault();toggle(false);}};
+   const modes=topicForm.querySelector('[data-topic-modes]'),add=topicForm.querySelector('[data-topic-new]'),editTitle=topicForm.querySelector('[data-topic-edit]'),label=create.querySelector('[data-topic-action-label]'),notice=root.querySelector('[data-topic-status]');
+   const canEdit=()=>!!topic&&!alias&&topicMeta.get(topic)?.canEditTitle===true;
+   let originalTitle=null;
+   const note=(text,error=false)=>{if(notice){notice.textContent=text;notice.classList.toggle('is-error',error);}else say(text);};
+   const toggle=(open,focus=true)=>{
+    topicForm.hidden=!open;create.setAttribute('aria-expanded',String(open));
+    if(!open){name.value='';originalTitle=null;}
+    if(focus)(open?name:create).focus();
+   };
+   function choose(edit){
+    originalTitle=edit&&canEdit()?topics.get(topic):null;
+    name.value=originalTitle??'';
+    paintTopicEditor();
+    name.focus();
+   }
+   resetTopicEditor=()=>{toggle(false,false);note('');};
+   paintTopicEditor=()=>{
+    const allowed=canEdit(),editing=originalTitle!==null;
+    if(stopped&&!topicForm.hidden)toggle(false,false);
+    create.disabled=stopped||sending||creating;
+    if(label)label.textContent=allowed?'Create / Edit Topic':'Create Topic';
+    modes.hidden=!allowed;
+    add.setAttribute('aria-pressed',String(!editing));
+    editTitle.setAttribute('aria-pressed',String(editing));
+    add.disabled=editTitle.disabled=name.disabled=cancel.disabled=creating||stopped;
+    submit.disabled=creating||sending||stopped||(editing&&!allowed);
+    submit.textContent=editing?'Save title':'Create topic';
+   };
+   paintTopicEditor();
+   create.onclick=()=>{
+    if(creating||stopped||sending)return;
+    note('');
+    if(topicForm.hidden){toggle(true,false);choose(canEdit());}else toggle(false);
+   };
+   add.onclick=()=>{if(!creating&&originalTitle!==null){note('');choose(false);}};
+   editTitle.onclick=()=>{if(!creating&&canEdit()&&originalTitle===null){note('');choose(true);}};
+   cancel.onclick=()=>{if(!creating){note('');toggle(false);}};
+   topicForm.onkeydown=event=>{if(event.key==='Escape'&&!creating){event.preventDefault();cancel.onclick();}};
    topicForm.onsubmit=async event=>{
     event.preventDefault();const title=name.value.trim();
     if(creating||stopped||sending||!title)return;
-    creating=true;submit.disabled=true;cancel.disabled=true;
-    try{const response=await request(route+'/topics',{method:'POST',data:{title}});if(!root.isConnected)return;name.value='';toggle(false);topics.set(response.topic.id,response.topic.title);writeTopic(response.topic.id);filterButtons.get(response.topic.id)?.focus();await refreshTopics();}
-    catch(error){if(root.isConnected)say(error.message||'Topic could not be created.');}
-    finally{creating=false;if(root.isConnected)submit.disabled=cancel.disabled=false;}
+    const previousTitle=originalTitle,renaming=previousTitle!==null,scope=topic;
+    if(renaming&&!canEdit())return;
+    creating=true;paintPhoto();paintTopicFilters();note(renaming?'Saving title…':'Creating topic…');
+    let saved;
+    try{
+     const {topic:updated}=await request(route+'/topics'+(renaming?'/'+scope:''),renaming?{method:'PUT',data:{title,previousTitle}}:{method:'POST',data:{title}});
+     if(!topicPattern.test(updated?.id)||(renaming&&updated.id!==scope)||typeof updated.title!=='string')throw Error('Could not confirm the topic. Refresh before retrying.');
+     saved=updated;
+    }catch(error){
+     if(active()){note(error.message||(renaming?'Could not save the title.':'Could not create the topic.'),true);if(error.status===409)void refreshTopics();}
+    }finally{
+     creating=false;
+     if(active()&&!stopped){
+      if(saved){
+       topicRequest++;topicMeta.set(saved.id,saved);topics.set(saved.id,saved.title);
+       toggle(false,renaming);
+       if(!renaming){writeTopic(saved.id);filterButtons.get(saved.id)?.focus();}
+       invalidateSpotlight();note(renaming?'Topic title saved.':'Topic created.');void refreshTopics();
+      }
+      paintPhoto();paintTopicFilters();
+      if(!saved)name.focus();
+     }
+    }
    };
   }
   form.onsubmit=async event=>{
    event.preventDefault();
    const text=chatText(field.value),draft=field.value,scope=topic,entry=photos.get(scope);
-   if(sending||stopped||entry?.pending||paintTextLimit(field,count)||(!text&&!entry?.photo))return;
+   if(sending||creating||stopped||entry?.pending||paintTextLimit(field,count)||(!text&&!entry?.photo))return;
    sending=true;paintPhoto();paintTopicFilters();say('Sending…');
    try{
     const data={text,...(scope?{topic:scope}:{})};

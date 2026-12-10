@@ -44,12 +44,15 @@ function ui(){
  const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),count=e('span'),format=e('div'),feedback=e('div'),historyFormat=e('div'),refresh=e('button'),filters=e('div'),topicTitle=e('h2'),empty=e('div'),startChat=e('button'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
  const root=e('section'),page=e('main'),document={hidden:false,createElement:e,createTextNode(text){const el=e('#text');el.textContent=text;return el;},querySelector:qs=>document.body.children.find(node=>node.className?.split(' ').includes(qs.slice(1))),body:e('body')};
  const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'[data-chatroom-topic-filters]':filters,'#chatroom-active-topic':topicTitle,'[data-chatroom-empty]':empty,'[data-chatroom-start]':startChat,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm,'[data-chat-history-format]':historyFormat};
+ const topicModes=e('div'),newMode=e('button'),editMode=e('button'),topicActionLabel=e('span'),topicNotice=e('p');
+ nodes['[data-topic-status]']=topicNotice;
+ create.querySelector=key=>key==='[data-topic-action-label]'?topicActionLabel:null;
  for(const [key,tag] of Object.entries({'chat-photo-file':'input','chat-photo-pick':'button','chat-photo-remove':'button','chat-photo-preview':'div','chatroom-topic-media':'div','topic-cover':'img','cover-controls':'div','cover-file':'input','cover-pick':'button','cover-preview':'div','cover-save':'button','cover-cancel':'button','cover-status':'p'}))nodes['[data-'+key+']']=e(tag);
  nodes['[data-chat-photo-pick]'].append(e('#text'));
  nodes['[data-chat-photo-preview]'].append(e('img'));nodes['[data-cover-preview]'].append(e('img'));
  root.querySelector=selector=>nodes[selector];root.closest=()=>page;
  form.querySelector=key=>key==='textarea'?field:key==='[data-chatroom-count]'?count:key==='[data-chat-format]'?format:key==='[data-chat-format-feedback]'?feedback:key==='button[type="submit"]'?send:null;
- topicForm.querySelector=key=>key==='input'?topicInput:key==='[type=submit]'?topicSubmit:cancel;
+ topicForm.querySelector=key=>({'input':topicInput,'[type=submit]':topicSubmit,'[data-cancel-topic]':cancel,'[data-topic-modes]':topicModes,'[data-topic-new]':newMode,'[data-topic-edit]':editMode}[key]);
  topicForm.hidden=true;
  const calls=[],moves=[],emoji=[],dispatch=[];
  const realEditor={window:{},Event};
@@ -72,7 +75,7 @@ function ui(){
  class FileReader{readAsDataURL(){this.result='data:image/jpeg;base64,cGhvdG8=';this.onload();}}
  const runtime={window,document,navigator,Intl,Date,Event,URL,URLSearchParams,FormData,FileReader,setTimeout(){}};
  runInNewContext(readFileSync('web/chatroom.js','utf8'),runtime);
- return {window,document,navigator,root,list,status,form,field,send,count,format,feedback,historyFormat,filters,topicTitle,empty,startChat,create,topicForm,topicInput,calls,moves,emoji,dispatch,nodes,item};
+ return {window,document,navigator,root,list,status,form,field,send,count,format,feedback,historyFormat,filters,topicTitle,empty,startChat,create,topicForm,topicInput,topicModes,newMode,editMode,topicActionLabel,topicNotice,topicSubmit,cancel,calls,moves,emoji,dispatch,nodes,item};
 }
 
 test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
@@ -188,6 +191,40 @@ test('Topic filters replace the select and a friendly PTDC invite opens the name
  assert.match(x.topicTitle.textContent,/PTDC Maze/);
  assert.equal(x.calls[0].path,'/api/chatroom?topic='+topic);
  assert.equal(x.list.children.length,1);
+});
+test('Create / Edit Topic prefills the selected title and renames without touching its draft or link',async()=>{
+ const x=ui();x.window.location.search='?topic=ptdc-maze';
+ let title='The PTDC Maze – How to keep track when prices are listed nowhere';
+ const previousTitle=title,request=x.window.AuroSecurity.request;
+ const meta=()=>({id:topic,title,canEditTitle:true,aliases:['ptdc-maze']});
+ x.window.AuroSecurity.request=async(path,options)=>{
+  if(path==='/api/chatroom/topics')return {topics:[meta()]};
+  if(path==='/api/chatroom/topics/'+topic){
+   assert.equal(options.method,'PUT');assert.equal(options.data.previousTitle,previousTitle);title=options.data.title;
+   return {topic:meta()};
+  }
+  return request(path,options);
+ };
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.equal(x.topicActionLabel.textContent,'Create / Edit Topic');
+ x.field.value='My unsent message';
+ x.create.onclick();assert.equal(x.topicForm.hidden,false);assert.equal(x.topicModes.hidden,false);
+ assert.equal(x.topicInput.value,previousTitle);assert.equal(x.topicSubmit.textContent,'Save title');assert.equal(x.editMode.attrs['aria-pressed'],'true');
+ x.newMode.onclick();assert.equal(x.topicInput.value,'');assert.equal(x.topicSubmit.textContent,'Create topic');
+ x.editMode.onclick();assert.equal(x.topicInput.value,previousTitle);
+ x.topicInput.value='Can we see prices before checkout?';await x.topicForm.onsubmit(needsSubmit);await flush();
+ assert.equal(x.topicTitle.textContent,title);
+ assert.equal(x.filters.children[1].textContent,title);assert.equal(x.filters.children[1].attrs['aria-pressed'],'true');
+ assert.equal(x.topicNotice.textContent,'Topic title saved.');
+ assert.equal(x.list.children.length,1);assert.equal(x.field.value,'My unsent message');
+ assert.equal(x.moves.length,0);
+ const visitor=ui();visitor.window.location.search='?topic=ptdc-maze';
+ const read=visitor.window.AuroSecurity.request;
+ visitor.window.AuroSecurity.request=(path,options)=>path==='/api/chatroom/topics'?Promise.resolve({topics:[{id:topic,title,aliases:['ptdc-maze']}]}):read(path,options);
+ visitor.window.AuroChatroom.bind(visitor.root);await flush();
+ assert.equal(visitor.topicTitle.textContent,title);
+ assert.equal(visitor.topicActionLabel.textContent,'Create Topic');
+ visitor.create.onclick();assert.equal(visitor.topicModes.hidden,true);assert.equal(visitor.topicInput.value,'');
 });
 test('An empty topic offers a first-message prompt without inserting any message',async()=>{
  const x=ui();x.window.AuroChatroom.bind(x.root);await flush();

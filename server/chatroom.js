@@ -20,9 +20,11 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  const cleanupPhotos=(env,time=Date.now())=>cleanupRange(env,photoPrefix,time);
  const messagePath=(id,topic)=>base+'/media/message/'+id+(topic?'?topic='+topic:'');
  const bannerPath=(id,version)=>base+'/topics/'+id+'/banner?v='+version;
- const canEditBanner=(data,user)=>user.role==='Admin'||data.creator===user.actor;
+ const canManageTopic=(data,user)=>user.role==='Admin'||data.creator===user.actor;
  const bannerFor=(id,data)=>topicPattern.test(data.bannerVersion??'')?{banner:bannerPath(id,data.bannerVersion)}:{};
- const topicFor=(id,data,user)=>({id,title:data.title,...bannerFor(id,data),...(canEditBanner(data,user)?{canEditBanner:true}:{})});
+ const originalAliases=title=>[...new Set([title,title.split(/\s+[-–—]\s+|:\s+/)[0]].map(text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')).filter(slug=>/^[a-z][a-z0-9-]{1,79}$/.test(slug)))];
+ const aliasesFor=data=>Array.isArray(data.aliases)&&data.aliases.length?{aliases:data.aliases}:{};
+ const topicFor=(id,data,user)=>({id,title:data.title,...bannerFor(id,data),...aliasesFor(data),...(canManageTopic(data,user)?{canEditBanner:true,canEditTitle:true}:{})});
  const messageFor=(id,data,user,topic)=>({id,text:data.text,author:data.author,at:Number(id.slice(0,13)),mine:owner(data,user),canRemove:canRemove(data,user),reactions:reactionsFor(data,user),...(data.editedAt?{editedAt:data.editedAt}:{}),...(data.photo===true?{photo:messagePath(id,topic)}:{})});
  function reactionsFor(data,user){
   const counts={};let mine=null;
@@ -135,14 +137,40 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   const row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
   if(!row)throw new HttpError(404,'Topic not found.');
   const old=await decrypt(env,row.value,key);
-  if(!canEditBanner(old,user))throw new HttpError(403,'Only the topic creator or an administrator can change its cover.');
+  if(!canManageTopic(old,user))throw new HttpError(403,'Only the topic creator or an administrator can change its cover.');
   await rateLimit(env,user,'chatroom-banner-hour',8,3600);
   const {image}=await photoForm(request),next={...old,bannerVersion:crypto.randomUUID()};
-  await env.DB.batch([
-   query(env,'INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',imageKey,await encrypt(env,image,imageKey)),
-   query(env,'UPDATE auronet_settings SET value=? WHERE key=?',await encrypt(env,next,key),key)
+  const value=await encrypt(env,next,key),[updated]=await env.DB.batch([
+   query(env,'UPDATE auronet_settings SET value=? WHERE key=? AND value=?',value,key,row.value),
+   query(env,'INSERT INTO auronet_settings (key,value) SELECT ?,? WHERE EXISTS (SELECT 1 FROM auronet_settings WHERE key=? AND value=?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',imageKey,await encrypt(env,image,imageKey),key,value)
   ]);
+  if(!updated.meta.changes)throw new HttpError(409,'This topic changed. Try saving the banner again.');
   await audit(env,user,'chatroom.topic.banner','success',requestId);
+  return json({topic:topicFor(id,next,user)});
+ }
+ function validatedTitle(value){
+  const title=typeof value==='string'?value.normalize('NFC').trim().replace(/\s+/g,' '):'';
+  if(!title||title.length>80||/[\p{Cc}\p{Cf}]/u.test(title)||title.toLowerCase()==='general')throw new HttpError(400,'Enter a topic name of 1 to 80 characters other than General.');
+  return title;
+ }
+ async function renameTopic(request,env,user,id,requestId){
+  if(!topicPattern.test(id))throw new HttpError(404,'Topic not found.');
+  if(request.method!=='PUT')throw new HttpError(405,'Use PUT.');
+  const key=topicsPrefix+id,row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+  if(!row)throw new HttpError(404,'Topic not found.');
+  const old=await decrypt(env,row.value,key);
+  if(!canManageTopic(old,user))throw new HttpError(403,'Only the topic creator or an administrator can edit its title.');
+  await rateLimit(env,user,'chatroom-topic-rename',12,60);
+  const body=await readBody(request,2048);
+  exactFields(body,['title','previousTitle']);
+  const title=validatedTitle(body.title);
+  if(title===old.title)return json({topic:topicFor(id,old,user)});
+  const stale=()=>new HttpError(409,'This topic changed. Close and reopen the title editor before saving.');
+  if(body.previousTitle!==old.title)throw stale();
+  const next={...old,title,aliases:old.aliases??originalAliases(old.title)};
+  const update=await query(env,'UPDATE auronet_settings SET value=? WHERE key=? AND value=?',await encrypt(env,next,key),key,row.value).run();
+  if(!update.meta.changes)throw stale();
+  await audit(env,user,'chatroom.topic.rename','success',requestId);
   return json({topic:topicFor(id,next,user)});
  }
  async function topics(request,env,user){
@@ -155,8 +183,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   if(request.method!=='POST')throw new HttpError(405,'Use GET or POST.');
   const body=await readBody(request,1024);
   exactFields(body,['title']);
-  const title=typeof body.title==='string'?body.title.normalize('NFC').trim().replace(/\s+/g,' '):'';
-  if(!title||title.length>80||/[\p{Cc}\p{Cf}]/u.test(title)||title.toLowerCase()==='general')throw new HttpError(400,'Enter a topic name of 1 to 80 characters other than General.');
+  const title=validatedTitle(body.title);
   await rateLimit(env,user,'chatroom-topic-create',3,3600);
   const id=crypto.randomUUID(),key=topicsPrefix+id,data={title,creator:user.actor};
   const result=await query(env,'INSERT INTO auronet_settings (key,value) SELECT ?,? WHERE (SELECT count(*) FROM auronet_settings WHERE key>=? AND key<?)<?',
@@ -176,7 +203,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
    const key=topicsPrefix+named.id,row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
    if(row){
     const data=await decrypt(env,row.value,key),{title}=data;
-    if(typeof title==='string'&&title.trim())return json({topic:{id:named.id,title,hot:named.amount>=2,...bannerFor(named.id,data)}});
+    if(typeof title==='string'&&title.trim())return json({topic:{id:named.id,title,hot:named.amount>=2,...bannerFor(named.id,data),...aliasesFor(data)}});
    }
   }
   return json({topic:general.amount?{id:'',title:'General',hot:general.amount>=2}:null});
@@ -249,6 +276,8 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   if(media)return messagePhoto(request,env,topic,media[1]);
   const cover=/^\/api\/chatroom\/topics\/([^/]+)\/banner$/.exec(path);
   if(cover)return banner(request,env,user,cover[1],requestId);
+  const named=/^\/api\/chatroom\/topics\/([^/]+)$/.exec(path);
+  if(named)return renameTopic(request,env,user,named[1],requestId);
   const match=/^\/api\/chatroom\/([^/]+)(?:\/(remove|reactions))?$/.exec(path);
   if(match){
    const [,id,action]=match;
