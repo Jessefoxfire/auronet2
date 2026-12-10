@@ -160,7 +160,7 @@ test('Empty People, Units and Services suggest only other categories with confir
  assert.equal(guest.unavailable,0);assert.equal(guest.alternatives.length,0);
 });
 
-function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})}){
+function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{role='User',openByMember}={}){
  const make=()=>({children:[],attrs:{},dataset:{},events:{},textContent:'',append(child){this.children.push(child);},
   replaceChildren(){this.children=[];},insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);},setAttribute(key,value){this.attrs[key]=value;},
   addEventListener(type,listener){this.events[type]=listener;},emit(type,e={}){this.events[type]?.(e);},focus(){this.focused=true;},click(){this.onclick?.();}});
@@ -168,15 +168,60 @@ function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})}){
  const filters=['all','people','units','services'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
  const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
  const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
- const session={role:'User'},timers=new Map();
+ const session={role},timers=new Map();
  let nextId=0;
- const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent,
+ const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request},AuroMemberContact:{openByMember}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent,
   setTimeout(cb,delay){const id=++nextId;timers.set(id,{cb,delay});return id;},clearTimeout:id=>timers.delete(id)};
 
  runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
  sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
  return {form,input,status,results,filters,timers,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
 }
+
+test('Only contactable member results get Message next to Share; Message opens the existing contact dialog',async()=>{
+ const opened=[],requested=[];
+ const ui=searchUI(async(path,opts)=>{
+  requested.push(path);
+  if(path==='/api/member-search'){
+   assert.equal(opts.data.query,'Jyotis');
+   return {members:[{id:key,name:'Jyotis Example'},{id:'not-an-account',name:'Invalid member'}]};
+  }
+  if(path.includes('kind=people'))return {entries:[{id:'p-1',name:'Jyotis Directory'}]};
+  return {};
+ },undefined,{openByMember:(...args)=>opened.push(args)});
+ ui.input.value='Jyotis';ui.input.emit('input');ui.runTypingTimer();
+ await new Promise(setImmediate);
+ const [members,directory]=ui.results.children;
+ assert.equal(members.children[0].textContent,'AuroNet2 members');
+ assert.equal(members.children[1].children.length,1);
+ const [identity,actions]=members.children[1].children[0].children;
+ assert.equal(identity.children[0].href,'/directory/?member='+key);
+ const [message,share]=actions.children;
+ assert.equal(message.textContent,'Message');
+ assert.equal(message.attrs['aria-label'],'Message Jyotis Example');
+ assert.equal(message.attrs['aria-haspopup'],'dialog');
+ assert.equal(share.textContent,'Share');
+ assert.equal(share.attrs['aria-label'],'Share Jyotis Example');
+ assert.equal(directory.children[1].children[0].children[1].textContent,'Share');
+ const before=requested.length;
+ message.click();
+ assert.deepEqual(opened,[[key,'Jyotis Example',message]]);
+ assert.equal(requested.length,before);
+ ui.input.value='';ui.input.emit('input');message.click();
+ assert.equal(opened.length,1);
+});
+
+test('Guest search never requests member results or exposes a Message action',async()=>{
+ const attempted=[];
+ const ui=searchUI(async path=>{attempted.push(path);return {};},
+  {posts:()=>[{id:post,title:'Jyotis in the news'}],references:()=>({pages:{}})},{role:'Visitor'});
+ ui.input.value='Jyotis';ui.input.emit('input');ui.runTypingTimer();
+ await new Promise(setImmediate);
+ assert.deepEqual(attempted,['/api/events']);
+ const postRow=ui.results.children[0].children[1].children[0];
+ assert.equal(postRow.children.length,2);
+ assert.equal(postRow.children[1].textContent,'Share');
+});
 
 test('A suggested People button keeps the name and shows the preloaded listing without another request',async()=>{
  const queries=[];

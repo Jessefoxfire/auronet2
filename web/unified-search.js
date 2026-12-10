@@ -18,7 +18,7 @@
   const add=(label,promise,more)=>jobs.push({label,promise,more});
   // Only verified member results can open the consent-aware messaging route.
   if(member&&shown('people')){
-   if((text.match(/\p{L}/gu)||[]).length>=2)add('AuroNet2 members',read('/api/member-search',{method:'POST',data:{query:text}}).then(data=>list(data.members).filter(item=>uid(item.id)||item.id==='owner').map(item=>row(item.name,civicPath('/directory/',{member:item.id}),'AuroNet2 member'))));
+   if((text.match(/\p{L}/gu)||[]).length>=2)add('AuroNet2 members',read('/api/member-search',{method:'POST',data:{query:text}}).then(data=>list(data.members).filter(item=>uid(item.id)||item.id==='owner').map(item=>({...row(item.name,civicPath('/directory/',{member:item.id}),'AuroNet2 member'),memberId:item.id}))));
    add('People in the directory',read(directoryPath({kind:'people'})).then(data=>list(data.entries).filter(item=>item.id).map(item=>dirEntry(item,'people',[item.aliasOrType,'Directory listing'].filter(Boolean).join(' · ')))),queryPath('/directory/',{kind:'people'}));
   }
   if(member&&shown('units')){
@@ -97,7 +97,15 @@
    for(const item of found.items){
     const li=add(ul,null,'li'),content=add(li,null,'div'),a=add(content,item.title,'a');a.href=item.href;
     if(item.detail)add(content,item.detail,'small');
-    const share=add(li,'Share','button');share.type='button';share.className='unified-result-share';share.setAttribute('aria-label','Share '+item.title);
+    let actions=li;
+    if(item.memberId){
+     li.className='unified-member-result';
+     actions=add(li,null,'div');actions.className='unified-result-actions';
+     const message=add(actions,'Message','button');message.type='button';message.className='unified-result-message';
+     message.setAttribute('aria-label','Message '+item.title);message.setAttribute('aria-haspopup','dialog');
+     message.onclick=()=>{if(rev===run)return window.AuroMemberContact.openByMember(item.memberId,item.title,message);};
+    }
+    const share=add(actions,'Share','button');share.type='button';share.className='unified-result-share';share.setAttribute('aria-label','Share '+item.title);
     share.onclick=async()=>{
      const out=await shareResult(item.href,location.origin,navigator);
      if(!out||rev!==run)return;

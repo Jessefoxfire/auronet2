@@ -68,15 +68,18 @@
 .member-search-results .local-action{min-height:44px;white-space:normal;text-align:left;width:100%;justify-content:flex-start;overflow-wrap:anywhere}
 .member-search-setting p{font-size:.9rem;line-height:1.5;margin:.35rem 0 .65rem}
 .unified-search-filters{display:flex;flex-wrap:wrap;gap:6px;margin:.7rem 0 .25rem}
-.search-dialog .unified-search-filters button,.search-dialog .unified-result-share{min-height:44px;border:1px solid #c7d5e5;background:#f4f7fc;color:#244c78;font-size:.875rem;font-weight:650;white-space:nowrap;padding:.35rem .65rem;border-radius:10px}
+.search-dialog .unified-search-filters button,.search-dialog .unified-result-share,.search-dialog .unified-result-message{min-height:44px;border:1px solid #c7d5e5;background:#f4f7fc;color:#244c78;font-size:.875rem;font-weight:650;white-space:nowrap;padding:.35rem .65rem;border-radius:10px}
 .search-dialog .unified-search-filters button[aria-pressed="true"]{color:#fff;background:#3454a2;border-color:#3454a2}
-.search-dialog .unified-search-filters button:focus-visible,.search-dialog .unified-result-share:focus-visible{outline:2px solid #3454a2;outline-offset:2px}
+.search-dialog .unified-result-message{color:#fff;background:#3454a2;border-color:#3454a2}
+.search-dialog .unified-search-filters button:focus-visible,.search-dialog .unified-result-share:focus-visible,.search-dialog .unified-result-message:focus-visible{outline:2px solid #3454a2;outline-offset:2px}
 .search-dialog .unified-search-status{font-size:.9rem;color:#465e78;min-height:1.35rem;margin:.55rem 0}
 .search-dialog .unified-search-results{display:grid;gap:.85rem;max-height:min(50vh,28rem);overflow:auto;overscroll-behavior:contain}
 .unified-search-section{border-top:1px solid #dde7ef;padding-top:.5rem}
 .unified-search-section h3{font-size:.95rem;color:#385875;margin:0 0 .35rem}
 .unified-search-section ul{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
 .unified-search-section li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.15rem .5rem;min-width:0;overflow-wrap:anywhere}
+.unified-result-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}
+@media(max-width:380px){.unified-search-section .unified-member-result{grid-template-columns:minmax(0,1fr)}.unified-member-result .unified-result-actions{justify-content:flex-start}}
 .unified-search-section li a{font-size:1rem;color:#244c78;font-weight:650}
 .unified-search-section li small{color:#567087;display:block;margin-top:.1rem}
 .unified-share-feedback{grid-column:1/-1;color:#465e78;font-size:.875rem}
