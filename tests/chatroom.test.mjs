@@ -105,7 +105,7 @@ test('Only recent messages display and stale or excess storage is pruned',async 
  assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(oldKey),undefined);
 });
 
-test('Chatroom client creates text nodes for messages and gives a clear shared-room warning',async()=>{
+test('Chatroom client creates text nodes for messages without reintroducing the intro paragraph',async()=>{
  class El{
   constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attrs={};}
   setAttribute(key,value){this.attrs[key]=value;}
@@ -124,7 +124,7 @@ test('Chatroom client creates text nodes for messages and gives a clear shared-r
  const window={AuroSecurity:{request:async()=>({messages:[sample]})}};
  const document={hidden:false,createElement:tag=>new El(tag)};
  runInNewContext(readFileSync('web/chatroom.js','utf8'),{window,document,Intl,Date,URLSearchParams,setTimeout(){}});
- assert.match(window.AuroChatroom.markup(),/Everyone in the room can read/);
+ assert.doesNotMatch(window.AuroChatroom.markup(),/Everyone in the room can read/);
  window.AuroChatroom.bind(root);
  await new Promise(setImmediate);
  assert.equal(list.children[0].children[0].children[0].textContent,sample.author);
@@ -252,4 +252,21 @@ test('Only authors edit their messages; reactions survive edits, use the allowli
  const stored=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(prefix+id).value;
  assert.doesNotMatch(stored,/other-actor|test-actor|After|🎉/);
  assert.equal((await edit(member,'Again',edited.editedAt)).status,200);
+});
+
+test('Homepage spotlight picks the busiest recent topic and keeps message text private',async t=>{
+ const h=mock(t),spotlight=base+'/spotlight';
+ assert.equal((await h.api({path:spotlight,user:{...member,role:'Visitor'}})).status,403);
+ assert.deepEqual(await (await h.api({path:spotlight})).json(),{topic:null});
+ const create=async title=>(await (await h.api({path:base+'/topics',method:'POST',data:{title}})).json()).topic;
+ const quiet=await create('A quiet topic'),busy=await create('Community garden');
+ const send=async(topic,text)=>h.api({method:'POST',data:{topic:topic.id,text}});
+ await send(quiet,'This private chat text stays in the chat.');
+ for(let i=0;i<3;i++)await send(busy,'A private note '+i);
+ await h.send('General message');
+ const key='chatroom-thread:'+quiet.id+':'+String(Date.now()-2*86400000)+'-'+crypto.randomUUID();
+ h.sqlite.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?)').run(key,'not read');
+ const result=await (await h.api({path:spotlight})).json();
+ assert.deepEqual(result,{topic:{id:busy.id,title:busy.title,hot:true}});
+ assert.doesNotMatch(JSON.stringify(result),/private note|General message/);
 });

@@ -64,3 +64,18 @@ test('Recent stories are labelled honestly on days without news; duplicates and 
  assert.match(home,/data-daily-rundown hidden/);
  assert.match(app,/publicBoard&&latest&&!filtered\?window\.AuroCommunityNews\?\.rundownMarkup/);
 });
+
+
+test('Daily news thumbnails prefer a supplied photo and use relevant generic artwork otherwise',()=>{
+ const {story,time,render}=todayFeed();
+ const output=render([
+  story(1,{title:'New gallery exhibitions',image:'/post-media/sample.jpg'}),
+  story(2,{title:'An unexpected power cut',image:'https://other.example/phone-photo.jpg'}),
+  story(3,{title:'Saturday’s Carnatic music concert'})
+ ],time);
+ assert.match(output,/src="\/post-media\/sample\.jpg"/);
+ assert.doesNotMatch(output,/other\.example/);
+ assert.match(output,/is-fallback" data-thumbnail-theme="power"/);
+ assert.match(output,/is-fallback" data-thumbnail-theme="music"/);
+ assert.match(fs.readFileSync('web/community-news.css','utf8'),/daily-news-illustrations-v1\.webp/);
+});

@@ -80,8 +80,9 @@ function render() {
  const rundown=$('[data-daily-rundown]'),rundownHtml=publicBoard&&latest&&!filtered?window.AuroCommunityNews?.rundownMarkup(data.news||[])||'':'';
  if(rundown){
   rundown.hidden=!rundownHtml;
-  if(rundown.innerHTML!==rundownHtml)rundown.innerHTML=rundownHtml;
+  if(rundown.dataset.markup!==rundownHtml){rundown.innerHTML=rundownHtml;rundown.dataset.markup=rundownHtml;window.AuroCommunityNews?.bindRundown(rundown);}
  }
+ window.AuroChatroom?.homeSpotlight($('[data-chatroom-spotlight]'),publicBoard&&latest&&!filtered);
  $('#type-filter').value=state.filter;
  $('#feed-eyebrow').textContent=state.scope==='private'?'YOUR GROUPS, YOUR COMMUNITY':'THE COMMUNITY BOARD';
  document.title=(state.scope==='private'?'Home — Private':state.tab==='hot'?'Hot Topics':state.tab==='comments'?'Latest Comments':'Home')+' | Auronet2';

@@ -126,13 +126,32 @@ test('Editing shows a labelled emoji picker bound to the message text, not react
  assert.equal(row.children[1].textContent,'Do not share 😊 text');
 });
 
-test('The Chatroom header uses the protected community photo, with a face-centred crop and colour grade',()=>{
+test('The Chatroom header uses the approved protected conversation photo and full-width crop',()=>{
  const x=ui(),markup=x.window.AuroChatroom.bannerMarkup(),css=readFileSync('web/chatroom.css','utf8'),nav=readFileSync('web/navigation.js','utf8');
- assert.match(markup,/src="\/chatroom\/community-photo-v1\.jpg"/);
- assert.match(markup,/alt="Adults and children celebrating together outdoors/);
- assert.match(markup,/<feComponentTransfer>/);
- assert.match(css,/object-fit:cover;object-position:50% 56%;filter:url\(#chatroom-colour-grade\)/);
+ assert.match(markup,/src="\/chatroom\/conversation-photo-v1\.webp"/);
+ assert.match(markup,/alt="Adults and children chatting outdoors/);
+ assert.match(css,/object-fit:cover;object-position:50% 54%/);
  assert.match(css,/\.chatroom-banner-photo\{position:absolute;z-index:-2;inset:0/);
  assert.match(css,/\.chatroom-page-heading::before\{[^}]+linear-gradient/);
  assert.match(nav,/name==='chatroom'[^\n]*AuroChatroom\.bannerMarkup/);
+});
+
+test('The homepage spotlight links to the active topic without loading message text',async()=>{
+ const x=ui(),e=()=>({textContent:'',href:'/chatroom/'}),label=e(),title=e(),link=e();
+ const nodes={'[data-chatroom-spotlight-label]':label,'[data-chatroom-spotlight-title]':title,'[data-chatroom-spotlight-link]':link};
+ const root={isConnected:true,querySelector:selector=>nodes[selector]},security=x.window.AuroSecurity,calls=[];
+ security.session={role:'Visitor'};security.request=async path=>{calls.push(path);return {topic:{id:topic,title:'Community garden',hot:true}};};
+ x.window.AuroChatroom.homeSpotlight(root,true);assert.equal(root.hidden,true);assert.deepEqual(calls,[]);
+ security.session={role:'User'};
+ x.window.AuroChatroom.homeSpotlight(root,true);await flush();
+ assert.deepEqual(calls,['/api/chatroom/spotlight']);assert.equal(root.hidden,false);
+ assert.equal(label.textContent,'Hot Chatroom topic');assert.equal(title.textContent,'Community garden');assert.equal(link.href,'/chatroom/?topic='+topic);
+ x.window.AuroChatroom.homeSpotlight(root,false);assert.equal(root.hidden,true);
+ assert.match(readFileSync('web/index.html','utf8'),/data-chatroom-spotlight-link[^>]*>Join the discussion here/);
+});
+
+test('The Chatroom banner text overrides the ordinary dark heading and does not repeat an intro paragraph',()=>{
+ const x=ui(),css=readFileSync('web/chatroom.css','utf8');
+ assert.match(css,/\.local-page-heading\.chatroom-page-heading h1,\.local-page-heading\.chatroom-page-heading p\{color:#fff/);
+ assert.doesNotMatch(x.window.AuroChatroom.markup(),/chatroom-intro|Everyone in the room can read/);
 });

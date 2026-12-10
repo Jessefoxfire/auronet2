@@ -90,6 +90,23 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   if(!result.meta.changes)throw new HttpError(409,'This chatroom has reached its topic limit.');
   return json({topic:{id,title}},201);
  }
+ async function spotlight(request,env,user){
+  if(request.method!=='GET')throw new HttpError(405,'Use GET.');
+  await rateLimit(env,user,'chatroom-spotlight-read',15,60);
+  const cutoff=Date.now()-86400000,start=threadPrefix.length+38,idStart=threadPrefix.length+1;
+  const [named,general]=await Promise.all([
+   query(env,"SELECT substr(key,?,36) AS id,count(*) AS amount,max(substr(key,?,13)) AS recent FROM auronet_settings WHERE key>=? AND key<? AND substr(key,?,13)>=? GROUP BY id ORDER BY amount DESC,recent DESC,id ASC LIMIT 1",idStart,start,threadPrefix,threadUpper,start,timestamp(cutoff)).first(),
+   query(env,"SELECT count(*) AS amount FROM auronet_settings WHERE key>=? AND key<?",boundary({prefix},cutoff),upper).first()
+  ]);
+  if(named&&named.amount>=general.amount&&topicPattern.test(named.id)){
+   const key=topicsPrefix+named.id,row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+   if(row){
+    const {title}=await decrypt(env,row.value,key);
+    if(typeof title==='string'&&title.trim())return json({topic:{id:named.id,title,hot:named.amount>=2}});
+   }
+  }
+  return json({topic:general.amount?{id:'',title:'General',hot:general.amount>=2}:null});
+ }
  async function change(env,room,id,apply){
   for(let i=0;i<5;i++){
    const row=await rowFor(env,room,id);
@@ -153,6 +170,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
    throw new HttpError(405,'Use GET or POST.');
   }
   if(path===base+'/topics')return topics(request,env,user);
+  if(path===base+'/spotlight')return spotlight(request,env,user);
   const match=/^\/api\/chatroom\/([^/]+)(?:\/(remove|reactions))?$/.exec(path);
   if(match){
    const [,id,action]=match;
