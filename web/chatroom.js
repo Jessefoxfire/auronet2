@@ -29,27 +29,39 @@
   }
   return raw.slice(0,end);
  }
- function renderChatText(container,value){
-  function fill(node,text,used=[]){
+ function renderChatText(container,value,offsets){
+  let visible=0;
+  if(offsets)offsets.length=0;
+  const remember=(text,source,used,link=false)=>{
+   if(offsets&&text)offsets.push({visible,source,length:text.length,used,link});
+   visible+=text.length;
+  };
+  const appendText=(node,text,source,used)=>{
+   remember(text,source,used);node.append(document.createTextNode(text));
+  };
+  function fill(node,text,used=[],base=0){
    let cursor=0,decorated=false;
    for(const token of text.matchAll(inlineTokens)){
     const at=token.index,part=token[0];if(at<cursor)continue;
-    let stop,next;
+    let stop,next,inner=null,display;
     if(formatMarker[part]){
-     const close=text.indexOf(part,at+part.length),inner=text.slice(at+part.length,close);
+     const close=text.indexOf(part,at+part.length);
+     inner=text.slice(at+part.length,close);
      if(used.includes(part)||close<0||!inner.trim()||/^\s|\s$/u.test(inner))continue;
-     next=document.createElement(formatMarker[part]);fill(next,inner,[...used,part]);stop=close+part.length;
+     next=document.createElement(formatMarker[part]);stop=close+part.length;
     }else{
      if(at>0&&!/[\s([{>"'“‘]/u.test(text[at-1]))continue;
-     const visible=endLink(part),href=linkAddress(visible);if(!href)continue;
-     next=document.createElement('a');next.href=href;next.target='_blank';next.rel='noopener noreferrer';next.textContent=visible;
-     stop=at+visible.length;
+     display=endLink(part);const href=linkAddress(display);if(!href)continue;
+     next=document.createElement('a');next.href=href;next.target='_blank';next.rel='noopener noreferrer';next.textContent=display;
+     stop=at+display.length;
     }
-    if(at>cursor)node.append(document.createTextNode(text.slice(cursor,at)));
+    if(at>cursor)appendText(node,text.slice(cursor,at),base+cursor,used);
+    if(inner===null)remember(display,base+at,used,true);
+    else fill(next,inner,[...used,part],base+at+part.length);
     node.append(next);cursor=stop;decorated=true;
    }
-   if(decorated){if(cursor<text.length)node.append(document.createTextNode(text.slice(cursor)));}
-   else node.textContent=text;
+   if(decorated){if(cursor<text.length)appendText(node,text.slice(cursor),base+cursor,used);}
+   else{node.textContent=text;remember(text,base,used);}
    return decorated;
   }
   container.replaceChildren();
@@ -241,6 +253,49 @@
    version++;
    paint(current.map(item=>item.id===message.id?message:item));
   }
+  function readPostedSelection(){
+   const selection=document.getSelection?.();
+   if(!selection||selection.isCollapsed||selection.rangeCount!==1)return null;
+   const range=selection.getRangeAt(0);
+   const record=[...rows.values()].find(r=>!r.editor&&r.body.contains(range.startContainer)&&r.body.contains(range.endContainer));
+   if(!record)return null;
+   try{
+    const prefix=document.createRange();prefix.selectNodeContents(record.body);
+    prefix.setEnd(range.startContainer,range.startOffset);
+    const from=prefix.toString().length,length=range.toString().length;
+    return length?{record,from,to:from+length,original:record.item.text}:null;
+   }catch{return null;}
+  }
+  function openSelectedEdit(selection,mark,show){
+   if(!selection)return false;
+   const {record,from,to,original}=selection;
+   if(!record.item.mine){show('You can only format your own messages.');return true;}
+   if(stopped||record.editor||!record.row.isConnected||record.item.text!==original||!record.editOpener){
+    show('Select the text in the message again.');return true;
+   }
+   // Offsets refer to displayed characters, not the hidden formatting markers.
+   const picked=[],replacements=[];
+   for(const span of record.offsets){
+    const begin=Math.max(from,span.visible),end=Math.min(to,span.visible+span.length);
+    if(end<=begin)continue;
+    const start=span.source+(span.link?0:begin-span.visible),stop=span.source+(span.link?span.length:end-span.visible);
+    picked.push({start,stop});
+    if(span.used.includes(mark))continue;
+    const selectionText=original.slice(start,stop),trimmed=selectionText.trim();
+    if(!trimmed)continue;
+    const trimmedStart=start+selectionText.indexOf(trimmed);
+    replacements.push({start:trimmedStart,stop:trimmedStart+trimmed.length,insert:mark+trimmed+mark});
+   }
+   if(!picked.length){show('Select the text in the message again.');return true;}
+   let draft=original;
+   for(const part of [...replacements].reverse())draft=draft.slice(0,part.start)+part.insert+draft.slice(part.stop);
+   const first=picked[0].start,last=picked.at(-1).stop;
+   // Keep the selected wording highlighted in Edit when it had one contiguous text span.
+   const start=first+(replacements[0]?.start===first?2:0);
+   const end=last+4*replacements.length-(replacements.at(-1)?.stop===last?2:0);
+   edit(record,record.editOpener,{draft,start,end});
+   return true;
+  }
   function wireFormatting(host,text){
    if(!host)return ()=>{};
    const controls=make('div',undefined,'chatroom-format-tools'),bold=button('Bold','chatroom-format-button'),underline=button('Underline','chatroom-format-button'),link=button('Add link','chatroom-format-button'),status=make('span',undefined,'chatroom-format-status');
@@ -271,8 +326,18 @@
     if(value.slice(start-2,start)===mark&&value.slice(end,end+2)===mark)commit(start-2,end+2,trimmed,start-2,end-2);
     else commit(start,end,mark+trimmed+mark,start+2,end+2);
    };
-   bold.onclick=()=>style('**');underline.onclick=()=>style('__');
-   for(const control of [bold,underline,link])control.onmousedown=event=>event.preventDefault();
+   for(const [control,mark] of [[bold,'**'],[underline,'__']]){
+    let pressedSelection=null;
+    control.onpointerdown=event=>{pressedSelection=text===field?readPostedSelection():null;event.preventDefault();};
+    control.onpointercancel=()=>{pressedSelection=null;};
+    control.onmousedown=event=>{pressedSelection=(text===field?readPostedSelection():null)||pressedSelection;event.preventDefault();};
+    control.onclick=event=>{
+     const picked=text===field?(readPostedSelection()||(event?.detail?pressedSelection:null)):null;
+     pressedSelection=null;
+     if(!openSelectedEdit(picked,mark,show))style(mark);
+    };
+   }
+   link.onmousedown=event=>event.preventDefault();
    link.onclick=()=>{
     if(stopped||document.querySelector('.chatroom-link-dialog'))return;
     const [start,end]=range(),scope=topic,draft=text.value,dialog=make('dialog',undefined,'post-share-dialog chatroom-link-dialog'),head=make('header'),close=button('Cancel'),linkForm=make('form'),label=make('label','Web address'),value=make('input'),add=button('Insert link','chatroom-format-button'),feedback=make('p',undefined,'chatroom-format-status');
@@ -309,14 +374,15 @@
    share.onclick=async()=>{if(!navigator.share){await copy.onclick();return;}try{await navigator.share({title:'AuroNet2 chat message',url});feedback.textContent='Link shared.';}catch(error){if(error.name!=='AbortError')feedback.textContent='Use Copy link to share this message.';}};
    document.body.append(dialog);dialog.showModal();copy.focus();
   }
-  function edit(record,opener){
+  function edit(record,opener,prepared){
    if(record.editor||!record.item.mine)return;
    const original=record.item,scope=topic,editor=make('form',undefined,'chatroom-edit'),label=make('label','Edit message'),text=make('textarea'),controls=make('div',undefined,'chatroom-action'),save=button('Save changes','local-action'),cancel=button('Cancel','chatroom-refresh'),notice=make('p'),count=make('span',undefined,'chatroom-count'),format=make('div',undefined,'chatroom-format');
    count.id='chatroom-edit-count-'+original.id;
-   text.name='text';text.rows=4;text.value=original.text;text.required=true;text.setAttribute('aria-describedby',count.id);save.type='submit';notice.setAttribute('role','status');
+   text.name='text';text.rows=4;text.value=prepared?.draft??original.text;text.required=true;text.setAttribute('aria-describedby',count.id);save.type='submit';notice.setAttribute('role','status');
    label.append(text);controls.append(save,cancel);controls.insertAdjacentHTML('beforeend',textEmojiMarkup());controls.append(count);editor.append(label,format,controls,notice);record.editor=editor;record.body.hidden=true;opener.disabled=true;record.row.append(editor);
    window.AuroPostEditor?.bindEmoji(editor,text);
-   text.focus();text.setSelectionRange?.(text.value.length,text.value.length);
+   text.focus();text.setSelectionRange?.(prepared?.start??text.value.length,prepared?.end??text.value.length);
+   if(prepared)notice.textContent=prepared.draft!==original.text?'Formatting ready. Save changes to update this message.':'That text already has this formatting.';
    const close=()=>{record.editor=null;record.body.hidden=false;editor.remove();opener.disabled=false;if(opener.isConnected)opener.focus();};
    let saving=false;const paintFormat=wireFormatting(format,text);
    function paintEdit(){paintFormat();const tooLong=paintTextLimit(text,count);save.disabled=saving||tooLong;cancel.disabled=saving;return tooLong;}
@@ -336,10 +402,9 @@
   function makeRecord(item,scope){
    const row=make('li',undefined,item.mine?'chatroom-mine':''),head=make('div',undefined,'chatroom-meta'),time=make('time',clock.format(new Date(item.at))),edited=make('span','Edited','chatroom-edited'),body=make('p'),actions=make('div',undefined,'chatroom-message-actions');
    time.dateTime=new Date(item.at).toISOString();edited.hidden=!item.editedAt;row.tabIndex=-1;
-   head.append(make('strong',item.mine?'You':item.author),time,edited);renderChatText(body,item.text);row.append(head,body);
-   const record={row,body,edited,item};
+   head.append(make('strong',item.mine?'You':item.author),time,edited);const record={row,body,edited,item,offsets:[]};renderChatText(body,item.text,record.offsets);row.append(head,body);
    const share=button('Share','chatroom-text-action');share.setAttribute('aria-haspopup','dialog');share.onclick=()=>showShare(record.item,scope,share);actions.append(share);
-   if(item.mine&&item.text){const opener=button('Edit','chatroom-text-action');opener.onclick=()=>edit(record,opener);actions.append(opener);}
+   if(item.mine&&item.text){const opener=button('Edit','chatroom-text-action');opener.onclick=()=>edit(record,opener);record.editOpener=opener;actions.append(opener);}
    if(item.canRemove){
     const remove=button(item.mine?'Delete':'Remove','chatroom-remove');
     remove.setAttribute('aria-label',(item.mine?'Delete your message':'Remove message by '+item.author));
@@ -376,7 +441,7 @@
     let record=rows.get(item.id);
     if(!record){record=makeRecord(item,topic);rows.set(item.id,record);}
     else{
-     if(record.item.text!==item.text)renderChatText(record.body,item.text);
+     if(record.item.text!==item.text)renderChatText(record.body,item.text,record.offsets);
      if(item.photo&&!record.item.photo)record.row.insertBefore(record.photo,record.row.querySelector('.chatroom-message-actions'));
      if(item.photo||record.item.photo)setMedia(record.photo,messageMedia(item.id,topic,item.photo));
      record.item=item;record.edited.hidden=!item.editedAt;record.setReactions?.(item.reactions);

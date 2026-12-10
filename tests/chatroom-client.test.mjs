@@ -14,6 +14,7 @@ function ui(){
   getAttribute(key){return key==='src'?this.src:this.attrs[key];}
   removeAttribute(key){if(key==='src')delete this.src;else delete this.attrs[key];}
   querySelector(tag){return this.children.find(node=>node.tag===tag||'.'+node.className===tag);}
+  contains(candidate){return this===candidate||this.children.some(child=>child.contains(candidate));}
   click(){this.clicked=true;}
   get lastChild(){return this.children.at(-1);}
   insertAdjacentHTML(position,html){assert.equal(position,'beforeend');this.insertedMarkup=html;}
@@ -355,4 +356,59 @@ test('Add link inserts only on request, links paste as plain text, and only HTTP
  assert.deepEqual(anchors.map(a=>a.href),['https://auronet2.com/chatroom/?topic=ptdc-maze','https://docs.example/guide(X)']);
  assert.ok(anchors.every(a=>a.target==='_blank'&&a.rel==='noopener noreferrer'));
  assert.equal(content.children.at(-1).textContent,'). Mail me at javascript:alert(1). <b>literal</b>');
+});
+
+
+function selectPostedText(document,body,start,end){
+ let selection={isCollapsed:false,rangeCount:1,getRangeAt:()=>({
+  startContainer:body,endContainer:body,startOffset:start,endOffset:end,
+  toString:()=>'.'.repeat(end-start)
+ })};
+ document.getSelection=()=>selection;
+ document.createRange=()=>({selectNodeContents(element){assert.equal(element,body);},setEnd(element,offset){assert.equal(element,body);this.end=offset;},toString(){return '.'.repeat(this.end);}});
+ return ()=>{selection=null;};
+}
+
+test('Selecting your already sent headline and clicking Bold opens that message edit, not the composer',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.item.text='The PTDC Maze\n\nPTDC says you pay what you can.';
+ x.window.AuroChatroom.bind(x.root);await flush();
+ x.field.value='A separate, unsent draft';
+ const row=x.list.children[0],body=row.children[1],headline='The PTDC Maze',bold=x.format.children[0].children[0];
+ const clear=selectPostedText(x.document,body,0,headline.length);
+ bold.onmousedown(needsSubmit);clear();bold.onclick({detail:1}); // Browser clears the DOM selection while clicking.
+ const editor=row.children.at(-1),area=editor.children[0].children[0];
+ assert.equal(area.value,'**The PTDC Maze**\n\nPTDC says you pay what you can.');
+ assert.equal(area.selectionStart,2);assert.equal(area.selectionEnd,headline.length+2);
+ assert.equal(body.hidden,true);assert.equal(x.field.focused,undefined);assert.equal(x.field.value,'A separate, unsent draft');
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
+ await editor.onsubmit(needsSubmit);
+ assert.equal(x.calls.at(-1).opts.method,'PUT');
+ assert.equal(x.calls.at(-1).path,'/api/chatroom/'+id+'?topic='+topic);
+ assert.equal(row.children[1].children[0].textContent,headline);
+ assert.equal(x.field.value,'A separate, unsent draft');
+});
+
+test('A displayed selection spanning existing bold text uses visible offsets and keeps that style',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;
+ x.item.text='Opening **The PTDC Maze**, a discussion';
+ x.window.AuroChatroom.bind(x.root);await flush();
+ const row=x.list.children[0],underline=x.format.children[0].children[1];
+ selectPostedText(x.document,row.children[1],8,'Opening The PTDC Maze, a'.length);
+ underline.onclick({detail:1});
+ const editor=row.children.at(-1),area=editor.children[0].children[0];
+ assert.equal(area.value,'Opening **__The PTDC Maze__**__, a__ discussion');
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
+});
+
+test('Selecting another member’s sent text does not open an editor or alter a draft',async()=>{
+ const x=ui();x.window.location.search='?topic='+topic;x.item.mine=false;
+ x.window.AuroChatroom.bind(x.root);await flush();
+ x.field.value='My draft';
+ const row=x.list.children[0],bold=x.format.children[0].children[0];
+ selectPostedText(x.document,row.children[1],0,4);bold.onclick({detail:1});
+ assert.equal(row.children.some(child=>child.className==='chatroom-edit'),false);
+ assert.equal(x.field.value,'My draft');
+ assert.match(x.format.children[1].textContent,/only format your own/);
+ assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
 });
