@@ -176,7 +176,7 @@
   let alias=!topicPattern.test(topic)&&aliasPattern.test(topic)?topic:'';
   if(!topicPattern.test(topic))topic='';if(!idPattern.test(target))target='';
   let current=[],loaded=false,loading=false,sending=false,creating=false,version=0,poll=0,topicRequest=0,pollFailed=false,stopped=false,ticks=0,sharedOpened=false,filterSignature='',actionMessage='';
-  let editAction=null,shareAction=null;
+  let editAction=null,shareAction=null,savedEdit=0;
   let paintTopicEditor=()=>{},resetTopicEditor=()=>{};
   const rows=new Map(),drafts=new Map(),filterButtons=new Map();
   let topics=new Map([['','General']]),topicMeta=new Map();
@@ -387,7 +387,14 @@
   function paintActionMessages(){
    if(!rows.has(actionMessage))actionMessage='';
    for(const record of rows.values())record.row.classList.toggle('chatroom-action-target',rows.size>1&&record.item.id===actionMessage);
-   if(editAction)editAction.disabled=stopped||[...rows.values()].some(r=>r.editor||r.formatting);
+   if(editAction){
+    const editing=[...rows.values()].find(record=>record.editor),saved=!editing&&!!savedEdit;
+    editAction.textContent=editing?'Save':saved?'Saved!':'Edit';
+    editAction.setAttribute('aria-label',editing?'Save message changes':saved?'Saved! Edit selected message':'Edit selected message');
+    editAction.classList.toggle('is-saving-message',!!editing);
+    editAction.classList.toggle('is-saved-message',saved);
+    editAction.disabled=stopped||(editing?!!editing.saveDisabled:[...rows.values()].some(record=>record.formatting));
+   }
    if(shareAction)shareAction.hidden=stopped||!rows.size;
   }
   list.onkeydown=event=>{
@@ -425,6 +432,13 @@
    editAction=button('Edit','chatroom-format-button chatroom-message-toolbar-action');
    editAction.setAttribute('aria-label','Edit selected message');
    bindMessageAction(editAction,record=>record.item.mine&&!!record.item.text,'Select one of your messages to edit it.',record=>edit(record,editAction),show);
+   const openEdit=editAction.onclick;
+   editAction.onclick=event=>{
+    if(stopped||editAction.disabled)return;
+    const editing=[...rows.values()].find(record=>record.editor);
+    if(editing)return editing.saveInline?.();
+    return openEdit(event);
+   };
    controls.append(bold,underline,editAction);host.append(controls,status);
   }
   function wireFormatting(host,text,feedback){
@@ -509,23 +523,24 @@
   function edit(record,opener){
    if(record.editor||record.formatting||!record.item.mine)return;
    const original=record.item,scope=topic,text=record.body,editor=make('form',undefined,'chatroom-edit'),toolbar=make('div',undefined,'chatroom-format-tools chatroom-inline-tools'),controls=make('div',undefined,'chatroom-action');
-   const bold=button('Bold','chatroom-format-button chatroom-format-bold'),underline=button('Underline','chatroom-format-button chatroom-format-underline'),link=button('Add link','chatroom-format-button'),save=button('Save changes','local-action'),cancel=button('Cancel','chatroom-refresh'),notice=make('p',undefined,'chatroom-format-status'),count=make('span',undefined,'chatroom-count');
+   const bold=button('Bold','chatroom-format-button chatroom-format-bold'),underline=button('Underline','chatroom-format-button chatroom-format-underline'),link=button('Add link','chatroom-format-button'),cancel=button('Cancel','chatroom-refresh'),notice=make('p',undefined,'chatroom-format-status'),count=make('span',undefined,'chatroom-count');
    const {row}=record,tools=[bold,underline,link];
    let saving=false,bookmark=null;
-   count.id='chatroom-edit-count-'+original.id;save.type='submit';notice.setAttribute('role','status');
+   count.id='chatroom-edit-count-'+original.id;notice.setAttribute('role','status');
    toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Format this message');link.setAttribute('aria-haspopup','dialog');
    text.contentEditable='true';text.setAttribute('role','textbox');text.setAttribute('aria-label','Edit message');text.setAttribute('aria-multiline','true');text.setAttribute('aria-describedby',count.id);
    toolbar.append(bold,underline,link);row.insertBefore(toolbar,text);
-   controls.append(save,cancel);controls.insertAdjacentHTML('beforeend',textEmojiMarkup());controls.append(count);
+   controls.append(cancel);controls.insertAdjacentHTML('beforeend',textEmojiMarkup());controls.append(count);
    editor.append(controls,notice);row.insertBefore(editor,text.nextElementSibling);
-   record.editor=editor;row.classList.add('chatroom-is-editing');opener.disabled=true;
+   savedEdit=0;record.editor=editor;record.saveInline=saveEdit;row.classList.add('chatroom-is-editing');
    const activeEdit=()=>active()&&!stopped&&topic===scope&&record.editor===editor&&editor.isConnected;
    const noticeText=value=>{notice.textContent=value;};
    function paintEdit(){
-    const value=serializeChatEdit(text),tooLong=paintTextLimit(text,count,value);
-    save.disabled=saving||tooLong;cancel.disabled=saving;
+    const raw=serializeChatEdit(text),value=chatText(raw),tooLong=paintTextLimit(text,count,raw);
+    record.saveDisabled=saving||tooLong||!value;cancel.disabled=saving;
     for(const control of tools)control.disabled=saving;
-    return {value:chatText(value),tooLong};
+    paintActionMessages();
+    return {value,tooLong};
    }
    const isInside=range=>!!range&&text.contains(range.startContainer)&&text.contains(range.endContainer);
    function remember(){
@@ -584,7 +599,7 @@
     renderChatText(text,record.item.text,record.offsets);
    };
    const close=()=>{
-    record.editor=null;record.styleInline=record.captureInlineSelection=null;row.classList.remove('chatroom-is-editing');toolbar.remove();editor.remove();resetBody();
+    record.editor=null;record.styleInline=record.captureInlineSelection=record.saveInline=null;record.saveDisabled=false;row.classList.remove('chatroom-is-editing');toolbar.remove();editor.remove();resetBody();
     paintActionMessages();if(opener.isConnected)opener.focus({preventScroll:true});
    };
    const handleKey=event=>{
@@ -595,16 +610,20 @@
    };
    text.onkeydown=editor.onkeydown=handleKey;
    cancel.onclick=close;
-   editor.onsubmit=async event=>{
-    event.preventDefault();const {value,tooLong}=paintEdit();if(tooLong||saving||!value||!activeEdit())return;
+   editor.onsubmit=event=>{event.preventDefault();return saveEdit();};
+   async function saveEdit(){
+    const {value,tooLong}=paintEdit();if(tooLong||saving||!value||!activeEdit())return;
     if(value===original.text){close();return;}
     saving=true;text.contentEditable='false';paintEdit();noticeText('Saving…');
     try{
      const {message}=await request(pathFor(original.id,'',scope),{method:'PUT',data:{text:value,editedAt:original.editedAt||0}});
      if(!activeEdit())return;
-     close();updateLocal(message);say('Message edited.');
+     if(message?.id!==original.id)throw Error('Could not confirm the save. Refresh before trying again.');
+     const saved=Date.now();savedEdit=saved;
+     close();updateLocal(message);say('Saved!');
+     setTimeout(()=>{if(!active()||savedEdit!==saved)return;savedEdit=0;paintActionMessages();if(status.textContent==='Saved!')say('');},2600);
     }catch(error){if(activeEdit()){noticeText(error.message||'Could not save your changes.');saving=false;text.contentEditable='true';paintEdit();}}
-   };
+   }
    focusAtSelection();remember();paintEdit();
   }
   function makeRecord(item,scope){
@@ -691,7 +710,7 @@
    alias='';
    if(next===topic){paintTopicFilters();void refresh();return;}
    resetTopicEditor();
-   drafts.set(topic,field.value);actionMessage='';topic=next;target='';sharedOpened=false;field.value=drafts.get(topic)||'';
+   drafts.set(topic,field.value);actionMessage='';savedEdit=0;topic=next;target='';sharedOpened=false;field.value=drafts.get(topic)||'';
    coverDraft=null;coverSequence++;coverBusy=false;sayCover('');
    version++;poll++;loading=false;loaded=false;paint([]);paintPhoto();paintTopicFilters();
    const nextPath='/chatroom/'+query(topic);

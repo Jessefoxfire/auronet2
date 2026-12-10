@@ -205,6 +205,13 @@ const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,no
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
+// This is an approved promotional snapshot, not a view into the members' Chatroom.
+// Never derive this public allowlist from topic records, message IDs, or uploaded covers.
+const approvedTopicPreviewAssets=new Map([
+ ['/share/ptdc-maze/','/ptdc-share.html'],
+ ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
+ ['/share/ptdc-maze/preview.css','/ptdc-share.css']
+]);
 const pwaAssets=new Set(['/install.html','/push-worker.js','/aurosocial/install.html','/aurosocial/install.css','/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
 function socialAppContext(url){if(/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(url.pathname))return true;try{const target=new URL(url.searchParams.get('return_to')||'/',url.origin);return target.origin===url.origin&&/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(target.pathname);}catch{return false;}}
 function appShellHtml(html,url){if(!socialAppContext(url))return html;return html.replace('href="/manifest.webmanifest"','href="/aurosocial/manifest.webmanifest"').replace('href="/assets/pwa/apple-touch-icon.png"','href="/assets/pwa/social-apple-touch.png"').replace('name="apple-mobile-web-app-title" content="Auronet2"','name="apple-mobile-web-app-title" content="AuroSocial"').replace('name="theme-color" content="#425dd3"','name="theme-color" content="#ffffff"').replace('<title>Home | Auronet2</title>','<title>AuroSocial</title>').replace('</head>','<meta name="auronet-app" content="social"></head>');}
@@ -239,6 +246,15 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else{await telegramReplies.receive(request,env,update);response=await telegramContactLink.receive(request,env,update);}
    }
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
+   else if(approvedTopicPreviewAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze'){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    if(url.pathname==='/share/ptdc-maze')response=new Response(null,{status:308,headers:{Location:'/share/ptdc-maze/'}});
+    else{
+     const asset=assets[approvedTopicPreviewAssets.get(url.pathname)];
+     if(!asset)throw new HttpError(404,'Not found.');
+     response=new Response(unb64(asset.body),{headers:{'content-type':asset.type}});
+    }
+   }
    else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
@@ -456,7 +472,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if(emailBrandAssets.has(url.pathname)&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg')&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);

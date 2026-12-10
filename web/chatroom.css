@@ -173,4 +173,7 @@
 .chatroom-format-tools .chatroom-message-toolbar-action{margin-inline-start:auto;margin-inline-end:.25rem;min-width:4.4rem;padding-inline:.85rem}
 .chatroom-format-tools .chatroom-message-toolbar-action[hidden],.chatroom-message-actions:empty{display:none}
 .chatroom-format-tools .chatroom-message-toolbar-action:disabled{opacity:.65;cursor:not-allowed}
+.chatroom-format-tools .chatroom-message-toolbar-action.is-saving-message{border-color:#24594b;background:#24594b;color:#fff}
+.chatroom-format-tools .chatroom-message-toolbar-action.is-saving-message:hover:not(:disabled){background:#183f35}
+.chatroom-format-tools .chatroom-message-toolbar-action.is-saved-message,.chatroom-format-tools .chatroom-message-toolbar-action.is-saved-message:hover{border-color:#8bbc9f;background:#dcf3e4;color:#15603a}
 .chatroom-messages li.chatroom-action-target{box-shadow:inset 0 0 0 2px #8eb8aa}

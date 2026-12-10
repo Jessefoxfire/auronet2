@@ -351,8 +351,8 @@ test('Create and edit accept more than 1,000 characters with a counter and prese
  x.window.AuroChatroom.bind(x.root);await flush();
  assert.match(x.count.textContent,/0 \/ 3,000 characters/);
  assert.doesNotMatch(x.window.AuroChatroom.markup(),/name="text"[^>]+maxlength/);
- const row=x.list.children[0];editButton(x).onclick();
- const form=row.querySelector('.chatroom-edit'),controls=form.querySelector('.chatroom-action'),field=row.querySelector('.chatroom-message-text'),save=controls.children[0],counter=controls.lastChild;
+ const row=x.list.children[0],save=editButton(x);save.onclick();
+ const form=row.querySelector('.chatroom-edit'),controls=form.querySelector('.chatroom-action'),field=row.querySelector('.chatroom-message-text'),counter=controls.lastChild;
  assert.equal(field.attrs['aria-describedby'],counter.id);
  assert.equal(field.maxLength,undefined);
  field.textContent='Typed after the old cap. '.repeat(60).trim();
@@ -361,9 +361,9 @@ test('Create and edit accept more than 1,000 characters with a counter and prese
  const longText='a'.repeat(3001);field.textContent=longText;field.oninput();
  assert.match(counter.textContent,/1 over the 3,000-character limit/);
  assert.equal(field.attrs['aria-invalid'],'true');assert.equal(save.disabled,true);
- await form.onsubmit(needsSubmit);
+ await save.onclick();
  assert.equal(field.textContent,longText);assert.equal(x.calls.some(call=>call.opts?.method==='PUT'),false);
- field.textContent=longText.slice(1);field.oninput();await form.onsubmit(needsSubmit);
+ field.textContent=longText.slice(1);field.oninput();await save.onclick();
  assert.equal(x.calls.at(-1).opts.data.text.length,3000);assert.equal(row.children[1].textContent.length,3000);
  x.field.value=longText;x.field.oninput();assert.equal(x.send.disabled,true);await x.form.onsubmit(needsSubmit);
  assert.equal(x.field.value,longText);assert.equal(x.calls.some(call=>call.opts?.method==='POST'),false);
@@ -503,6 +503,9 @@ test('Edit makes the original post visually editable and saves only when asked',
  const row=x.list.children[0],body=row.querySelector('.chatroom-message-text'),opener=editButton(x);
  opener.onclick();
  const form=row.querySelector('.chatroom-edit'),toolbar=row.querySelector('.chatroom-inline-tools');
+ assert.equal(opener.textContent,'Save');
+ assert.equal(x.historyFormat.children[0].lastChild,opener);
+ assert.deepEqual(form.querySelector('.chatroom-action').children.map(button=>button.textContent).filter(Boolean),['Cancel',form.querySelector('.chatroom-action').lastChild.textContent]);
  assert.equal(row.querySelector('.chatroom-message-text'),body);
  assert.equal(body.contentEditable,'true');assert.equal(body.attrs.role,'textbox');
  assert.equal(body.textContent,'The PTDC Maze\n\nOriginal paragraph');
@@ -513,10 +516,13 @@ test('Edit makes the original post visually editable and saves only when asked',
  x.historyFormat.children[0].children[1].onclick({detail:1});
  assert.equal(body.children[0].children[0].tag,'u');
  assert.doesNotMatch(body.textContent,/\*\*|__/);assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
- await form.onsubmit(needsSubmit);
+ await opener.onclick();
  assert.equal(x.calls.at(-1).opts.data.text,'**__The PTDC Maze__**\n\nOriginal paragraph');
  assert.equal(body.contentEditable,'false');assert.equal(row.querySelector('.chatroom-edit'),undefined);
  assert.equal(body.children[0].children[0].tag,'u');
+ assert.equal(opener.textContent,'Saved!');
+ assert.equal(opener.classList.contains('is-saved-message'),true);
+ assert.equal(x.status.textContent,'Saved!');
 });
 
 test('Cancel inline editing restores the original formatted post without saving',async()=>{
@@ -525,8 +531,9 @@ test('Cancel inline editing restores the original formatted post without saving'
  const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
  editButton(x).onclick();
  body.textContent='Not saved';
- row.querySelector('.chatroom-edit').querySelector('.chatroom-action').children[1].onclick();
+ row.querySelector('.chatroom-edit').querySelector('.chatroom-action').children[0].onclick();
  assert.equal(body.textContent,'The PTDC Maze');assert.equal(body.children[0].tag,'strong');
+ assert.equal(editButton(x).textContent,'Edit');
  assert.equal(x.calls.filter(call=>call.opts?.method).length,0);
 });
 
@@ -552,11 +559,12 @@ test('A rejected inline save leaves the written draft in the same message bubble
  x.window.AuroChatroom.bind(x.root);await flush();
  const request=x.window.AuroSecurity.request;x.window.AuroSecurity.request=async(path,options)=>{if(options?.method==='PUT')throw Error('This message already changed.');return request(path,options);};
  const row=x.list.children[0],body=row.querySelector('.chatroom-message-text');
- editButton(x).onclick();
+ const save=editButton(x);save.onclick();
  body.textContent='My unsaved edit';
- const form=row.querySelector('.chatroom-edit');await form.onsubmit(needsSubmit);
+ const form=row.querySelector('.chatroom-edit');await save.onclick();
  assert.equal(body.contentEditable,'true');assert.equal(body.textContent,'My unsaved edit');
  assert.match(form.lastChild.textContent,/already changed/);
+ assert.equal(save.textContent,'Save');assert.equal(save.classList.contains('is-saved-message'),false);
 });
 
 
