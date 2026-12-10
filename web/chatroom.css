@@ -103,3 +103,21 @@
  .chatroom-thread-header .chatroom-refresh{font-size:.76rem;padding-inline:.24rem}
  .chatroom-thread .chatroom-compose{padding:.65rem}
 }
+
+/* Chat photos and topic banners remain private media, served by the chat API. */
+.chatroom [data-chatroom-topic-media][hidden],.chatroom [data-cover-controls][hidden],.chatroom .chatroom-media-preview[hidden],.chatroom img[hidden],.home-chatroom-spotlight-media [hidden]{display:none}
+.chatroom-topic-media{display:grid;gap:.5rem;margin:.25rem 0 .8rem}
+.chatroom-topic-media>[data-topic-cover]{display:block;width:100%;aspect-ratio:3/1;max-height:16rem;object-fit:cover;border-radius:9px;background:#eaf5ee}
+.chatroom-topic-cover-controls{display:grid;justify-items:start;gap:.45rem}
+.chatroom-topic-cover-controls p{margin:0;font-size:.85rem;color:#445e56}
+.chatroom .chatroom-media-button{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:44px;padding:.4rem .65rem;border:1px solid #b7cdc3;border-radius:8px;background:#f1f8f4;color:#284f44;font:inherit;font-size:.84rem;font-weight:650}
+.chatroom .chatroom-media-button:hover{background:#e2efe7}
+.chatroom .chatroom-media-button svg{width:1.15rem;height:1.15rem;flex:none}
+.chatroom-media-preview{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;padding:.4rem;border:1px solid #dae6e0;border-radius:8px}
+.chatroom-media-preview img{display:block;width:4rem;height:3rem;object-fit:cover;border-radius:5px}
+.chatroom-message-photo{display:block;max-width:100%;width:auto;max-height:20rem;object-fit:contain;margin:.35rem 0;border-radius:8px}
+.home-chatroom-spotlight>.home-chatroom-spotlight-copy{display:flex;align-items:center;gap:.65rem}
+.home-chatroom-spotlight-copy>div:last-child{display:grid;gap:2px;min-width:0}
+.home-chatroom-spotlight-media{display:grid;place-items:center;flex:none;width:3rem;height:3rem;overflow:hidden;border-radius:8px;background:#dcece5;color:#41665b}
+.home-chatroom-spotlight-media img{width:100%;height:100%;object-fit:cover}
+.home-chatroom-spotlight-media svg{width:1.45rem;height:1.45rem}

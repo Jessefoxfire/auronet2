@@ -11,6 +11,11 @@ function ui(){
  class El{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.value='';this.textContent='';this.isConnected=true;this.classList={add(){}};}
   setAttribute(key,value){this.attrs[key]=value;}
+  getAttribute(key){return key==='src'?this.src:this.attrs[key];}
+  removeAttribute(key){if(key==='src')delete this.src;else delete this.attrs[key];}
+  querySelector(tag){return this.children.find(node=>node.tag===tag||'.'+node.className===tag);}
+  click(){this.clicked=true;}
+  get lastChild(){return this.children.at(-1);}
   insertAdjacentHTML(position,html){assert.equal(position,'beforeend');this.insertedMarkup=html;}
   setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;}
   setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.setSelectionRange(start+text.length,start+text.length);}
@@ -29,6 +34,9 @@ function ui(){
  const e=tag=>new El(tag),list=e('ol'),status=e('p'),form=e('form'),field=e('textarea'),send=e('button'),refresh=e('button'),filters=e('div'),topicTitle=e('h2'),empty=e('div'),startChat=e('button'),create=e('button'),topicForm=e('form'),topicInput=e('input'),topicSubmit=e('button'),cancel=e('button');
  const root=e('section'),page=e('main'),document={hidden:false,createElement:e,querySelector:()=>null,body:e('body')};
  const nodes={'.chatroom-messages':list,'.chatroom-status':status,'.chatroom-compose':form,'.chatroom-refresh':refresh,'[data-chatroom-topic-filters]':filters,'#chatroom-active-topic':topicTitle,'[data-chatroom-empty]':empty,'[data-chatroom-start]':startChat,'.chatroom-create-topic':create,'.chatroom-topic-form':topicForm};
+ for(const [key,tag] of Object.entries({'chat-photo-file':'input','chat-photo-pick':'button','chat-photo-remove':'button','chat-photo-preview':'div','chatroom-topic-media':'div','topic-cover':'img','cover-controls':'div','cover-file':'input','cover-pick':'button','cover-preview':'div','cover-save':'button','cover-cancel':'button','cover-status':'p'}))nodes['[data-'+key+']']=e(tag);
+ nodes['[data-chat-photo-pick]'].append(e('#text'));
+ nodes['[data-chat-photo-preview]'].append(e('img'));nodes['[data-cover-preview]'].append(e('img'));
  root.querySelector=selector=>nodes[selector];root.closest=()=>page;
  form.querySelector=key=>key==='textarea'?field:send;
  topicForm.querySelector=key=>key==='input'?topicInput:key==='[type=submit]'?topicSubmit:cancel;
@@ -40,6 +48,7 @@ function ui(){
  const item={id,author:'Private Name',at:1796880000000,text:'Do not share this text',mine:true,canRemove:true,reactions:{counts:{},mine:null}};
  let created=false;
  const window={location,history:{pushState(_a,_b,path){moves.push(path);location.search=new URL(path,'https://www.auronet2.com').search;}},
+  AuroMarketplace:{async preparePhoto(){return {blob:new Blob(['photo'],{type:'image/jpeg'})};}},
   AuroPostEditor:{...realEditor.window.AuroPostEditor,bindEmoji:(...args)=>emoji.push(args)},
   AuroPostActions:{markup:()=>'<section class="post-actions"></section>',bind(post){dispatch.push(post);return ()=>{};}},
   AuroSecurity:{async request(path,opts){
@@ -50,9 +59,10 @@ function ui(){
    return {messages:path.includes('topic=')?[item]:[]};
   }}};
  const navigator={async share(data){navigator.sent=data;}};
- const runtime={window,document,navigator,Intl,Date,URLSearchParams,setTimeout(){}};
+ class FileReader{readAsDataURL(){this.result='data:image/jpeg;base64,cGhvdG8=';this.onload();}}
+ const runtime={window,document,navigator,Intl,Date,URLSearchParams,FormData,FileReader,setTimeout(){}};
  runInNewContext(readFileSync('web/chatroom.js','utf8'),runtime);
- return {window,document,navigator,root,list,status,form,field,filters,topicTitle,empty,startChat,create,topicForm,topicInput,calls,moves,emoji,dispatch};
+ return {window,document,navigator,root,list,status,form,field,filters,topicTitle,empty,startChat,create,topicForm,topicInput,calls,moves,emoji,dispatch,nodes,item};
 }
 
 test('Create Topic opens a separate conversation and its composer sends to that topic',async()=>{
@@ -186,4 +196,76 @@ test('Create Topic keeps its accessible dark label instead of inheriting the glo
  const fg=style.match(/;color:(#[0-9a-f]{6})/)?.[1],bg=style.match(/;background:(#[0-9a-f]{6})/)?.[1];
  const luma=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
  assert.ok((luma(bg)+.05)/(luma(fg)+.05)>7,'strong contrast against the pale background');
+});
+
+test('Photo-only chat drafts survive topic switching and errors; choosing a file never sends',async()=>{
+ const x=ui(),get=key=>x.nodes['[data-'+key+']'];
+ const req=x.window.AuroSecurity.request;let fail=true,uploads=0;
+ x.window.AuroSecurity.request=async(path,opts)=>{
+  if(path==='/api/chatroom/topics')return {topics:[{id:topic,title:'Garden'}]};
+  if(path==='/api/chatroom'&&opts?.method==='POST'){
+   uploads++;assert.deepEqual(JSON.parse(opts.form.get('data')),{text:''});
+   assert.equal(opts.form.get('photo').type,'image/jpeg');
+   if(fail)throw Error('Network unavailable');
+   return {message:{...x.item,text:'',photo:'/api/chatroom/media/message/'+id}};
+  }
+  return req(path,opts);
+ };
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.match(x.window.AuroChatroom.markup(),/Add photo/);
+ const file=get('chat-photo-file'),preview=get('chat-photo-preview');
+ get('chat-photo-pick').onclick();assert.equal(file.clicked,true);
+ file.files=[{type:'image/png',size:100}];await file.onchange();
+ assert.equal(uploads,0);assert.equal(preview.hidden,false);
+ assert.match(preview.children[0].src,/^data:image\/jpeg;/);
+ x.filters.children[1].onclick();await flush();assert.equal(preview.hidden,true);
+ x.filters.children[0].onclick();await flush();assert.equal(preview.hidden,false);
+ await x.form.onsubmit(needsSubmit);
+ assert.equal(preview.hidden,false);assert.equal(x.status.textContent,'Network unavailable');
+ fail=false;await x.form.onsubmit(needsSubmit);
+ assert.equal(preview.hidden,true);assert.equal(uploads,2);
+ const photo=x.list.children[0].querySelector('img');assert.equal(photo.src,'/api/chatroom/media/message/'+id);
+ photo.onload();assert.equal(photo.hidden,false);
+});
+
+test('Topic banner is opt-in, requires explicit save and uses local paths only',async()=>{
+ const x=ui(),get=key=>x.nodes['[data-'+key+']'],url='/api/chatroom/topics/'+topic+'/banner';
+ x.window.location.search='?topic='+topic;
+ const req=x.window.AuroSecurity.request;let saved=false,writes=0,manager=true;
+ const current=()=>({id:topic,title:'Garden',banner:saved?url+'?v=changed':'https://outside.example/photo.jpg',canEditBanner:manager});
+ x.window.AuroSecurity.request=async(path,opts)=>{
+  if(path===url){
+   writes++;assert.equal(opts.method,'PUT');assert.equal(opts.form.get('photo').name,'topic-banner.jpg');assert.equal(opts.form.has('data'),false);
+   saved=true;return {topic:current()};
+  }
+  if(path==='/api/chatroom/topics')return {topics:[current()]};
+  return req(path,opts);
+ };
+ x.window.AuroChatroom.bind(x.root);await flush();
+ assert.equal(get('topic-cover').src,undefined);assert.equal(get('cover-controls').hidden,false);
+ get('cover-file').files=[{type:'image/png',size:100}];await get('cover-file').onchange();
+ assert.equal(writes,0);assert.equal(get('cover-preview').hidden,false);
+ await get('cover-save').onclick();
+ assert.equal(writes,1);assert.equal(get('cover-preview').hidden,true);
+ assert.equal(get('topic-cover').src,url+'?v=changed');
+ manager=false;x.root.querySelector('.chatroom-refresh').onclick();await flush();
+ assert.equal(get('cover-controls').hidden,true);assert.equal(get('topic-cover').src,url+'?v=changed');
+});
+
+test('The featured topic shows only its own local banner and falls back to the chat icon',async()=>{
+ const x=ui(),image=x.document.createElement('img'),icon=x.document.createElement('svg'),label=x.document.createElement('span'),title=x.document.createElement('strong'),link=x.document.createElement('a');
+ const nodes={'image':image,'icon':icon,'label':label,'title':title,'link':link};
+ const root={isConnected:true,querySelector:selector=>nodes[selector.slice('[data-chatroom-spotlight-'.length,-1)]};
+ const security=x.window.AuroSecurity;security.session={role:'User'};
+ const url='/api/chatroom/topics/'+topic+'/banner?v=1';
+ security.request=async()=>({topic:{id:topic,title:'Garden',banner:url}});
+ x.window.AuroChatroom.homeSpotlight(root,true);await flush();
+ assert.equal(image.src,url);assert.equal(icon.hidden,false);
+ image.onload();assert.equal(icon.hidden,true);assert.equal(image.hidden,false);
+ image.onerror();assert.equal(icon.hidden,false);assert.equal(image.hidden,true);
+ security.session={role:'Visitor'};x.window.AuroChatroom.homeSpotlight(root,true);
+ assert.equal(image.src,undefined);assert.equal(root.hidden,true);
+ security.session={role:'User'};security.request=async()=>({topic:{id:topic,title:'Garden',banner:url+'&next=https://outside.example'}});
+ x.window.AuroChatroom.homeSpotlight(root,true);await flush();
+ assert.equal(image.src,undefined);assert.equal(icon.hidden,false);
 });

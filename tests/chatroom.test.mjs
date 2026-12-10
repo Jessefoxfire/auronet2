@@ -92,6 +92,9 @@ test('Only recent messages display and stale or excess storage is pruned',async 
  put.run(oldKey,await encrypt(h.env,{text:'Expired',author:'Member',actor:member.actor},oldKey));
  const malformedOlder=prefix+(now-3000)+'-'+crypto.randomUUID();
  put.run(malformedOlder,'an old fixture that will never be rendered');
+ const oldPhoto='chatroom-photo:'+oldKey,trimmedPhoto='chatroom-photo:'+malformedOlder;
+ put.run(oldPhoto,'Expired photo');
+ put.run(trimmedPhoto,'Trimmed photo');
  for(let i=0;i<310;i++){
   const key=prefix+(now-2000+i)+'-'+crypto.randomUUID();
   put.run(key,await encrypt(h.env,{text:'Recent '+i,author:'Member',actor:member.actor},key));
@@ -103,6 +106,8 @@ test('Only recent messages display and stale or excess storage is pruned',async 
  assert.equal(latest.at(-1).text,'Newest');
  assert.equal(h.sqlite.prepare('SELECT count(*) as n FROM auronet_settings WHERE key LIKE ?').get(prefix+'%').n,300);
  assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(oldKey),undefined);
+ assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(oldPhoto),undefined);
+ assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(trimmedPhoto),undefined);
 });
 
 test('Chatroom client creates text nodes for messages without reintroducing the intro paragraph',async()=>{
@@ -269,4 +274,103 @@ test('Homepage spotlight picks the busiest recent topic and keeps message text p
  const result=await (await h.api({path:spotlight})).json();
  assert.deepEqual(result,{topic:{id:busy.id,title:busy.title,hot:true}});
  assert.doesNotMatch(JSON.stringify(result),/private note|General message/);
+});
+
+test('Worker protects message photos and topic covers, strips metadata and prunes attachments with their messages',async t=>{
+ const h=setup();t.after(()=>h.sqlite.close());
+ h.env.RESIDENT_ACCESS='enabled';
+ const app=createWorker({assets:{},routes:{},privateData:{groups:[]}});
+ const origin='https://www.auronet2.com';
+ const identity=(name,email)=>({'oai-authenticated-user-id':name,'oai-authenticated-user-email':email});
+ const admin=identity('owner-1','owner@example.test'),sender=identity('photo-sender','sender@example.test'),peer=identity('photo-peer','peer@example.test'),pending=identity('photo-pending','pending@example.test');
+ const req=(path,user={},method='GET',data,csrf='',ctx={})=>app.fetch(new Request(origin+path,{method,headers:{
+  ...user,...(['POST','PUT'].includes(method)?{origin,'sec-fetch-site':'same-origin','x-csrf-token':csrf,...(data instanceof FormData?{}:{'content-type':'application/json'})}:{})
+ },...(data!==undefined?{body:data instanceof FormData?data:JSON.stringify(data)}:{})}),h.env,ctx);
+ const token=async user=>(await (await req('/api/session',user)).json()).csrfToken;
+ const adminCsrf=await token(admin);
+ for(const [name,user,status] of [['Sender',sender,'Approved'],['Peer',peer,'Approved'],['Pending',pending,'Pending']]){
+  const create=await req('/api/admin/users',admin,'POST',{name,email:user['oai-authenticated-user-email'],role:'User',status,groups:[]},adminCsrf);
+  assert.equal(create.status,201,await create.clone().text());
+ }
+ const senderCsrf=await token(sender),peerCsrf=await token(peer);
+ const jpeg=readFileSync('web/assets/community-together.jpg'),secret=Buffer.from('PRIVATE GPS DATA');
+ const tagged=Buffer.concat([jpeg.subarray(0,2),Buffer.from([255,225,0,secret.length+2]),secret,jpeg.subarray(2)]);
+ const form=(data,bytes=tagged,type='image/jpeg')=>{
+  const body=new FormData();
+  body.set('photo',new Blob([bytes],{type}),'private-filename.jpg');
+  if(data!==undefined)body.set('data',JSON.stringify(data));
+  return body;
+ };
+ const create=await req(base+'/topics',sender,'POST',{title:'Photo room'},senderCsrf);
+ const {topic}=await create.json();
+ assert.equal(topic.canEditBanner,true);
+ const banner=base+'/topics/'+topic.id+'/banner';
+ const findTopic=async user=>(await (await req(base+'/topics',user)).json()).topics.find(entry=>entry.id===topic.id);
+ assert.equal((await findTopic(peer)).canEditBanner,undefined);
+ assert.equal((await req(banner,peer,'PUT',form(),peerCsrf)).status,403);
+ assert.equal((await req(banner,sender,'PUT',form())).status,403);
+ const uploadCover=await req(banner,sender,'PUT',form(),senderCsrf);
+ assert.equal(uploadCover.status,200,await uploadCover.clone().text());
+ const cover=(await uploadCover.json()).topic.banner;
+ assert.ok(cover.startsWith(banner+'?v='));
+ assert.equal((await findTopic(peer)).banner,cover);
+ assert.equal((await req(cover)).status,401);
+ assert.equal((await req(cover,pending)).status,403);
+ const safeImage=async path=>{
+  const res=await req(path,peer);
+  assert.equal(res.status,200);
+  assert.match(res.headers.get('cache-control'),/private, no-store/);
+  assert.equal(res.headers.get('content-type'),'image/jpeg');
+  assert.equal(res.headers.get('x-content-type-options'),'nosniff');
+  assert.doesNotMatch(res.headers.get('content-disposition'),/private-filename/);
+  const image=Buffer.from(await res.arrayBuffer());
+  assert.equal(image[0],255);
+  assert.equal(image.includes(secret),false);
+ };
+ await safeImage(cover);
+ const coverAgain=await req(banner,admin,'PUT',form(),adminCsrf);
+ assert.equal(coverAgain.status,200,await coverAgain.clone().text());
+ const latestCover=(await coverAgain.json()).topic.banner;
+ assert.notEqual(latestCover,cover);
+ const legacyId=crypto.randomUUID(),legacyTopic='chatroom-topic:'+legacyId,legacyBanner=base+'/topics/'+legacyId+'/banner';
+ h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(legacyTopic,await encrypt(h.env,{title:'Old topic'},legacyTopic));
+ assert.equal((await req(legacyBanner,sender,'PUT',form(),senderCsrf)).status,403);
+ assert.equal((await req(legacyBanner,admin,'PUT',form(),adminCsrf)).status,200);
+ assert.equal((await req(base,sender,'POST',form({topic:topic.id},'not jpeg'),senderCsrf)).status,400);
+ assert.equal((await req(base,sender,'POST',form({topic:topic.id},new Uint8Array(510*1024)),senderCsrf)).status,413);
+ const posted=await req(base,sender,'POST',form({topic:topic.id,text:''}),senderCsrf);
+ assert.equal(posted.status,201,await posted.clone().text());
+ const {message}=await posted.json();
+ assert.equal(message.text,'');
+ const expected=base+'/media/message/'+message.id+'?topic='+topic.id;
+ assert.equal(message.photo,expected);
+ assert.equal((await req(expected)).status,401);
+ assert.equal((await req(expected,pending)).status,403);
+ assert.equal((await req(expected.split('?')[0],peer)).status,404);
+ await safeImage(expected);
+ assert.equal((await req(expected,peer,'HEAD')).status,200);
+ const {topic:spotlight}=await (await req(base+'/spotlight',peer)).json();
+ assert.deepEqual(spotlight,{id:topic.id,title:topic.title,hot:false,banner:latestCover});
+ const photoKey='chatroom-photo:chatroom-thread:'+topic.id+':'+message.id;
+ const row=h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(photoKey);
+ assert.equal(typeof row.value,'string');
+ assert.doesNotMatch(row.value,/PRIVATE GPS|private-filename/);
+ assert.match(JSON.stringify(await (await req(base+'?topic='+topic.id,peer)).json()),/media\/message/);
+ const edited=await req(base+'/'+message.id+'?topic='+topic.id,sender,'PUT',{text:'Caption',editedAt:0},senderCsrf);
+ assert.equal(edited.status,200,await edited.clone().text());
+ assert.equal((await edited.json()).message.photo,expected);
+ assert.equal((await req(base+'/'+message.id+'/remove?topic='+topic.id,sender,'POST',{confirm:true},senderCsrf)).status,200);
+ assert.equal((await req(expected,peer)).status,404);
+ assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(photoKey),undefined);
+ const expired=String(Date.now()-8*86400000)+'-'+crypto.randomUUID();
+ for(const [space,id] of [['chatroom-thread:'+topic.id+':'+expired,expired],['chatroom-message:'+expired,expired]]){
+  const media='chatroom-photo:'+space,photo=base+'/media/message/'+id+(space.startsWith('chatroom-thread:')?'?topic='+topic.id:'');
+  h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(space,await encrypt(h.env,{photo:true},space));
+  h.sqlite.prepare('INSERT INTO auronet_settings VALUES (?,?)').run(media,'Fixture expired');
+  assert.equal((await req(photo,peer)).status,404);
+  const maintenance=[];
+  await req('/api/session',peer,'GET',undefined,'',{waitUntil(job){maintenance.push(job);}});
+  await Promise.all(maintenance);
+  assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get(media),undefined);
+ }
 });

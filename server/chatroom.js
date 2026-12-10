@@ -1,7 +1,8 @@
 // Member-only conversations. The original message namespace remains General.
-export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,reactionEmojis=new Set()}){
+export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos,reactionEmojis=new Set()}){
  const prefix='chatroom-message:',upper='chatroom-message;',base='/api/chatroom';
  const topicsPrefix='chatroom-topic:',topicsUpper='chatroom-topic;',threadPrefix='chatroom-thread:',threadUpper='chatroom-thread;';
+ const photoPrefix='chatroom-photo:',bannerPrefix='chatroom-banner:',maxPhoto=500*1024;
  const keep=7*86400000,visible=60,stored=300,maxTopics=60,maxReactors=512;
  const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
  const topicPattern=new RegExp('^'+uuid+'$'),idPattern=new RegExp('^\\d{13}-'+uuid+'$');
@@ -13,8 +14,15 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  const canRemove=(data,user)=>owner(data,user)||moderator(user);
  const nameFor=user=>String(user.name??'Member').replace(/[\p{Cc}\p{Cf}]/gu,' ').replace(/\s+/g,' ').trim().slice(0,100)||'Member';
  const query=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
- const cleanup=(env,time=Date.now())=>query(env,'DELETE FROM auronet_settings WHERE (key>=? AND key<?) OR (key>=? AND key<? AND substr(key,?,13)<?)',prefix,boundary({prefix},time-keep),threadPrefix,threadUpper,threadPrefix.length+38,timestamp(time-keep));
- const messageFor=(id,data,user)=>({id,text:data.text,author:data.author,at:Number(id.slice(0,13)),mine:owner(data,user),canRemove:canRemove(data,user),reactions:reactionsFor(data,user),...(data.editedAt?{editedAt:data.editedAt}:{})});
+ const cleanupRange=(env,stem,time)=>query(env,'DELETE FROM auronet_settings WHERE (key>=? AND key<?) OR (key>=? AND key<? AND substr(key,?,13)<?)',stem+prefix,boundary({prefix:stem+prefix},time-keep),stem+threadPrefix,stem+threadUpper,stem.length+threadPrefix.length+38,timestamp(time-keep));
+ const cleanup=(env,time=Date.now())=>cleanupRange(env,'',time);
+ const cleanupPhotos=(env,time=Date.now())=>cleanupRange(env,photoPrefix,time);
+ const messagePath=(id,topic)=>base+'/media/message/'+id+(topic?'?topic='+topic:'');
+ const bannerPath=(id,version)=>base+'/topics/'+id+'/banner?v='+version;
+ const canEditBanner=(data,user)=>user.role==='Admin'||data.creator===user.actor;
+ const bannerFor=(id,data)=>topicPattern.test(data.bannerVersion??'')?{banner:bannerPath(id,data.bannerVersion)}:{};
+ const topicFor=(id,data,user)=>({id,title:data.title,...bannerFor(id,data),...(canEditBanner(data,user)?{canEditBanner:true}:{})});
+ const messageFor=(id,data,user,topic)=>({id,text:data.text,author:data.author,at:Number(id.slice(0,13)),mine:owner(data,user),canRemove:canRemove(data,user),reactions:reactionsFor(data,user),...(data.editedAt?{editedAt:data.editedAt}:{}),...(data.photo===true?{photo:messagePath(id,topic)}:{})});
  function reactionsFor(data,user){
   const counts={};let mine=null;
   for(const [actor,emoji] of Object.entries(data.reactions??{})){
@@ -30,7 +38,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
  async function roomFor(env,id){
   if(id==null)return {prefix,upper};
   if(typeof id!=='string'||!topicPattern.test(id)||!await query(env,'SELECT value FROM auronet_settings WHERE key=?',topicsPrefix+id).first())throw new HttpError(404,'Topic not found.');
-  return {prefix:threadPrefix+id+':',upper:threadPrefix+id+';'};
+  return {prefix:threadPrefix+id+':',upper:threadPrefix+id+';',topic:id};
  }
  async function rowFor(env,room,id){
   if(typeof id!=='string'||!idPattern.test(id)||Number(id.slice(0,13))<Date.now()-keep)return null;
@@ -47,35 +55,100 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
    if(target){if(results.length===visible)results.pop();results.push(target);}
    else missingMessage=true;
   }
-  const messages=await Promise.all(results.reverse().map(async ({key,value})=>messageFor(key.slice(room.prefix.length),await decrypt(env,value,key),user)));
+  const messages=await Promise.all(results.reverse().map(async ({key,value})=>messageFor(key.slice(room.prefix.length),await decrypt(env,value,key),user,room.topic)));
   return json({messages,...(missingMessage?{missingMessage}:{})});
  }
- function validatedText(value){
+ function validatedText(value,allowEmpty=false){
   const text=typeof value==='string'?value.trim().normalize('NFC'):'';
-  if(!text||text.length>1000||unsafe.test(text))throw new HttpError(400,'Write a message of 1 to 1,000 characters.');
+  if((typeof value!=='string'&&!(allowEmpty&&value===undefined))||(!text&&!allowEmpty)||text.length>1000||unsafe.test(text))throw new HttpError(400,'Write a message of 1 to 1,000 characters.');
   return text;
  }
+ async function photoForm(request,withData=false){
+  if(Number(request.headers.get('content-length'))>maxPhoto+8192)throw new HttpError(413,'The prepared photo is too large.');
+  const form=await photos.readForm(request);
+  const expected=withData?['data','photo']:['photo'];
+  if([...form.keys()].some(k=>!expected.includes(k))||expected.some(k=>form.getAll(k).length!==1))throw new HttpError(400,'Choose one photo.');
+  const file=form.get('photo');
+  if(!file||typeof file.arrayBuffer!=='function'||file.type!=='image/jpeg')throw new HttpError(400,'Choose one JPEG photo.');
+  if(file.size>maxPhoto)throw new HttpError(413,'The prepared photo is too large.');
+  let data;
+  if(withData){
+   const raw=form.get('data');
+   if(typeof raw!=='string'||new TextEncoder().encode(raw).length>6000)throw new HttpError(400,'The message form could not be read.');
+   try{data=JSON.parse(raw);}catch{throw new HttpError(400,'The message form could not be read.');}
+   if(!data||typeof data!=='object'||Array.isArray(data))throw new HttpError(400,'The message form could not be read.');
+  }
+  const bytes=photos.cleanJpeg(new Uint8Array(await file.arrayBuffer()));
+  let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return {data,image:btoa(binary)};
+ }
  async function send(request,env,user){
-  const data=await readBody(request,6000);
+  const multipart=/^multipart\/form-data(?:;|$)/i.test(request.headers.get('content-type')??'');
+  let data,image;
+  if(multipart){
+   await rateLimit(env,user,'chatroom-photo-hour',12,3600);
+   await rateLimit(env,{id:'chatroom-media'},'chatroom-photo-day',100,86400);
+   ({data,image}=await photoForm(request,true));
+  }else data=await readBody(request,6000);
   exactFields(data,['text','topic']);
-  const text=validatedText(data.text);
+  const text=validatedText(data.text,!!image);
   await rateLimit(env,user,'chatroom-send-minute',8,60);
   await rateLimit(env,user,'chatroom-send-hour',70,3600);
   const room=await roomFor(env,data.topic);
-  const time=Date.now(),id=timestamp(time)+'-'+crypto.randomUUID(),key=room.prefix+id;
-  const value={text,author:nameFor(user),actor:user.actor};
+  const time=Date.now(),id=timestamp(time)+'-'+crypto.randomUUID(),key=room.prefix+id,photoKey=photoPrefix+key;
+  const value={text,author:nameFor(user),actor:user.actor,...(image?{photo:true}:{})};
+  const trim='SELECT key FROM auronet_settings WHERE key>=? AND key<? ORDER BY key DESC LIMIT -1 OFFSET ?';
   await env.DB.batch([
    query(env,'INSERT INTO auronet_settings (key,value) VALUES (?,?)',key,await encrypt(env,value,key)),
+   ...(image?[query(env,'INSERT INTO auronet_settings (key,value) VALUES (?,?)',photoKey,await encrypt(env,image,photoKey))]:[]),
    cleanup(env,time),
-   query(env,'DELETE FROM auronet_settings WHERE key IN (SELECT key FROM auronet_settings WHERE key>=? AND key<? ORDER BY key DESC LIMIT -1 OFFSET ?)',room.prefix,room.upper,stored)
+   cleanupPhotos(env,time),
+   query(env,'DELETE FROM auronet_settings WHERE key IN (SELECT ?||key FROM ('+trim+'))',photoPrefix,room.prefix,room.upper,stored),
+   query(env,'DELETE FROM auronet_settings WHERE key IN ('+trim+')',room.prefix,room.upper,stored)
   ]);
-  return json({message:messageFor(id,value,user)},201);
+  return json({message:messageFor(id,value,user,room.topic)},201);
+ }
+ function imageResponse(image,method){
+  return new Response(method==='HEAD'?null:Uint8Array.from(atob(image),c=>c.charCodeAt(0)),{headers:{
+   'content-type':'image/jpeg','content-disposition':'inline; filename="chatroom-photo.jpg"',
+   'cache-control':'private, no-store','x-content-type-options':'nosniff'
+  }});
+ }
+ async function messagePhoto(request,env,topic,id){
+  if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+  const room=await roomFor(env,topic),row=await rowFor(env,room,id);
+  if(!row||(await decrypt(env,row.value,row.key)).photo!==true)throw new HttpError(404,'Photo not found.');
+  const key=photoPrefix+row.key,photo=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+  if(!photo)throw new HttpError(404,'Photo not found.');
+  return imageResponse(await decrypt(env,photo.value,key),request.method);
+ }
+ async function banner(request,env,user,id,requestId){
+  if(!topicPattern.test(id))throw new HttpError(404,'Topic not found.');
+  const key=topicsPrefix+id,imageKey=bannerPrefix+id;
+  if(['GET','HEAD'].includes(request.method)){
+   const row=await query(env,'SELECT image.value FROM auronet_settings AS image JOIN auronet_settings AS topic ON topic.key=? WHERE image.key=?',key,imageKey).first();
+   if(!row)throw new HttpError(404,'Photo not found.');
+   return imageResponse(await decrypt(env,row.value,imageKey),request.method);
+  }
+  if(request.method!=='PUT')throw new HttpError(405,'Use GET or PUT.');
+  const row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
+  if(!row)throw new HttpError(404,'Topic not found.');
+  const old=await decrypt(env,row.value,key);
+  if(!canEditBanner(old,user))throw new HttpError(403,'Only the topic creator or an administrator can change its cover.');
+  await rateLimit(env,user,'chatroom-banner-hour',8,3600);
+  const {image}=await photoForm(request),next={...old,bannerVersion:crypto.randomUUID()};
+  await env.DB.batch([
+   query(env,'INSERT INTO auronet_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',imageKey,await encrypt(env,image,imageKey)),
+   query(env,'UPDATE auronet_settings SET value=? WHERE key=?',await encrypt(env,next,key),key)
+  ]);
+  await audit(env,user,'chatroom.topic.banner','success',requestId);
+  return json({topic:topicFor(id,next,user)});
  }
  async function topics(request,env,user){
   if(request.method==='GET'){
    await rateLimit(env,user,'chatroom-topics-read',24,60);
    const {results}=await query(env,'SELECT key,value FROM auronet_settings WHERE key>=? AND key<? ORDER BY key LIMIT ?',topicsPrefix,topicsUpper,maxTopics).all();
-   const entries=await Promise.all(results.map(async ({key,value})=>({id:key.slice(topicsPrefix.length),title:(await decrypt(env,value,key)).title})));
+   const entries=await Promise.all(results.map(async ({key,value})=>topicFor(key.slice(topicsPrefix.length),await decrypt(env,value,key),user)));
    return json({topics:entries.sort((a,b)=>a.title.localeCompare(b.title))});
   }
   if(request.method!=='POST')throw new HttpError(405,'Use GET or POST.');
@@ -84,11 +157,11 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   const title=typeof body.title==='string'?body.title.normalize('NFC').trim().replace(/\s+/g,' '):'';
   if(!title||title.length>80||/[\p{Cc}\p{Cf}]/u.test(title)||title.toLowerCase()==='general')throw new HttpError(400,'Enter a topic name of 1 to 80 characters other than General.');
   await rateLimit(env,user,'chatroom-topic-create',3,3600);
-  const id=crypto.randomUUID(),key=topicsPrefix+id;
+  const id=crypto.randomUUID(),key=topicsPrefix+id,data={title,creator:user.actor};
   const result=await query(env,'INSERT INTO auronet_settings (key,value) SELECT ?,? WHERE (SELECT count(*) FROM auronet_settings WHERE key>=? AND key<?)<?',
-   key,await encrypt(env,{title},key),topicsPrefix,topicsUpper,maxTopics).run();
+   key,await encrypt(env,data,key),topicsPrefix,topicsUpper,maxTopics).run();
   if(!result.meta.changes)throw new HttpError(409,'This chatroom has reached its topic limit.');
-  return json({topic:{id,title}},201);
+  return json({topic:topicFor(id,data,user)},201);
  }
  async function spotlight(request,env,user){
   if(request.method!=='GET')throw new HttpError(405,'Use GET.');
@@ -101,8 +174,8 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   if(named&&named.amount>=general.amount&&topicPattern.test(named.id)){
    const key=topicsPrefix+named.id,row=await query(env,'SELECT value FROM auronet_settings WHERE key=?',key).first();
    if(row){
-    const {title}=await decrypt(env,row.value,key);
-    if(typeof title==='string'&&title.trim())return json({topic:{id:named.id,title,hot:named.amount>=2}});
+    const data=await decrypt(env,row.value,key),{title}=data;
+    if(typeof title==='string'&&title.trim())return json({topic:{id:named.id,title,hot:named.amount>=2,...bannerFor(named.id,data)}});
    }
   }
   return json({topic:general.amount?{id:'',title:'General',hot:general.amount>=2}:null});
@@ -123,14 +196,14 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   await rateLimit(env,user,'chatroom-edit',12,60);
   const body=await readBody(request,6000);
   exactFields(body,['text','editedAt']);
-  const text=validatedText(body.text);
   if(!Number.isSafeInteger(body.editedAt)||body.editedAt<0)throw new HttpError(400,'Refresh the message before editing.');
   const data=await change(env,room,id,old=>{
    if(!owner(old,user))throw new HttpError(404,'Message not found.');
+   const text=validatedText(body.text,old.photo===true);
    if((old.editedAt??0)!==body.editedAt)throw new HttpError(409,'This message already changed. Refresh it before editing.');
    return text===old.text?old:{...old,text,editedAt:Math.max(Date.now(),body.editedAt+1)};
   });
-  return json({message:messageFor(id,data,user)});
+  return json({message:messageFor(id,data,user,room.topic)});
  }
  async function react(request,env,user,room,id){
   await rateLimit(env,user,'chatroom-react',40,60);
@@ -157,7 +230,7 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   if(body.confirm!==true)throw new HttpError(400,'Confirm before removing the message.');
   const row=await rowFor(env,room,id);
   if(!row||!canRemove(await decrypt(env,row.value,row.key),user))throw new HttpError(404,'Message not found.');
-  await query(env,'DELETE FROM auronet_settings WHERE key=?',row.key).run();
+  await query(env,'DELETE FROM auronet_settings WHERE key IN (?,?)',row.key,photoPrefix+row.key).run();
   await audit(env,user,'chatroom.message.remove','success',requestId);
   return json({removed:true});
  }
@@ -171,6 +244,10 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   }
   if(path===base+'/topics')return topics(request,env,user);
   if(path===base+'/spotlight')return spotlight(request,env,user);
+  const media=/^\/api\/chatroom\/media\/message\/([^/]+)$/.exec(path);
+  if(media)return messagePhoto(request,env,topic,media[1]);
+  const cover=/^\/api\/chatroom\/topics\/([^/]+)\/banner$/.exec(path);
+  if(cover)return banner(request,env,user,cover[1],requestId);
   const match=/^\/api\/chatroom\/([^/]+)(?:\/(remove|reactions))?$/.exec(path);
   if(match){
    const [,id,action]=match;
@@ -180,5 +257,5 @@ export function createChatroom({HttpError,json,readBody,exactFields,encrypt,decr
   }
   throw new HttpError(404,'Not found.');
  }
- return {api,cleanup};
+ return {api,cleanup,cleanupPhotos};
 }

@@ -183,7 +183,6 @@ const notificationService=createNotifications({encrypt,decrypt});
 const telegramReplies=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit});
 const telegramContactLink=createTelegramReplies({HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,contacts:true});
 const telegramRequests=createTelegramContactRequests({link:telegramContactLink,HttpError,json,readBody,exactFields,encrypt,decrypt,digest,rateLimit,textField});
-const chatroom=createChatroom({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,reactionEmojis});
 const memberNotifications=createNotificationPreferences({push:pushService,mail:notificationService,HttpError,json,readBody,exactFields,encrypt,decrypt,telegramReplies});
 const joinSurvey=createJoinSurvey({HttpError,encrypt,decrypt,exactFields,textField});
 const {nativeAuthorize,nativeAuthApi,nativeProvisionLogin,nativePasswordResetEmail}=createNativeAuth({joinSurvey,memberContact,notifications:memberNotifications,HttpError,encrypt,decrypt,b64,unb64,digest,sign,keyBytes,json,rateLimit,exactFields,readBody,textField,encoder});
@@ -191,6 +190,7 @@ const newsletterSearch=createNewsletterSearch({HttpError,json});
 const newsletterPdf=createNewsletterReader({HttpError,newsletterSearch});
 const moderationService=createModeration({joinSurvey,notifications:{...notificationService,notify:memberNotifications.notify},HttpError,json,readBody,exactFields,textField,audit,managementBackup,encrypt,decrypt});
 const carouselService=createCarousel({HttpError,json,rateLimit,audit,textField,managementBackup});
+const chatroom=createChatroom({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService,reactionEmojis});
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit,photos:carouselService});
 const externalNews=createExternalNews({reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
@@ -470,6 +470,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    telegramReplies.cleanup(env),
    telegramRequests.cleanup(env),
    chatroom.cleanup(env),
+   chatroom.cleanupPhotos(env),
    env.DB.prepare("DELETE FROM auronet_settings WHERE key LIKE 'idle-session:%' AND json_extract(value,'$.lastActiveAt')<?").bind(Date.now()-86400000)
   ]).catch(()=>console.error(JSON.stringify({event:'auronet.maintenance.failure',requestId}))));
   if(response.status<400&&env.__activityActions.length&&user&&!user.isPublic){const work=(async()=>{let path=url.pathname;try{const data=await response.clone().json();if(data.post?.id&&idPattern.test(data.post.id))path='/api/posts/'+data.post.id;else if(data.groupId&&idPattern.test(data.groupId))path='/api/community-groups/'+data.groupId;}catch{}return memberNotifications.activity(env,{id:requestId,user,actions:[...new Set(env.__activityActions)],path});})().catch(()=>console.error('Owner activity notification needs attention.'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
