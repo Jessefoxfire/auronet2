@@ -412,6 +412,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/news-notes/search'&&request.method==='GET')response=await newsletterSearch.search(request,env,privateData);
     else if(path==='/api/news-notes/issues'&&request.method==='GET')response=json({issues:await newsletterSearch.metadata(env,privateData)});
     else if(path==='/api/news-notes/pdf'&&['GET','HEAD'].includes(request.method))response=await newsletterPdf(request,env,privateData);
+    else if(path==='/api/latest-comments'&&request.method==='GET')response=await latestCommentsApi(request,env,user,privateData);
     else if(path==='/api/content'&&request.method==='GET')response=json({posts:await withPostActivity(env,await publicPosts(env,(await records(env,'content')).filter(p=>canReadContent(user,p)),user))});
     else if(/^\/api\/posts\/[a-f0-9-]{36}(?:\/comments\/[a-f0-9-]{36})?\/contact$/.test(path))response=await postAuthorContact(request,env,user,path);
     else if(/^\/api\/posts\/[a-f0-9-]{36}(?:\/comments\/[a-f0-9-]{36})?\/document\/[a-f0-9-]{36}$/.test(path))response=await downloadPostDocument(request,env,user,path);
@@ -945,6 +946,51 @@ async function commentReactionsApi(request,env,user,path,requestId){
  const comment=await env.DB.prepare("SELECT id FROM auronet_post_comments WHERE id=? AND post_id=? AND status='Visible'").bind(commentId,id).first();if(!comment)throw new HttpError(404,'Comment not found.');
  if(request.method==='POST'){await rateLimit(env,user,'comment-react',30,60);const input=await readBody(request,1024);exactFields(input,['emoji']);if(input.emoji!==null&&!reactionEmojis.has(input.emoji))throw new HttpError(400,'Choose an available reaction.');if(input.emoji===null)await env.DB.prepare('DELETE FROM auronet_comment_reactions WHERE comment_id=? AND actor=?').bind(commentId,user.actor).run();else await env.DB.prepare('INSERT INTO auronet_comment_reactions(comment_id,actor,emoji,updated_at) VALUES (?,?,?,?) ON CONFLICT(comment_id,actor) DO UPDATE SET emoji=excluded.emoji,updated_at=excluded.updated_at').bind(commentId,user.actor,input.emoji,Date.now()).run();await audit(env,user,'post.react','success',requestId);}else if(request.method!=='GET')throw new HttpError(405,'Use GET or POST.');
  const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count,MAX(CASE WHEN actor=? THEN 1 ELSE 0 END) AS mine FROM auronet_comment_reactions WHERE comment_id=? GROUP BY emoji').bind(user.actor,commentId).all();return json({counts:Object.fromEntries(results.map(row=>[row.emoji,row.count])),mine:results.find(row=>row.mine)?.emoji||null});
+}
+async function latestCommentsApi(request,env,user,privateData){
+ if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');
+ const params=new URL(request.url).searchParams,scope=params.get('scope')||'all',cursor=params.get('before'),limit=15,batchSize=40;
+ if(!['all','private'].includes(scope))throw new HttpError(400,'Choose a valid comment feed.');
+ let before=Date.now()+1,id='z',kind='z';
+ if(cursor!==null){
+  const match=/^(\d{1,16}):([a-f0-9-]{36}):(post|news)$/.exec(cursor);
+  if(!match||!Number.isSafeInteger(Number(match[1])))throw new HttpError(400,'Choose a valid comment page.');
+  [,before,id,kind]=match;before=Number(before);
+ }
+ const comments=[],posts=new Map(),news=new Map();
+ // The post rules are encrypted, so authorise each parent before reading any comment text.
+ const postSql=`SELECT * FROM (SELECT c.id,c.post_id AS parent_id,c.payload,c.created_at,p.payload AS parent_payload,'post' AS kind
+  FROM auronet_post_comments c JOIN auronet_records p ON p.id=c.post_id AND p.kind='content'
+  WHERE c.status='Visible' AND (c.created_at,c.id)<(?,?)
+  ORDER BY c.created_at DESC,c.id DESC LIMIT ${batchSize})`;
+ const newsSql=`SELECT * FROM (SELECT c.id,c.story_id AS parent_id,c.payload,c.created_at,p.payload AS parent_payload,'news' AS kind
+  FROM auronet_news_comments c JOIN auronet_news_stories p ON p.id=c.story_id
+  WHERE c.status='Visible' AND (c.created_at,c.id)<(?,?)
+  ORDER BY c.created_at DESC,c.id DESC LIMIT ${batchSize})`;
+ const query=env.DB.prepare(postSql+(scope==='all'?' UNION ALL '+newsSql:'')+` ORDER BY created_at DESC,id DESC,kind DESC LIMIT ${batchSize}`);
+ while(comments.length<=limit){
+  // At the same timestamp+ID, news follows post. The comments use UUIDs, but keep the tie-break deterministic.
+  const {results}=await query.bind(before,id,...(scope==='all'?[before,kind==='post'?id+'~':id]:[])).all();
+  const newsRows=results.filter(row=>row.kind==='news'&&!news.has(row.parent_id));
+  if(newsRows.length){
+   for(const [storyId,story] of await externalNews.commentParents(env,newsRows,privateData))news.set(storyId,story);
+  }
+  for(const row of results){
+   before=row.created_at;id=row.id;kind=row.kind;
+   let parent;
+   if(kind==='post'){
+    if(!posts.has(row.parent_id))posts.set(row.parent_id,await decrypt(env,row.parent_payload,'record:content:'+row.parent_id));
+    parent=posts.get(row.parent_id);
+    if(!canReadContent(user,parent)||scope==='private'&&parent.visibility!=='Private')continue;
+   }else{parent=news.get(row.parent_id);if(!parent)continue;}
+   const comment=await decrypt(env,row.payload,(kind==='post'?'post-comment:':'news-comment:')+id);
+   comments.push({id,kind,author:comment.author,text:comment.text,createdAt:before,post:{id:row.parent_id,title:parent.title}});
+   if(comments.length>limit)break;
+  }
+  if(results.length<batchSize)break;
+ }
+ const hasMore=comments.length>limit;if(hasMore)comments.pop();
+ const last=comments.at(-1);return json({comments,next:hasMore?last.createdAt+':'+last.id+':'+last.kind:null});
 }
 async function postCommentsApi(request,env,user,path,requestId,ctx){
  const match=path.match(/^\/api\/posts\/([a-f0-9-]{36})\/comments(?:\/([a-f0-9-]{36})(\/delete)?)?$/),[,id,commentId,remove]=match;recordId(id);

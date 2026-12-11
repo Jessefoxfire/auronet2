@@ -57,6 +57,12 @@ export function createExternalNews({reactionEmojis,HttpError,json,readBody,exact
  }
  async function media(env,path){const id=path.split('/').pop();if(!/^[a-f0-9-]{36}$/.test(id))throw new HttpError(404,'Image unavailable.');const row=await env.DB.prepare('SELECT payload FROM auronet_news_stories WHERE id=?').bind(id).first(),story=row?JSON.parse(row.payload):null;if(!story||story.image!==path||!['image/jpeg','image/png','image/webp'].includes(story.imageMime)||(await removedIds(env,[story])).has(id))throw new HttpError(404,'Image unavailable.');const object=await env.BUCKET.get('news-images/'+id);if(!object)throw new HttpError(404,'Image unavailable.');return new Response(object.body,{headers:{'Content-Type':story.imageMime}});}
  async function reactions(env,id,actor){const {results}=await env.DB.prepare('SELECT emoji,COUNT(*) AS count,MAX(CASE WHEN actor=? THEN 1 ELSE 0 END) AS mine FROM auronet_news_reactions WHERE story_id=? GROUP BY emoji').bind(actor,id).all();return {counts:Object.fromEntries(results.map(r=>[r.emoji,r.count])),mine:results.find(r=>r.mine)?.emoji||null};}
+ // Reuse the editorial visibility rules without fetching or enriching a news feed.
+ async function commentParents(env,rows,privateData){
+  const stories=new Map(rows.map(({parent_id,parent_payload})=>[parent_id,{...privateData.externalNewsSeed?.stories?.find(s=>s.id===parent_id),...JSON.parse(parent_payload),id:parent_id}]));
+  const hidden=await removedIds(env,[...stories.values()]);
+  return new Map([...stories].map(([id,story])=>[id,!hidden.has(id)&&!excluded(story,privateData)?story:null]));
+ }
  async function comments(env,id,user){const {results}=await env.DB.prepare("SELECT * FROM auronet_news_comments WHERE story_id=? AND status='Visible' ORDER BY created_at LIMIT 200").bind(id).all();return Promise.all(results.map(async row=>({...await decrypt(env,row.payload,'news-comment:'+row.id),id:row.id,canDelete:user.role==='Admin'||user.actor===row.owner_actor})));}
  async function api(request,env,user,path,privateData,ctx,requestId){
   if(user.isPublic)throw new HttpError(403,'An approved account is required.');
@@ -106,5 +112,5 @@ export function createExternalNews({reactionEmojis,HttpError,json,readBody,exact
   }
   throw new HttpError(405,'Method not allowed.');
  }
- return {api,feed,media};
+ return {api,feed,media,commentParents};
 }

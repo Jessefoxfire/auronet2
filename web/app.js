@@ -90,7 +90,7 @@ function render() {
  if(state.tab==='hot'){
   panel.innerHTML=`<div class="topic-sorts" role="group" aria-label="Topic ranking"><button data-sort="commented" class="${state.sort==='commented'?'selected':''}" aria-pressed="${state.sort==='commented'}">Most commented</button><button data-sort="viewed" class="${state.sort==='viewed'?'selected':''}" aria-pressed="${state.sort==='viewed'}">Most viewed</button></div>${empty('No hot topics this month','There are no '+(state.sort==='viewed'?'most-viewed':'most-commented')+' topics to show for the last month.','chat')}`;
  } else if(state.tab==='comments'){
-  panel.innerHTML=`<h2 class="view-heading">Latest comments</h2>${empty('No comments yet','There are no comments to display.','chat')}<div class="guidelines-note">A reminder for our conversations: reflect before speaking, keep a calm tone, and contribute with care.</div>`;
+  renderLatestComments();
  } else if(state.scope==='private'){
   const posts=groupPosts.filter(matches);
   const matchingIssues=issues.filter(issue=>(!state.query||normal([issue.title,issue.group].join(' ')).includes(normal(state.query)))&&(state.filter==='all'||state.filter==='General'));
@@ -111,6 +111,34 @@ function render() {
  const externalNewsRoot=panel.querySelector('[data-external-news]');if(externalNewsRoot)window.AuroExternalNews?.bindFeed(externalNewsRoot,state.query);
  panel.setAttribute('aria-busy','false');
  window.AuroNetNavigation?.refresh();
+}
+function renderLatestComments(){
+ panel.innerHTML='<h2 class="view-heading">Latest comments</h2><div data-latest-comments></div><p data-latest-comments-status role="status"></p><button class="show-more" type="button" data-older-comments hidden>Show older comments</button><div class="guidelines-note">A reminder for our conversations: reflect before speaking, keep a calm tone, and contribute with care.</div>';
+ const list=$('[data-latest-comments]',panel),status=$('[data-latest-comments-status]',panel),more=$('[data-older-comments]',panel);
+ let cursor=null,loaded=false;
+ const scope=state.scope==='private'?'private':'all';
+ async function load(){
+  more.disabled=true;status.textContent=loaded?'Loading older comments…':'Loading comments…';list.setAttribute('aria-busy','true');
+  try{
+   const params=new URLSearchParams({scope});if(cursor)params.set('before',cursor);
+   const result=await window.AuroSecurity.request('/api/latest-comments?'+params);
+   if(!list.isConnected)return;
+   list.insertAdjacentHTML('beforeend',result.comments.map(comment=>{
+    const when=new Date(comment.createdAt),date=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(when),id=encodeURIComponent(comment.post.id),href=(comment.kind==='news'?'/news/':'/posts/')+id+'/#comments';
+    return `<article class="news-comment"><header><strong>${escapeHTML(comment.author||'Community member')}</strong> · <time datetime="${when.toISOString()}">${escapeHTML(date)}</time></header><p>${escapeHTML(comment.text||'Shared an attachment.')}</p><a href="${href}">On: ${escapeHTML(comment.post.title||'Community post')}</a></article>`;
+   }).join(''));
+   loaded=true;cursor=result.next;
+   status.textContent=list.childElementCount?(cursor?'':'You’re all caught up.'):'No comments yet.';
+   more.hidden=!cursor;more.textContent='Show older comments';
+  }catch{
+   if(!list.isConnected)return;
+   status.textContent='Couldn’t load comments. Please try again.';more.hidden=false;more.textContent='Try again';
+  }finally{
+   if(list.isConnected){more.disabled=false;list.setAttribute('aria-busy','false');}
+  }
+ }
+ if(!['Admin','Moderator','User'].includes(window.AuroSecurity.session?.role)){status.textContent='Sign in with an approved account to see comments.';return;}
+ more.onclick=load;load();
 }
 function renderSidebar(){
  const good=data.goodNews || [];

@@ -92,6 +92,13 @@
       "when": 1796250000000,
       "tag": "0014_local_guide",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796947200000,
+      "tag": "0015_latest_comments",
+      "breakpoints": true
     }
   ]
 }
