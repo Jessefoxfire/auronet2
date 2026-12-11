@@ -200,6 +200,13 @@ test('Saving and withdrawing a single channel preserves the other saved value',a
  assert.deepEqual(await set({channel:'whatsapp',value:''}),{share:false,whatsapp:'',telegram:''});
 });
 
+test('Homepage hides Public and Private toggles without hiding messaging or account actions',()=>{
+ const home=readFileSync('web/index.html','utf8');
+ assert.match(home,/<div class="scope-tabs" role="group" aria-label="Post visibility" hidden>.*?data-scope="public".*?data-scope="private".*?<\/div>/);
+ assert.match(home,/<\/button><\/div><div class="hero-messaging-actions" data-messaging-shortcuts/);
+ assert.match(home,/<div class="account-actions">/);
+});
+
 test('Only approved sessions show both messaging shortcuts below the photo',async()=>{
  const home=readFileSync('web/index.html','utf8');
  const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
