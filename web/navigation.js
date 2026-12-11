@@ -171,7 +171,7 @@
   const u=new URL(localHref(href),location.origin);if(u.origin!==location.origin)return;const socialTarget=/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(u.pathname),socialApp=!!document.querySelector('meta[name="auronet-app"][content="social"]');if(socialTarget!==socialApp){location.assign(u.href);return;}
   $$('dialog[open]').forEach(d=>d.close());delete page.dataset.routeKey;if(push)history.pushState(null,'',u.pathname+u.search+u.hash);
   $('#main-nav').classList.remove('expanded');$('.nav-toggle').setAttribute('aria-expanded','false');$('.nav-toggle').setAttribute('aria-label','Show navigation');
-  const {name}=currentRoute();if(name==='home'||name==='front'){readURL();render();}sync();window.scrollTo({top:0,behavior:'instant'});if(!page.hidden)$('h1',page)?.focus({preventScroll:true});
+  const {name}=currentRoute();if(name==='home'||name==='front'){readURL();render();}sync();window.auronetScrollToTop();if(!page.hidden)$('h1',page)?.focus({preventScroll:true});
  }
  document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;

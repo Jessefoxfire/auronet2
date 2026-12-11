@@ -194,7 +194,8 @@ $$('[name="publish-as"]').forEach(radio=>radio.addEventListener('change',()=>{
  }
 }));
 $('.nav-toggle').addEventListener('click',event=>{const button=event.currentTarget;const expanded=$('#main-nav').classList.toggle('expanded');button.setAttribute('aria-expanded',String(expanded));button.setAttribute('aria-label',expanded?'Hide navigation':'Show navigation');});
-$('.back-top').addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
+window.auronetScrollToTop=(behavior='instant')=>{const port=document.querySelector('.home-scrollport');port?.scrollTo({top:0,behavior});window.scrollTo({top:0,behavior});};
+$('.back-top').addEventListener('click',()=>window.auronetScrollToTop(matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'));
 window.addEventListener('popstate',()=>{readURL();render();});
 document.addEventListener('click',event=>{const account=$('.account-menu');if(!account.contains(event.target))account.open=false;});
 readURL();

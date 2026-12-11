@@ -217,13 +217,16 @@ test('The fixed mobile bottom bar contains only the two messaging actions',()=>{
  assert.match(home,/<nav id="main-nav"[^>]*>.*?<a href="\/events\/"[^>]*>Events<\/a>/);
  assert.match(home,/class="updates-add-event"/);
  const mobile=readFileSync('web/mobile.css','utf8');
- const responsive=mobile.slice(mobile.indexOf('/* Keep the controls under Publish'),mobile.indexOf('/* Compact Community conversations'));
- assert.match(responsive,/body:has\(\.scope-bar:not\(\[hidden\]\) \.hero-messaging-slot\.is-pinned\)\{padding-bottom:var\(--mobile-messaging-height/);
- assert.match(responsive,/scroll-padding-bottom:var\(--mobile-messaging-height/);
+ const responsive=mobile.slice(mobile.indexOf('/* Mobile messaging lives below'),mobile.indexOf('/* Compact Community conversations'));
+ const dock=home.match(/<div class="hero-messaging-actions home-messaging-dock"[^>]* hidden>(.*?)<\/div>/)?.[1];
+ assert.equal(dock,bar);
+ assert.match(home,/<footer[\s\S]*?<\/footer>\s*<\/div>\s*<div class="hero-messaging-actions home-messaging-dock"/);
+ assert.match(responsive,/grid-template-rows:minmax\(0,1fr\) auto/);
+ assert.match(responsive,/\.home-scrollport\{\s*display:block;grid-row:1;[^}]*overflow:auto/);
+ assert.match(responsive,/\.home-messaging-dock:not\(\[hidden\]\)\{\s*display:grid;grid-row:2/);
  assert.match(responsive,/#main\.dashboard\{padding-inline:var\(--dock-inline-left\) var\(--dock-inline-right\)/);
- assert.match(responsive,/padding:8px var\(--dock-inline-right\) 8px var\(--dock-inline-left\)/);
- assert.match(responsive,/\.hero-messaging-slot\.is-pinned \.hero-messaging-actions:not\(\[hidden\]\)\{\s*position:fixed;inset:auto 0 0/);
- assert.match(readFileSync('web/mobile-messaging-dock.js','utf8'),/slot\.getBoundingClientRect\(\)\.bottom<=0/);
+ assert.match(responsive,/padding:8px var\(--dock-inline-right\) calc\(8px \+ env\(safe-area-inset-bottom,0px\)\) var\(--dock-inline-left\)/);
+ assert.doesNotMatch(responsive,/position:fixed|is-pinned/);
  assert.match(responsive,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
  assert.match(responsive,/min-height:44px/);
 });
@@ -421,4 +424,19 @@ test('The shared search dialog covers people and posts without separate inputs',
  assert.match(index,/class="home-emergency-call"/);
  assert.match(script,/AuroUnifiedSearch.bind\(searchDialog/);
  assert.ok(index.indexOf('src="/unified-search.js"')<index.indexOf('src="/app.js'));
+});
+
+test('The member homepage serves the messaging dock at first paint',async t=>{
+ const h=setup();t.after(()=>h.sqlite.close());h.env.RESIDENT_ACCESS='enabled';
+ const home=readFileSync('web/index.html');
+ const worker=createWorker({assets:{'/index.html':{type:'text/html; charset=utf-8',body:home.toString('base64')}},routes:{'/':'/index.html','/profile/':'/index.html'},privateData:{groups:[]}});
+ const fetchPage=(path,identity)=>worker.fetch(new Request(base+path,{headers:identity}),h.env,{waitUntil:p=>p.catch(()=>{})});
+ const res=await fetchPage('/',owner);assert.equal(res.status,200);
+ const html=await res.text();
+ assert.equal((html.match(/data-messaging-shortcuts[^>]*>/g)||[]).length,2);
+ assert.doesNotMatch(html,/data-messaging-shortcuts[^>]* hidden/);
+ assert.match(html,/<button class="publish-button">/);
+ const prof=await fetchPage('/profile/',owner);assert.equal(prof.status,200);
+ assert.match(await prof.text(),/data-messaging-shortcuts[^>]* hidden/);
+ const anon=await fetchPage('/',{});assert.doesNotMatch(await anon.text(),/class="hero-messaging-actions home-messaging-dock"[^>]* data-messaging-shortcuts>/);
 });
