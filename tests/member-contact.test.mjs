@@ -207,7 +207,24 @@ test('Homepage hides Public and Private toggles without hiding messaging or acco
  assert.match(home,/<div class="account-actions">/);
 });
 
-test('Only approved sessions show both messaging shortcuts below the photo',async()=>{
+test('The fixed mobile bottom bar contains only the two messaging actions',()=>{
+ const home=readFileSync('web/index.html','utf8');
+ const bar=home.match(/<div class="hero-messaging-actions"[^>]* hidden>(.*?)<\/div>/)?.[1];
+ assert.ok(bar);
+ assert.equal((bar.match(/<(?:a|button)\b/g)||[]).length,2);
+ assert.match(bar,/Enable messaging<\/a><button[^>]*>.*Message someone<\/button>$/);
+ assert.doesNotMatch(home,/mobile-scope-links/);
+ assert.match(home,/<nav id="main-nav"[^>]*>.*?<a href="\/events\/"[^>]*>Events<\/a>/);
+ assert.match(home,/class="updates-add-event"/);
+ const mobile=readFileSync('web/mobile.css','utf8');
+ const responsive=mobile.match(/@media\(max-width:970px\)\{(\n body:has[\s\S]*?)\n\}/)?.[1];
+ assert.match(responsive,/body:has\(\.scope-bar:not\(\[hidden\]\) \.hero-messaging-actions:not\(\[hidden\]\)\)\{padding-bottom:[^}]*safe-area-inset-bottom/);
+ assert.match(responsive,/\.hero-messaging-actions:not\(\[hidden\]\)\{\s*position:fixed;inset:auto 0 0/);
+ assert.match(responsive,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(responsive,/min-height:44px/);
+});
+
+test('Only approved sessions show both messaging shortcuts',async()=>{
  const home=readFileSync('web/index.html','utf8');
  const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
  assert.ok(hero,"The homepage has a hero");
