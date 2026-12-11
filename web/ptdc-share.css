@@ -16,3 +16,6 @@ a:focus-visible{outline:3px solid #286552;outline-offset:3px}
 .post-preview-whatsapp:hover{background:#105232}
 .post-preview-copy{display:grid;gap:.35rem;margin-top:1rem;color:#405e53;font-size:.88rem}
 .post-preview-copy input{box-sizing:border-box;width:100%;min-height:44px;padding:.55rem .65rem;border:1px solid #ccdcd0;border-radius:.55rem;background:#f5faf7;color:#25463a;font:inherit}
+
+.post-preview-whatsapp-web{border:1px solid #c4dbcf;background:#f3faf5;color:#244e3e;font-weight:650}
+.post-preview-whatsapp-web:hover{background:#e6f3eb;color:#173b30}

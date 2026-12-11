@@ -37,6 +37,14 @@ test('An old and a fresh community-wide post link both return the current escape
  assert.equal(composer.pathname,'/');
  assert.equal(composer.searchParams.get('text'),site+landing+'?v=2');
  assert.equal(composer.searchParams.has('phone'),false);
+ const [nativeTag]=preview.match(/<a [^>]*href="whatsapp:\/\/send\?text=[^"]+"[^>]*>Open WhatsApp app<\/a>/)||[];
+ assert.ok(nativeTag);
+ assert.doesNotMatch(nativeTag,/target="_blank"/);
+ const appLink=new URL(nativeTag.match(/href="([^"]+)"/)[1]);
+ assert.equal(appLink.protocol,'whatsapp:');assert.equal(appLink.hostname,'send');
+ assert.equal(appLink.searchParams.get('text'),site+landing+'?v=2');
+ assert.equal(appLink.searchParams.has('phone'),false);
+ assert.match(preview,/Use WhatsApp Web/);
  assert.match(preview,/readonly value="https:\/\/www\.auronet2\.com\/share\/post\//);
  assert.doesNotMatch(preview.replace('<script src="/button-feedback.js" defer></script>',''),/<script|Isolated member-only|Keep this post body|another-member|private\.pdf/);
  assert.equal((await f.read(landing,'HEAD')).status,200);

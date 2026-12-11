@@ -9,7 +9,7 @@ class Element{
  replaceChildren(...nodes){this.children=nodes;}
  querySelector(selector){if(this.map?.[selector])return this.map[selector];return this.children.find(c=>selector==='.'+c.className)||null;}
  querySelectorAll(selector){if(selector==='[data-mode]')return this.modes;return this.children.flatMap(c=>[...(selector==='.'+c.className?[c]:[]),...c.querySelectorAll(selector)]);}
- set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]',...(value.includes('data-share-preview')?['[data-share-preview]']:[])].map(s=>[s,new Element('div')]));}}
+ set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]',...(value.includes('data-whatsapp-app')?['[data-whatsapp-app]']:[]),...(value.includes('data-share-preview')?['[data-share-preview]']:[])].map(s=>[s,new Element('div')]));}}
  focus(){}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
@@ -123,4 +123,20 @@ test('Copy and Share report a confirmed result, including copy fallback, without
  h.context.navigator.clipboard.writeText=async()=>{throw Error('blocked');};
  await copy.onclick();assert.equal(states.at(-1).state,'error');assert.equal(states.at(-1).label,'Copy manually');
  assert.match(dialog.html,/data-button-handoff="Opening WhatsApp…"/);
+});
+
+test('A community post has a native WhatsApp action and a separate browser fallback with the approved preview URL',()=>{
+ const h=ui();let onLink;
+ h.context.window.AuroSharePreview={bind(_element,options){onLink=options.onLink;}};
+ h.context.window.AuroPostActions.openShare(h.post);
+ const dialog=h.context.document.body.children[0];
+ const publicUrl='https://www.auronet2.com/share/post/'+h.post.id+'/?v=2';
+ onLink({url:publicUrl,title:'Story headline'});
+ const app=new URL(dialog.querySelector('[data-whatsapp-app]').href);
+ assert.equal(app.protocol,'whatsapp:');assert.equal(app.host,'send');
+ assert.equal(app.searchParams.get('text'),publicUrl);assert.equal(app.searchParams.has('phone'),false);
+ const browser=new URL(dialog.querySelector('[data-whatsapp]').href);
+ assert.equal(browser.host,'wa.me');assert.equal(browser.searchParams.get('text'),publicUrl);
+ const [anchor]=dialog.html.match(/<a [^>]*data-whatsapp-app[^>]*>/);
+ assert.doesNotMatch(anchor,/target="_blank"/);
 });
