@@ -10,3 +10,9 @@ a{display:inline-flex;align-items:center;min-height:44px;padding:.15rem 1.05rem;
 a:hover{background:#173b30}
 a:focus-visible{outline:3px solid #286552;outline-offset:3px}
 .member-note{margin:.65rem 0 0;font-size:.87rem;color:#405e53}
+
+.post-preview-links{display:flex;flex-wrap:wrap;gap:.65rem}
+.post-preview-whatsapp{background:#176a43;color:#fff}
+.post-preview-whatsapp:hover{background:#105232}
+.post-preview-copy{display:grid;gap:.35rem;margin-top:1rem;color:#405e53;font-size:.88rem}
+.post-preview-copy input{box-sizing:border-box;width:100%;min-height:44px;padding:.55rem .65rem;border:1px solid #ccdcd0;border-radius:.55rem;background:#f5faf7;color:#25463a;font:inherit}

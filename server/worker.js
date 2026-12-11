@@ -698,8 +698,9 @@ function postCardHtml(shell,card){
  return shell.replace(/<meta property="og:(?:title|image(?::type|:width|:height)?)" content="[^"]*">/g,'').replace('</head>',()=>postCardMetadata(card)+'</head>');
 }
 function postCardPage(id,card){
- const title=htmlText(card.title),image=htmlText(card.imageUrl);
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><a href="/posts/'+id+'/">Open post on AuroNet2</a></div></main></body></html>';
+ const title=htmlText(card.title),image=htmlText(card.imageUrl),url=htmlText(card.url);
+ const whatsapp='https://wa.me/?text='+encodeURIComponent(card.url);
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" href="'+htmlText(whatsapp)+'" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
 }
 async function automaticPostImage(env,id,method){
  const notFound=()=>new HttpError(404,'Image not found.');

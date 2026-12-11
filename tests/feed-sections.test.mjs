@@ -90,3 +90,21 @@ test('The top-story headline opens the article and the separate Share button ope
  context.window.AuroCommunityNews.bindRundown(root,[post]);
  assert.equal(callbacks[0][0].id,post.id);assert.equal(callbacks[0][0].linkOnly,true);assert.equal(callbacks[0][1],button);
 });
+
+test('Published news places its photo or Top Stories illustration above story copy without duplicating uploaded images',()=>{
+ const context={window:{}};vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
+ const render=context.window.AuroCommunityNews.articleVisual;
+ const base={title:'Endangered Craft Mela',summary:'Learn crafts directly from Tamil Nadu artisans.',type:'News',status:'Published',visibility:'Public',group:''};
+ const text=render(base);
+ assert.match(text.markup,/story-lead-image is-illustration/);
+ assert.match(text.markup,/src="\/share\/illustrations\/general\.jpg"/);
+ assert.match(text.markup,/>Illustration</);
+ const first='/post-media/'+'a'.repeat(64)+'.jpg',second='/post-media/'+'b'.repeat(64)+'.jpg';
+ const shot={...base,image:first,images:[first,second],imageAlt:'Textured fabric',imageCredit:'Craft collective'};
+ const selected=render(shot);assert.ok(selected.markup.includes(first));assert.match(selected.markup,/Textured fabric|Craft collective/);
+ assert.deepEqual(Array.from(selected.rest.images),[second]);assert.equal(selected.rest.image,'');assert.equal(shot.images.length,2);
+ assert.equal(render({...shot,emailStory:true}).markup,'');
+ assert.equal(render({...base,visibility:'Private'}).markup,'');
+ assert.equal(render({...base,group:'garden'}).markup,'');
+ const nav=fs.readFileSync('web/navigation.js','utf8');assert.match(nav,/visual\.markup\}\$\{selected\?\.emailStory/);
+});

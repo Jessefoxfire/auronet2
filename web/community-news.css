@@ -49,3 +49,8 @@
 .daily-news-summary{text-decoration:none}
 .daily-news-share{display:block;margin:.25rem 0 0 auto;padding:.4rem .75rem;min-height:44px;border:1px solid #c8dad2;border-radius:8px;background:#f1f7f4;color:#285447;font:inherit;font-size:.875rem;cursor:pointer}
 .daily-news-share:hover,.daily-news-share:focus-visible{background:#e0efe8;color:#1f4539}
+
+.post-detail .story-lead-image{margin:1rem auto 1.55rem;width:min(100%,46rem)}
+.post-detail .story-lead-image img{display:block;width:100%;height:auto;max-height:28rem;object-fit:contain;border-radius:13px;background:#eff5f1}
+.post-detail .story-lead-image.is-illustration img{aspect-ratio:16/8;object-fit:cover}
+.post-detail .story-lead-image figcaption{margin:.35rem 0 0;color:#486557;font-size:.825rem;line-height:1.45}

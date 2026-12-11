@@ -32,6 +32,12 @@ test('An old and a fresh community-wide post link both return the current escape
  const page=await f.read(landing+'?v=2');assert.equal(page.status,200);assert.equal(page.headers.get('location'),null);
  const preview=await page.text();assert.match(preview,/og:title" content="Revised craft headline"/);
  assert.match(preview,new RegExp('href="'+route+'"'));
+ const whatsapp=preview.match(/href="(https:\/\/wa\.me\/\?text=[^"]+)"/);
+ assert.ok(whatsapp);const composer=new URL(whatsapp[1]);
+ assert.equal(composer.pathname,'/');
+ assert.equal(composer.searchParams.get('text'),site+landing+'?v=2');
+ assert.equal(composer.searchParams.has('phone'),false);
+ assert.match(preview,/readonly value="https:\/\/www\.auronet2\.com\/share\/post\//);
  assert.doesNotMatch(preview,/<script|Isolated member-only|Keep this post body|another-member|private\.pdf/);
  assert.equal((await f.read(landing,'HEAD')).status,200);
 });
