@@ -1,17 +1,26 @@
-/* Reserve the actual height of the fixed member dock, including wrapped labels and safe areas. */
+/* Keep Publish and messaging in document order; pin only after both are past the top. */
 (() => {
- const dock=document.querySelector('.scope-bar [data-messaging-shortcuts]');
+ const slot=document.querySelector('.scope-bar .hero-messaging-slot');
+ const dock=slot?.querySelector('[data-messaging-shortcuts]');
  if(!dock||!('ResizeObserver' in window))return;
  const root=document.documentElement,key='--mobile-messaging-height';
  const mobile=window.matchMedia('(max-width:970px)');
- function alignScrollEnd(){
+ let queued=false;
+ function align(){
+  queued=false;
   const height=mobile.matches?dock.getBoundingClientRect().height:0;
-  const size=height>0?Math.ceil(height)+'px':'';
-  if(root.style.getPropertyValue(key)===size)return;
-  if(size)root.style.setProperty(key,size);
-  else root.style.removeProperty(key);
+  const pinned=height>0&&slot.getBoundingClientRect().bottom<=0;
+  if(pinned){
+   const size=Math.ceil(height)+'px';
+   if(root.style.getPropertyValue(key)!==size)root.style.setProperty(key,size);
+  }
+  slot.classList.toggle('is-pinned',pinned);
+  if(!pinned&&root.style.getPropertyValue(key))root.style.removeProperty(key);
  }
- new ResizeObserver(alignScrollEnd).observe(dock,{box:'border-box'});
- mobile.addEventListener('change',alignScrollEnd);
- alignScrollEnd();
+ function schedule(){if(!queued){queued=true;requestAnimationFrame(align);}}
+ new ResizeObserver(schedule).observe(dock,{box:'border-box'});
+ window.addEventListener('scroll',schedule,{passive:true});
+ window.addEventListener('resize',schedule,{passive:true});
+ mobile.addEventListener('change',schedule);
+ align();
 })();
