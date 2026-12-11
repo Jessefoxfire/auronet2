@@ -34,7 +34,7 @@
    if(filter==='all')add('Products in the local guide',guide.then(data=>guideRows(data,'Product')),civicPath('/directory/',{guideq:text,guideKind:'Product'}));
   }
   if(shown('posts')){
-   add('Community posts',Promise.resolve().then(posts).then(data=>list(data).filter(item=>uid(item.id)&&matches(item.title,item.author,item.body,item.type)).map(item=>row(item.title,'/posts/'+item.id+'/',item.author||item.type))),queryPath('/',{}));
+   add('Community posts',Promise.resolve().then(posts).then(data=>list(data).filter(item=>uid(item.id)&&matches(item.title,item.author,item.body,item.type)).map(item=>({...row(item.title,'/posts/'+item.id+'/',item.author||item.type),postId:item.id}))),queryPath('/',{}));
   }
   if(member&&shown('marketplace')){
    add('Marketplace',read(queryPath('/api/marketplace/search',{})).then(data=>list(data.listings).filter(item=>uid(item.id)&&Object.hasOwn(marketCategories,item.kind)).map(item=>({
@@ -115,9 +115,12 @@
      message.onclick=()=>{if(rev===run)return window.AuroMemberContact.openByMember(item.memberId,item.title,message);};
     }
     const share=add(actions,'Share','button');share.type='button';share.className='unified-result-share';share.setAttribute('aria-label','Share '+item.title);
-    share.onclick=async()=>{
+    if(item.listingId||item.postId)share.setAttribute('aria-haspopup','dialog');
+    share.onclick=async event=>{
      if(rev!==run)return;
+     event?.preventDefault();event?.stopPropagation();
      if(item.listingId&&window.AuroPostActions?.openShare)return window.AuroPostActions.openShare({kind:'marketplace',id:item.listingId,linkOnly:true},share);
+     if(item.postId&&window.AuroPostActions?.openShare)return window.AuroPostActions.openShare({id:item.postId,linkOnly:true},share);
      const out=await shareResult(item.href,location.origin,navigator);
      if(!out||rev!==run)return;
      let feedback=li.querySelector('.unified-share-feedback');

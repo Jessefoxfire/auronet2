@@ -97,7 +97,17 @@ test('The approved card choice changes all link-based share actions, but Text st
   await dialog.querySelector('[data-share]').onclick();
   assert.equal(h.shares[0].url,approved);assert.equal(h.shares[0].title,'A public headline');
   dialog.modes[1].onclick();assert.equal(state.enabled(),false);
-  assert.equal(new URL(dialog.querySelector('[data-telegram]').href).searchParams.get('url'),state.privateUrl);
+  assert.equal(new URL(dialog.querySelector('[data-telegram]').href).searchParams.get('url'),h.context.window.AuroPostActions.shareLink(h.post));
   await dialog.querySelector('[data-share]').onclick();assert.match(h.shares[1].text,/The full post/);
  }
+});
+
+test('A standalone post Share button opens the dialog and prevents navigation',()=>{
+ const h=ui(),actions=h.context.window.AuroPostActions,button=new Element('button');
+ actions.bindShare({...h.post,linkOnly:true},button);
+ let prevented=false,stopped=false;
+ button.onclick({preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});
+ assert.equal(prevented,true);assert.equal(stopped,true);
+ assert.equal(h.context.document.body.children[0].open,true);
+ assert.equal(h.context.document.body.children[0].querySelector('textarea').value,actions.shareLink(h.post)+'?card=1');
 });

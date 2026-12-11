@@ -383,3 +383,13 @@ test('Marketplace result sharing passes only the listing identifier to the link-
  assert.deepEqual(JSON.parse(JSON.stringify(shared[0][0])),{kind:'marketplace',id:key,linkOnly:true});
  assert.equal(shared[0][1],share);
 });
+
+test('Sharing a community post search hit opens the normal post share dialog without navigating',async()=>{
+ const shared=[];
+ const ui=searchUI(async()=>({}),{posts:()=>[{id:post,title:'Old festival notice'}],references:()=>({pages:{}})},{openShare:(...args)=>shared.push(args)});
+ ui.setMode('posts');ui.input.value='festival';ui.input.emit('input');ui.runTypingTimer();await new Promise(setImmediate);
+ const button=ui.results.children[0].children[1].children[0].children[1];
+ assert.equal(button.textContent,'Share');button.click();
+ assert.deepEqual(JSON.parse(JSON.stringify(shared[0][0])),{id:post,linkOnly:true});
+ assert.equal(shared[0][1],button);
+});

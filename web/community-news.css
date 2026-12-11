@@ -43,3 +43,9 @@
 .daily-news-thumb.is-fallback[data-thumbnail-theme=arts]{background-position:0 0}
 .daily-news-thumb.is-fallback[data-thumbnail-theme=power]{background-position:100% 0}
 .daily-news-thumb.is-fallback[data-thumbnail-theme=music]{background-position:0 100%}
+
+.daily-news-copy,.daily-news-headline,.daily-news-summary{display:block}
+.daily-news-headline{margin:0 0 .2rem;color:#294b65;text-decoration:underline;text-underline-offset:3px}
+.daily-news-summary{text-decoration:none}
+.daily-news-share{display:block;margin:.25rem 0 0 auto;padding:.4rem .75rem;min-height:44px;border:1px solid #c8dad2;border-radius:8px;background:#f1f7f4;color:#285447;font:inherit;font-size:.875rem;cursor:pointer}
+.daily-news-share:hover,.daily-news-share:focus-visible{background:#e0efe8;color:#1f4539}

@@ -27,7 +27,11 @@
   const image=typeof post.image==='string'&&suppliedThumb.test(post.image)?post.image:'';
   return '<span class="daily-news-thumb'+(image?'':' is-fallback')+'" data-thumbnail-theme="'+theme+'" aria-hidden="true">'+(image?'<img src="'+esc(image)+'" width="68" height="68" loading="lazy" decoding="async" alt="">':'')+'</span>';
  }
- function bindRundown(root){
+ function bindRundown(root,posts=[]){
+  for(const button of root.querySelectorAll('[data-rundown-share]')){
+   const post=posts.find(entry=>entry.id===button.dataset.rundownShare&&entry.visibility==='Public'&&entry.status==='Published');
+   if(post)window.AuroPostActions.bindShare({id:post.id,linkOnly:true},button);
+  }
   root.querySelectorAll('.daily-news-thumb img').forEach(image=>{
    function fallback(){image.hidden=true;image.parentElement.classList.add('is-fallback');}
    if(image.complete&&!image.naturalWidth)fallback();
@@ -45,7 +49,10 @@
    if(seen.has(key))continue;
    seen.add(key);stories.push(post);if(stories.length===3)break;
   }
-  return '<section class="daily-news-rundown" aria-labelledby="daily-news-heading"><h2 id="daily-news-heading">'+(today.length?'Today’s top stories':'Latest top stories')+'</h2><ul>'+stories.map(post=>'<li><a href="/posts/'+post.id+'/">'+storyThumbnail(post)+'<span class="daily-news-summary">'+esc(oneSentence(post))+'</span></a></li>').join('')+'</ul></section>';
+  return '<section class="daily-news-rundown" aria-labelledby="daily-news-heading"><h2 id="daily-news-heading">'+(today.length?'Today’s top stories':'Latest top stories')+'</h2><ul>'+stories.map(post=>{
+   const title=tidy(post.title),summary=oneSentence(post),distinct=summary.replace(/[.!?…]$/,'').toLocaleLowerCase()!==title.replace(/[.!?…]$/,'').toLocaleLowerCase();
+   return '<li><a href="/posts/'+post.id+'/">'+storyThumbnail(post)+'<span class="daily-news-copy"><strong class="daily-news-headline">'+esc(title)+'</strong>'+(distinct?'<span class="daily-news-summary">'+esc(summary)+'</span>':'')+'</span></a><button type="button" class="daily-news-share" data-rundown-share="'+post.id+'" aria-haspopup="dialog" aria-label="Share '+esc(title)+'">Share</button></li>';
+  }).join('')+'</ul></section>';
  }
 
  const newsRows=posts=>posts.map(post=>row({...post,authorUrl:post.source?.website||''})).join('');

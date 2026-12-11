@@ -1,5 +1,5 @@
 // Public share cards contain only a separately approved, immutable metadata snapshot.
-export function createSharePreviews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,loadSource}){
+export function createSharePreviews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,loadSource,automaticPost}){
  const site='https://www.auronet2.com',prefix='share-preview:',end='share-preview;',maxActive=1000,maxImage=300000;
  const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',idPattern=new RegExp('^'+uuid+'$'),codes={post:'p',listing:'l',topic:'t'},kinds={p:'post',l:'listing',t:'topic'};
  const publicPath=new RegExp('^/share/preview/([plt])-('+uuid+')-('+uuid+')/(image[.]jpg)?$');
@@ -52,6 +52,9 @@ export function createSharePreviews({HttpError,json,readBody,exactFields,encrypt
   const params=new URL(request.url).searchParams,input=method==='PUT'?await readBody(request,2048):{kind:params.get('kind'),id:params.get('id')};
   exactFields(input,['kind','id','enabled','confirm','version']);
   const {kind,id}=input;checked(kind,id);
+  if(method==='GET'&&kind==='post'&&params.get('mode')==='automatic'&&automaticPost){
+   return json({automaticPreview:await automaticPost(env,id)},200,safeHeaders);
+  }
   const key=storageKey(kind,id),source=await sourceFor(env,kind,id),canPublish=!!owns(source,user);
   const jpeg=canPublish?await previewJpeg(source):null;
   const candidate=canPublish?{title:source.title,version:await sha256(enc.encode(sourceVersion(source)+(jpeg?await sha256(jpeg):''))),...(jpeg?{imageUrl:source.imageUrl}:{})}:null;

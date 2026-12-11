@@ -198,7 +198,7 @@ const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,
 const memberDirectory=createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
 const localGuide=createLocalGuide({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
-const sharePreviews=createSharePreviews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,loadSource:sharePreviewSource});
+const sharePreviews=createSharePreviews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,loadSource:sharePreviewSource,automaticPost:automaticPostCard});
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
 const storyImportService=createStoryImport({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,recordId,validateDraft,safeLink,encrypt,decrypt,digest,getSource:sourceNewsService.get,audit,managementBackup,notifications:memberNotifications,photos:carouselService});
@@ -214,6 +214,7 @@ const approvedTopicPreviewAssets=new Map([
  ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
  ['/share/ptdc-maze/preview.css','/ptdc-share.css']
 ]);
+const postShareImage=/^\/share\/post-image\/([a-f0-9-]{36})\.jpg$/;
 const publicSharePreview=/^\/share\/preview\/[plt]-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(?:image\.jpg)?$/;
 const ptdcShareKeys=new Set(['topic','message','card','v']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const htmlText=text=>text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -281,6 +282,10 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else{await telegramReplies.receive(request,env,update);response=await telegramContactLink.receive(request,env,update);}
    }
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
+   else if(postShareImage.test(url.pathname)){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    response=await automaticPostImage(env,postShareImage.exec(url.pathname)[1],request.method);
+   }
    else if(publicSharePreview.test(url.pathname)){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
     response=await sharePreviews.publicPage(request,env,url.pathname);
@@ -505,17 +510,22 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    const status=quota?409:error instanceof HttpError?error.status:503;
    if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
-   // Any signed-out post navigation gets a data-free session check. Proxies and mobile browsers may omit or rewrite Fetch Metadata.
-   const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&request.method==='GET'&&/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname)&&assets['/session-resume.html'];
+   // Signed-out links get the reconnect shell. Only current community-wide posts add preview metadata.
+   const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&['GET','HEAD'].includes(request.method)&&/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname)&&assets['/session-resume.html'];
    const sharedChat=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&['GET','HEAD'].includes(request.method)?await approvedChatCard(env,url,assets):null;
    if(sharedChat)response=new Response(sharedChat,{headers:{'content-type':'text/html; charset=utf-8'}});
-   else if(sharedNavigation)response=new Response(unb64(assets['/session-resume.html'].body),{headers:{'content-type':'text/html; charset=utf-8'}});
+   else if(sharedNavigation){
+    const shell=unb64(assets['/session-resume.html'].body);
+    const postMatch=/^\/posts\/([a-f0-9-]{36})\/$/.exec(url.pathname);
+    const card=postMatch?await automaticPostCard(env,postMatch[1]).catch(()=>null):null;
+    response=new Response(card?postCardHtml(decoder.decode(shell),card):shell,{headers:{'content-type':'text/html; charset=utf-8'}});
+   }
    else if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)+(error.code==='SESSION_IDLE_TIMEOUT'?'&reason=idle':'')}});
    else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId,...(error.code==='SESSION_IDLE_TIMEOUT'?{code:error.code}:{})},status,status===429?{'retry-after':'60'}:{});
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
@@ -636,6 +646,48 @@ async function sharePreviewSource(env,kind,id){
  if(!post.ownerId||post.status!=='Published'||post.visibility!=='Public'||!post.title?.trim())return null;
  const path='/posts/'+id+'/',imageUrl=postImages(post).find(image=>typeof image==='string'&&/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(image));
  return {title:post.title,ownerId:post.ownerId,version:String(row.version),path,...(imageUrl?{imageUrl,image:()=>readSharePreviewImage(env,imageUrl.slice(1))}:{})};
+}
+// Only published community-wide records contribute to signed-out post previews.
+const postcardOrigin='https://www.auronet2.com',postcardDefault=postcardOrigin+'/assets/pwa/icon-512.png';
+async function automaticPostSource(env,id){
+ if(!idPattern.test(id||''))return null;
+ const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();
+ if(!row)return null;
+ const post=await decrypt(env,row.payload,'record:content:'+id);
+ const title=typeof post.title==='string'?post.title.replace(/\s+/gu,' ').trim().slice(0,180):'';
+ if(post.status!=='Published'||post.visibility!=='Public'||post.group||!title)return null;
+ const candidates=postImages(post).filter(src=>typeof src==='string'&&/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(src)).slice(0,10).map(src=>src.slice(1));
+ return {title,version:Number(row.version)||1,candidates};
+}
+async function firstPostcardImage(env,candidates){
+ for(const key of candidates){
+  const image=await env.BUCKET.head(key);
+  if(image?.size>=20&&image.size<=1572864)return key;
+ }
+ return null;
+}
+async function automaticPostCard(env,id){
+ const post=await automaticPostSource(env,id);
+ if(!post)return null;
+ const key=await firstPostcardImage(env,post.candidates).catch(()=>null);
+ return {title:post.title,url:postcardOrigin+'/posts/'+id+'/?card=1&v='+post.version,
+  imageUrl:key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+post.version:postcardDefault,
+  hasPostImage:!!key};
+}
+function postCardHtml(shell,card){
+ const title=htmlText(card.title),url=htmlText(card.url),image=htmlText(card.imageUrl);
+ const metadata='<meta property="og:type" content="article"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:type" content="'+(card.hasPostImage?'image/jpeg':'image/png')+'"><meta name="twitter:card" content="'+(card.hasPostImage?'summary_large_image':'summary')+'">';
+ return shell.replace(/<meta property="og:(?:title|image(?::type|:width|:height)?)" content="[^"]*">/g,'').replace('</head>',()=>metadata+'</head>');
+}
+async function automaticPostImage(env,id,method){
+ const notFound=()=>new HttpError(404,'Image not found.');
+ const post=await automaticPostSource(env,id);
+ if(!post)throw notFound();
+ const key=await firstPostcardImage(env,post.candidates),image=key&&await env.BUCKET.get(key);
+ if(!image||image.size<20||image.size>1572864)throw notFound();
+ let jpeg;
+ try{jpeg=carouselService.cleanJpeg(new Uint8Array(await new Response(image.body).arrayBuffer()));}catch{throw notFound();}
+ return new Response(method==='HEAD'?null:jpeg,{headers:{'content-type':'image/jpeg','content-length':String(jpeg.byteLength)}});
 }
 function validatePostMedia(input){
  const supplied=input.images===undefined?(input.image?[input.image]:[]):input.images;

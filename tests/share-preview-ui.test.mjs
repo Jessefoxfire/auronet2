@@ -72,3 +72,16 @@ test('An already approved PTDC share uses the exact working URL without any netw
  assert.deepEqual(h.options().map(n=>n.textContent),['Use generic card']);
  h.options()[0].onclick();assert.equal(h.links.at(-1).url,privateUrl);
 });
+
+test('A community post automatically uses the current headline and image without a mutation or opt-in prompt',async()=>{
+ const url=privateUrl+'?card=1&v=8';
+ const imageUrl=host+'/share/post-image/'+id+'.jpg?v=8';
+ const h=ui(async()=>({automaticPreview:{url,title:'Community headline',imageUrl,hasPostImage:true}}));
+ h.bind();await turns();
+ assert.match(h.calls[0].path,/mode=automatic/);
+ assert.equal(h.calls.length,1);assert.equal(h.calls[0].options,undefined);
+ assert.equal(h.links.at(-1).url,url);
+ assert.equal(h.card().children[0].src,imageUrl);
+ assert.equal(h.card().children[1].children[0].textContent,'Community headline');
+ assert.deepEqual(h.options(),[]);
+});

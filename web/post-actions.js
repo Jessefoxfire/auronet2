@@ -7,13 +7,20 @@
  const shareLink=post=>post.kind==='marketplace-page'?marketURL:post.kind==='marketplace'?marketURL+'?listing='+encodeURIComponent(post.id):'https://www.auronet2.com'+(post.kind==='external-news'?'/news/':'/posts/')+encodeURIComponent(post.id)+'/';
  const localLink=post=>{const url=new URL(shareLink(post));return (window.location?.origin||'https://www.auronet2.com')+url.pathname+url.search+url.hash;};
  const shareText=post=>post.kind==='marketplace'?[post.title,[post.listingKind,post.price].filter(Boolean).join(' · '),post.body,[post.location,post.condition].filter(Boolean).join(' · '),'Shared from Auronet2 Buy / Sell / Donate'].filter(Boolean).join('\n\n'):[post.title,[post.author,post.date].filter(Boolean).join(' · '),post.body,post.video,post.link,'Shared from Auronet2'].filter(Boolean).join('\n\n');
+ function bindShare(post,button){
+  if(!button)return;
+  button.setAttribute('aria-haspopup','dialog');
+  button.onclick=event=>{event?.preventDefault();event?.stopPropagation();openShare(post,button);};
+ }
  const reactionPath=post=>post.kind==='chatroom'?'/api/chatroom/'+encodeURIComponent(post.id)+'/reactions'+(post.topic?'?topic='+encodeURIComponent(post.topic):''):post.kind==='comment'?'/api/posts/'+encodeURIComponent(post.postId)+'/comments/'+encodeURIComponent(post.id)+'/reactions':(post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions';
  function markup(post){return `<section class="post-actions" aria-label="${post.kind==='chatroom'?'Message reactions':'Post reactions and sharing'}"><div><span class="post-actions-label">React</span><div class="post-reactions" role="group" aria-label="Choose your reaction"></div></div>${['comment','chatroom'].includes(post.kind)?'':'<button type="button" class="post-share-button">Share</button>'+(post.kind==='external-news'?'':'<button type="button" class="post-copy-link">Copy story link</button>')}<p class="post-reaction-status" role="status" aria-live="polite">Loading reactions…</p></section>`;}
  function openShare(post,opener){
   const listing=post.kind==='marketplace',market=post.kind==='marketplace-page',linkOnly=market||post.linkOnly===true;
   const subject=market?'Marketplace':listing?'listing':'post',heading=market?'Share Marketplace':'Share this '+subject;
-  const url=shareLink(post),title=market?'AuroNet2 Marketplace':listing?'Auronet2 marketplace listing':'Auronet2 community post';
+  const baseUrl=shareLink(post),title=market?'AuroNet2 Marketplace':listing?'Auronet2 marketplace listing':'Auronet2 community post';
   const kind=listing?'listing':post.kind==='external-news'||market?null:'post';
+  // A new card URL avoids reusing previously cached generic previews in messaging apps.
+  const url=kind==='post'?baseUrl+'?card=1':baseUrl;
   const dialog=document.createElement('dialog');dialog.className='post-share-dialog';dialog.setAttribute('aria-labelledby','post-share-title');
   dialog.innerHTML='<header><h2 id="post-share-title">'+heading+'</h2><button type="button" data-close>Close</button></header>'+
    (linkOnly?'':'<div class="post-share-modes" role="group" aria-label="Share format"><button type="button" data-mode="link">Link</button><button type="button" data-mode="text">Text</button></div>')+
@@ -24,7 +31,7 @@
    const preview=dialog.querySelector('[data-share-preview]');if(preview)preview.hidden=!link;
    field.value=link?shareURL:shareText(post);
    whatsapp.href='https://wa.me/?text='+encodeURIComponent(field.value);whatsapp.setAttribute('aria-label','Share '+subject+' '+mode+' on WhatsApp');
-   telegram.href='https://t.me/share/url?url='+encodeURIComponent(link?shareURL:url)+'&text='+encodeURIComponent(link?'':field.value);telegram.setAttribute('aria-label','Share '+subject+' '+mode+' on Telegram');
+   telegram.href='https://t.me/share/url?url='+encodeURIComponent(link?shareURL:baseUrl)+'&text='+encodeURIComponent(link?'':field.value);telegram.setAttribute('aria-label','Share '+subject+' '+mode+' on Telegram');
    dialog.querySelector('[data-share-hint]').textContent=market?'An approved AuroNet2 account is required to browse Marketplace.':link?(listing?'An approved Auronet2 account is required to view this listing and its contact details.':'An approved Auronet2 account and access to this post are required to open the link.'):(listing?'Shares the title, price, description and location as text. Telegram also includes the member-only listing link.':'Shares the title and full message as text. Recipients can read it without an Auronet2 account. Telegram also includes the post link.');
    copy.textContent=link?'Copy link':'Copy text';dialog.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));message.textContent='';
   };
@@ -36,7 +43,7 @@
  }
  function bindCopy(post,copy,root){if(!copy||!root)return;const status=root.querySelector('.post-reaction-status');if(copy)copy.onclick=async()=>{const url=localLink(post);let field=root.querySelector('.post-story-link');if(!field){field=document.createElement('input');field.className='post-story-link';field.readOnly=true;field.setAttribute('aria-label','Story link');root.append(field);}field.value=url;field.focus();field.select?.();status.textContent='Story link ready. Copy the selected address and paste it into another story.';try{await Promise.race([navigator.clipboard.writeText(url),new Promise((resolve,reject)=>setTimeout(()=>reject(Error('Clipboard unavailable')),1500))]);status.textContent='Story link copied. Paste it into another story.';}catch{status.textContent='Copy the selected story link and paste it into another story.';}};}
  async function bind(post,root,initialState){
-  if(!root)return;const isPost=!['external-news','comment','chatroom'].includes(post.kind);if(isPost&&!root.id)root.id='reactions';const share=root.querySelector('.post-share-button');if(share)share.onclick=()=>openShare(post,share);
+  if(!root)return;const isPost=!['external-news','comment','chatroom'].includes(post.kind);if(isPost&&!root.id)root.id='reactions';const share=root.querySelector('.post-share-button');bindShare(post,share);
   const group=root.querySelector('.post-reactions'),status=root.querySelector('.post-reaction-status');bindCopy(post,root.querySelector('.post-copy-link'),root);let state=initialState||{counts:{},mine:null},loaded=!!initialState,busy=false,confirmed=state,desired=state.mine,revision=0,dismiss=null,picker=null,opener=null;
   const variants=(base,hasTones)=>hasTones?tones.map(t=>base+t):[base];
   function closePicker(){if(picker){picker.remove();picker=null;}if(opener)opener.setAttribute('aria-expanded','false');if(dismiss){document.removeEventListener('pointerdown',dismiss);dismiss=null;}}
@@ -83,5 +90,5 @@
   }
   try{const result=await window.AuroSecurity.request(reactionPath(post));if(!root.isConnected)return;state=result;confirmed=result;desired=result.mine;if(isPost)window.updatePostActivity?.(post.id,{reactionCount:Object.values(result.counts||{}).reduce((n,count)=>n+Number(count||0),0)});loaded=true;for(const [base,,hasTones] of choices)if(hasTones&&variants(base,true).includes(state.mine))preferredTone=state.mine.slice(base.length);status.textContent='';draw();if(isPost&&location.hash==='#reactions')root.scrollIntoView({block:'start'});}catch(error){if(root.isConnected)status.textContent=error.message;}
  }
- window.AuroPostActions={markup,bind,bindCopy,localLink,shareLink,shareText,openShare};
+ window.AuroPostActions={markup,bind,bindCopy,bindShare,localLink,shareLink,shareText,openShare};
 })();

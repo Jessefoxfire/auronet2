@@ -24,6 +24,19 @@
    return url.href;
   }catch{return '';}
  }
+ function automaticCard(entry,id){
+  try{
+   if(!entry||!validTitle(entry.title)||!uuid.test(id||''))return null;
+   const url=new URL(entry.url,site);
+   if(url.origin!==site||url.pathname!=='/posts/'+id+'/'||!/^\?card=1&v=\d+$/.test(url.search)||url.hash||url.username||url.password)return null;
+   const image=new URL(entry.imageUrl,site);
+   if(image.origin!==site||image.hash||image.username||image.password||!(
+     entry.hasPostImage===true&&image.pathname==='/share/post-image/'+id+'.jpg'&&image.search==='?v='+url.searchParams.get('v')
+     ||entry.hasPostImage===false&&image.pathname==='/assets/pwa/icon-512.png'&&!image.search
+   ))return null;
+   return {url:url.href,title:entry.title,imageUrl:image.href};
+  }catch{return null;}
+ }
  function cardData(entry){
   const url=entry&&publicLink(entry.url);
   return url&&validTitle(entry.title)?{url,title:entry.title,imageUrl:imageLink(entry.imageUrl)}:null;
@@ -39,12 +52,12 @@
   root.append(caption,card,controls,status);container.append(root);
   const known=cardData(approved);
   const canLookup=!known&&['post','listing','topic'].includes(kind)&&uuid.test(id||'');
-  let published=known,candidate=null,author=false,publicChoice=!!known,review=false,busy=false;
+  let automatic=null,published=known,candidate=null,author=false,publicChoice=!!known,review=false,busy=false;
   let destroyed=false,lastSignal='',generation=0,currentImage='',loadedImage='',imageError='';
-  const urlQuery=api+'?'+new URLSearchParams({kind:kind||'',id:id||''});
+  const urlQuery=api+'?'+new URLSearchParams({kind:kind||'',id:id||'',...(kind==='post'?{mode:'automatic'}:{})});
   const describe=(value)=>{status.textContent=value;};
   function paint(){
-   const active=publicChoice&&published;
+   const active=automatic||(publicChoice&&published);
    const shown=review&&candidate?candidate:active;
    title.textContent=shown?.title||'Sign in | AuroNet2';
    image.hidden=!!shown&&!shown.imageUrl;
@@ -60,7 +73,9 @@
    card.classList.toggle('has-artwork',!!shown?.imageUrl);
    caption.textContent=review?'Preview before publishing':'Link preview';
    controls.replaceChildren();
-   if(review){
+   if(automatic){
+    controls.append(create('p','share-card-note','Anyone with this link can see the headline and preview image. Sign-in is still required to read the full post.'));
+   }else if(review){
     const question=create('p','share-card-note','Make this title and image visible to anyone with the link? The content still requires sign-in.');
     if(!candidate.imageUrl)question.textContent='No image is available for this card. Make the title visible to anyone with the link? The content still requires sign-in.';
     const yes=button('Yes, show preview',()=>save(true)),no=button('No, keep it private',()=>{review=false;publicChoice=false;describe('Generic preview selected.');paint();controls.querySelector('button')?.focus();});
@@ -84,6 +99,7 @@
    if(item.url!==lastSignal){lastSignal=item.url;onLink(item);}
   }
   function apply(data){
+   automatic=kind==='post'?automaticCard(data?.automaticPreview,id):null;
    author=data?.canPublish===true;
    candidate=author&&validTitle(data?.candidate?.title)&&typeof data.candidate.version==='string'&&data.candidate.version?{title:data.candidate.title,imageUrl:imageLink(data.candidate.imageUrl),version:data.candidate.version}:null;
    published=cardData(data?.preview);

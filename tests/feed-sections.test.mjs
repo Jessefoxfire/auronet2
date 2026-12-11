@@ -79,3 +79,14 @@ test('Daily news thumbnails prefer a supplied photo and use relevant generic art
  assert.match(output,/is-fallback" data-thumbnail-theme="music"/);
  assert.match(fs.readFileSync('web/community-news.css','utf8'),/daily-news-illustrations-v1\.webp/);
 });
+
+test('The top-story headline opens the article and the separate Share button opens sharing for the same post',()=>{
+ const {story,time,render}=todayFeed(),post=story(1),html=render([post],time),callbacks=[];
+ assert.match(html,/<strong class="daily-news-headline">Headline 1<\/strong>/);
+ assert.match(html,/<\/a><button type="button" class="daily-news-share"/);
+ const context={window:{AuroPostActions:{bindShare:(...args)=>callbacks.push(args)}}};
+ vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
+ const button={dataset:{rundownShare:post.id}},root={querySelectorAll:sel=>sel==='[data-rundown-share]'?[button]:[]};
+ context.window.AuroCommunityNews.bindRundown(root,[post]);
+ assert.equal(callbacks[0][0].id,post.id);assert.equal(callbacks[0][0].linkOnly,true);assert.equal(callbacks[0][1],button);
+});

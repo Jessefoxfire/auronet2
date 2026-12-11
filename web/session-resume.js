@@ -1,4 +1,4 @@
-/* This public shell contains no post data and grants no account access. */
+/* This public shell grants no account access. A public card may contain a community-wide headline and preview image. */
 (() => {
  const message=document.querySelector('[data-resume-message]'),retry=document.querySelector('[data-resume-retry]'),open=document.querySelector('[data-resume-open]'),returnTo=location.pathname+location.search;
  async function resume(){retry.hidden=true;open.hidden=true;message.textContent='Reconnecting with your existing Auronet2 session.';

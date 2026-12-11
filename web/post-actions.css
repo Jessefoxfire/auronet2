@@ -12,3 +12,5 @@
 .post-copy-link{min-height:40px;padding:8px 12px;border:1px solid #cbdcd2;border-radius:8px;background:#f6faf7;color:#426b56;font:inherit;font-size:14px;cursor:pointer}.post-copy-link:hover{background:#eaf4ed}.intra-story-link{color:#47759c;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}.external-news-admin [data-edit-news]{border-color:#c8dace;background:#f0f7f2;color:#426b56}.external-news-admin [data-edit-news]:hover{background:#e7f2eb}
 .post-story-link{flex-basis:100%;width:100%;min-width:0;padding:10px 12px;border:1px solid #cbdcd2;border-radius:8px;background:#f7fbf8;color:#426650;font:inherit;font-size:14px}
 .intra-story-link{display:inline-block;max-width:100%;vertical-align:bottom}
+
+.post-quick-share{display:flex;justify-content:flex-end;margin:0 0 .65rem}.post-quick-share .daily-news-share{margin:0}
