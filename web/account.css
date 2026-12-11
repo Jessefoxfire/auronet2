@@ -70,10 +70,18 @@
 .unified-search-filters{display:flex;flex-wrap:wrap;gap:6px;margin:.7rem 0 .25rem}
 .search-dialog .unified-search-filters button,.search-dialog .unified-result-share,.search-dialog .unified-result-message{min-height:44px;border:1px solid #c7d5e5;background:#f4f7fc;color:#244c78;font-size:.875rem;font-weight:650;white-space:nowrap;padding:.35rem .65rem;border-radius:10px}
 .search-dialog .unified-search-filters button[aria-pressed="true"]{color:#fff;background:#3454a2;border-color:#3454a2}
-.search-dialog .unified-result-message{color:#fff;background:#3454a2;border-color:#3454a2}
+.search-dialog .unified-result-share,.search-dialog .unified-result-message{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;cursor:pointer}
+.search-dialog .unified-result-share{color:#fff;background:#28599d;border-color:#28599d}
+.search-dialog .unified-result-message{color:#fff;background:#176a43;border-color:#176a43}
+.search-dialog .unified-result-share:hover{background:#1c467e;border-color:#1c467e}
+.search-dialog .unified-result-message:hover{background:#105535;border-color:#105535}
+/* Decorative CSS icons leave the button text intact for live sharing feedback. */
+.search-dialog .unified-result-share::before,.search-dialog .unified-result-message::before{content:"";width:1rem;height:1rem;flex:0 0 1rem;background-color:currentColor;mask-repeat:no-repeat;mask-position:center;mask-size:contain}
+.search-dialog .unified-result-share::before{mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='m8.7 10.5 6.6-3.8m-6.6 6.8 6.6 3.8'/%3E%3Ccircle cx='6' cy='12' r='3'/%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3C/svg%3E")}
+.search-dialog .unified-result-message::before{mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.7-4.3A8.5 8.5 0 1 1 21 11.5Z'/%3E%3Cpath d='M9 11.5h7'/%3E%3C/svg%3E")}
 .search-dialog .unified-search-filters button:focus-visible,.search-dialog .unified-result-share:focus-visible,.search-dialog .unified-result-message:focus-visible{outline:2px solid #3454a2;outline-offset:2px}
 .search-dialog .unified-search-status{font-size:.9rem;color:#465e78;min-height:1.35rem;margin:.55rem 0}
-.search-dialog .unified-search-results{display:grid;gap:.85rem;max-height:min(50vh,28rem);overflow:auto;overscroll-behavior:contain}
+.search-dialog .unified-search-results{display:grid;gap:.85rem;max-height:min(50vh,28rem);overflow:auto;overscroll-behavior:contain;padding-inline-end:.75rem;padding-block:.125rem .25rem;scrollbar-gutter:stable}
 .unified-search-section{border-top:1px solid #dde7ef;padding-top:.5rem}
 .unified-search-section h3{font-size:.95rem;color:#385875;margin:0 0 .35rem}
 .unified-search-section ul{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
