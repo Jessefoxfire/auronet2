@@ -207,6 +207,7 @@ const newsSyncMcp=createNewsSync({emailStories,newsletterReader:newsletterPdf,no
 const publicApiPaths = new Set(['/api/session','/api/events','/api/content','/api/site-copy','/api/carousel']);
 // Installation assets contain no membership or community data.
 const emailBrandAssets=new Set(['/assets/email/auronet2-wordmark-white.png']);
+const buttonFeedbackAssets=new Set(['/button-feedback.css','/button-feedback.js']);
 // Only the expressly approved PTDC headline and fixed artwork are public.
 // Never add an uploaded cover or discussion content to this allowlist.
 const approvedTopicPreviewAssets=new Map([
@@ -314,7 +315,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      response=new Response(content,{headers:{'content-type':asset.type}});
     }
    }
-   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
+   else if(['GET','HEAD'].includes(request.method)&&(pwaAssets.has(url.pathname)||emailBrandAssets.has(url.pathname)||buttonFeedbackAssets.has(url.pathname)||!publicAccess&&(/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)||['/session-resume.js','/session-idle.js','/session-idle.css','/styles.css','/navigation.css','/account.css','/mobile.css','/security-client.js','/account.js','/member-contact.js','/join-survey.js','/join-survey.css','/auth-page.js','/assets/auronet2-white-wordmark-v2.png','/assets/auronet2-favicon.svg'].includes(url.pathname)))){
     const target=/^\/(?:sign-in|create-account|forgot-password|account-action|account)\/?$/.test(url.pathname)?'/auth-shell.html':url.pathname;
     const asset=assets[target];if(!asset)throw new HttpError(404,'Not found.');let bytes=unb64(asset.body);
     if(asset.type.startsWith('text/html')){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));bytes=encoder.encode(appShellHtml(decoder.decode(bytes),url).replace(/<script\b/g,`<script nonce="${nonce}"`));}
@@ -700,7 +701,7 @@ function postCardHtml(shell,card){
 function postCardPage(id,card){
  const title=htmlText(card.title),image=htmlText(card.imageUrl),url=htmlText(card.url);
  const whatsapp='https://wa.me/?text='+encodeURIComponent(card.url);
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" href="'+htmlText(whatsapp)+'" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsapp)+'" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
 }
 async function automaticPostImage(env,id,method){
  const notFound=()=>new HttpError(404,'Image not found.');

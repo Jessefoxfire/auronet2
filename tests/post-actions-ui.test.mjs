@@ -111,3 +111,16 @@ test('A standalone post Share button opens the dialog and prevents navigation',(
  assert.equal(h.context.document.body.children[0].open,true);
  assert.equal(h.context.document.body.children[0].querySelector('textarea').value,actions.shareLink(h.post)+'?card=1');
 });
+
+test('Copy and Share report a confirmed result, including copy fallback, without pretending to share on failure',async()=>{
+ const h=ui(),states=[];
+ h.context.window.AuroButtonFeedback={show:(button,state,label)=>states.push({button,state,label}),clear:(button)=>states.push({button,state:'clear'})};
+ h.context.window.AuroPostActions.openShare(h.post);
+ const dialog=h.context.document.body.children[0],copy=dialog.querySelector('[data-copy]'),share=dialog.querySelector('[data-share]');
+ await copy.onclick();assert.equal(states.at(-1).label,'Copied!');assert.equal(states.at(-1).button,copy);
+ await share.onclick();assert.equal(states.at(-1).label,'Shared!');assert.equal(states.at(-1).button,share);
+ delete h.context.navigator.share;await share.onclick();assert.equal(states.at(-1).label,'Copied!');assert.equal(states.at(-1).button,share);
+ h.context.navigator.clipboard.writeText=async()=>{throw Error('blocked');};
+ await copy.onclick();assert.equal(states.at(-1).state,'error');assert.equal(states.at(-1).label,'Copy manually');
+ assert.match(dialog.html,/data-button-handoff="Opening WhatsApp…"/);
+});

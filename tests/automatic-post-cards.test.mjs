@@ -38,7 +38,7 @@ test('An old and a fresh community-wide post link both return the current escape
  assert.equal(composer.searchParams.get('text'),site+landing+'?v=2');
  assert.equal(composer.searchParams.has('phone'),false);
  assert.match(preview,/readonly value="https:\/\/www\.auronet2\.com\/share\/post\//);
- assert.doesNotMatch(preview,/<script|Isolated member-only|Keep this post body|another-member|private\.pdf/);
+ assert.doesNotMatch(preview.replace('<script src="/button-feedback.js" defer></script>',''),/<script|Isolated member-only|Keep this post body|another-member|private\.pdf/);
  assert.equal((await f.read(landing,'HEAD')).status,200);
 });
 test('Missing photos use a topic illustration with the real title; private, grouped, archived and unknown posts stay generic',async t=>{

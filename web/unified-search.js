@@ -121,8 +121,13 @@
      event?.preventDefault();event?.stopPropagation();
      if(item.listingId&&window.AuroPostActions?.openShare)return window.AuroPostActions.openShare({kind:'marketplace',id:item.listingId,linkOnly:true},share);
      if(item.postId&&window.AuroPostActions?.openShare)return window.AuroPostActions.openShare({id:item.postId,linkOnly:true},share);
+     const feedbackAPI=window.AuroButtonFeedback;
+     if(share.getAttribute?.('aria-busy')==='true')return;
+     feedbackAPI?.show(share,'pending',typeof navigator.share==='function'?'Sharing…':'Copying…');
      const out=await shareResult(item.href,location.origin,navigator);
-     if(!out||rev!==run)return;
+     if(!out||rev!==run){feedbackAPI?.clear(share);return;}
+     if(out.url)feedbackAPI?.show(share,'error','Copy manually');
+     else feedbackAPI?.show(share,'success',out.message==='Link shared.'?'Shared!':'Copied!');
      let feedback=li.querySelector('.unified-share-feedback');
      if(!feedback){feedback=add(li,null,'div');feedback.className='unified-share-feedback';}
      feedback.replaceChildren();

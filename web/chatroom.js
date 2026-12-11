@@ -540,8 +540,24 @@
    const note=make('p',approved?'Share the topic with its headline and image. Only members can read the discussion.':'Only approved AuroNet2 members can open the discussion. Your message text is not included in the link.');
    dialog.append(head,note,label,actions,feedback);
    close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{cardBinding?.destroy();dialog.remove();if(opener.isConnected)opener.focus();},{once:true});
-   copy.onclick=async()=>{try{await navigator.clipboard.writeText(selectedLink);feedback.textContent='Link copied.';}catch{value.focus();value.select();feedback.textContent='Copy the selected link.';}};
-   share.onclick=async()=>{if(!navigator.share){await copy.onclick();return;}try{await navigator.share({url:selectedLink});feedback.textContent='Link shared.';}catch(error){if(error.name!=='AbortError')feedback.textContent='Use Copy link to share the link.';}};
+   const show=(control,state,label)=>window.AuroButtonFeedback?.show(control,state,label);
+   let busyShare=false;
+   async function copyTopic(control){
+    if(busyShare)return;
+    busyShare=true;show(control,'pending','Copying…');
+    try{await navigator.clipboard.writeText(selectedLink);show(control,'success','Copied!');feedback.textContent='Link copied.';}
+    catch{show(control,'error','Copy manually');value.focus();value.select();feedback.textContent='Copy the selected link.';}
+    finally{busyShare=false;}
+   }
+   copy.onclick=()=>copyTopic(copy);
+   share.onclick=async()=>{
+    if(busyShare)return;
+    if(!navigator.share)return copyTopic(share);
+    busyShare=true;show(share,'pending','Sharing…');
+    try{await navigator.share({url:selectedLink});show(share,'success','Shared!');feedback.textContent='Link shared.';}
+    catch(error){if(error.name==='AbortError')window.AuroButtonFeedback?.clear(share);else{show(share,'error','Use Copy link');feedback.textContent='Use Copy link to share the link.';}}
+    finally{busyShare=false;}
+   };
    document.body.append(dialog);dialog.showModal();copy.focus();
    if(scope&&window.AuroSharePreview?.bind){
     const card=make('div');dialog.insertBefore(card,label);

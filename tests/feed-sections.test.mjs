@@ -103,8 +103,12 @@ test('Published news places its photo or Top Stories illustration above story co
  const shot={...base,image:first,images:[first,second],imageAlt:'Textured fabric',imageCredit:'Craft collective'};
  const selected=render(shot);assert.ok(selected.markup.includes(first));assert.match(selected.markup,/Textured fabric|Craft collective/);
  assert.deepEqual(Array.from(selected.rest.images),[second]);assert.equal(selected.rest.image,'');assert.equal(shot.images.length,2);
- assert.equal(render({...shot,emailStory:true}).markup,'');
+ const email=render({...shot,emailStory:true});assert.ok(email.markup.includes(first));assert.equal(email.rest.image,'');assert.deepEqual(Array.from(email.rest.images),[second]);
  assert.equal(render({...base,visibility:'Private'}).markup,'');
  assert.equal(render({...base,group:'garden'}).markup,'');
- const nav=fs.readFileSync('web/navigation.js','utf8');assert.match(nav,/visual\.markup\}\$\{selected\?\.emailStory/);
+ const nav=fs.readFileSync('web/navigation.js','utf8');
+ const detail=nav.split('<article class="reference-document post-detail">')[1].split('</article>')[0];
+ assert.ok(detail.startsWith('${visual.markup}'));
+ assert.ok(detail.indexOf('${byline}')<detail.indexOf('articleMarkup(visual.rest'));
+ assert.match(nav,/post-detail-byline.*sourceMarkup\(selected\.source,\{compact:true\}\).*post-detail-date/);
 });

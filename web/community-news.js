@@ -32,7 +32,7 @@
  }
  function articleVisual(post){
   const none={markup:'',rest:post};
-  if(!post||!['News','Announcement'].includes(post.type)||post.visibility!=='Public'||post.group||post.status!=='Published'||post.emailStory&&post.image)return none;
+  if(!post||!['News','Announcement'].includes(post.type)||post.visibility!=='Public'||post.group||post.status!=='Published')return none;
   const photos=Array.isArray(post.images)&&post.images.length?post.images:post.image?[post.image]:[];
   const cover=photos[0];
   if(cover&&!(typeof cover==='string'&&suppliedThumb.test(cover)))return none;
@@ -70,7 +70,7 @@
  }
 
  const newsRows=posts=>posts.map(post=>row({...post,authorUrl:post.source?.website||''})).join('');
- function sourceMarkup(source){return `<div class="news-source-profile">${source.image?`<img src="${esc(source.image)}" alt="" width="44" height="44">`:`<span class="news-source-initial" aria-hidden="true">${esc(source.name.slice(0,1).toUpperCase())}</span>`}<div>${source.website?`<a href="${esc(source.website)}" target="_blank" rel="noopener noreferrer" data-external>${esc(source.name)}</a>`:`<strong class="news-source-name">${esc(source.name)}</strong>`}<p>${esc(source.description)}</p></div></div>`;}
+ function sourceMarkup(source,{compact=false}={}){return `<div class="news-source-profile">${source.image?`<img src="${esc(source.image)}" alt="" width="44" height="44">`:`<span class="news-source-initial" aria-hidden="true">${esc(source.name.slice(0,1).toUpperCase())}</span>`}<div>${source.website?`<a href="${esc(source.website)}" target="_blank" rel="noopener noreferrer" data-external>${esc(source.name)}</a>`:`<strong class="news-source-name">${esc(source.name)}</strong>`}${!compact&&source.description?'<p>'+esc(source.description)+'</p>':''}</div></div>`;}
  function markup(posts){return `<section class="community-news" data-community-news aria-labelledby="community-news-heading"><header><div><span class="eyebrow">FROM OUR COMMUNITY SOURCES</span><h2 id="community-news-heading">News &amp; Announcements</h2></div>${admin()?'<div class="community-news-tools"><button type="button" data-news-sources>Sources</button><button type="button" data-post-news>Post news</button><a href="/admin/paste-publish/?type=News">Paste &amp; publish</a>'+(window.AuroSecurity.session?.isOwner?'<a href="/admin/email-stories/">Suggested stories</a>':'')+'</div>':''}</header>${posts.length?'<div class="posts-list community-news-list" id="community-news-list">'+newsRows(posts.slice(0,pageSize))+'</div>':'<p class="community-news-empty">No news or announcements published yet.'+(admin()?' Create a source, then post your first update.':'')+'</p>'}<div class="list-footer community-news-footer"><span data-news-pagination-status role="status">${posts.length?`Showing ${Math.min(pageSize,posts.length)} of ${posts.length} posts`:''}</span><div class="community-news-list-actions">${posts.length>pageSize?'<button type="button" class="show-more" data-previous-news aria-controls="community-news-list">Show Previous Posts</button>':''}<button type="button" class="show-more" data-open-unified-search data-search-start-filter="posts" aria-haspopup="dialog">Search Posts</button></div></div></section>`;}
  function bind(root,posts=[]){
   root.querySelector('[data-news-sources]')?.addEventListener('click',()=>openSources());

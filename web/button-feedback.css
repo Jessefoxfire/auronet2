@@ -1,0 +1,20 @@
+:where(button,[role=button],input[type=button],input[type=submit],a.local-action,a[data-button-handoff]):not(:disabled):not([aria-disabled=true]):is(:active,[data-button-pressed]){
+ outline:2px solid #5282a2;outline-offset:2px;filter:brightness(.92)
+}
+:where(button,[role=button],a.local-action)[aria-pressed=true],:where(button,[role=button])[aria-expanded=true]{
+ box-shadow:inset 0 0 0 2px #315f5380
+}
+:is(button,[role=button],a,input)[data-button-feedback=success],:is(button,[role=button],a,input)[data-button-label-state=success]:not([data-button-feedback]){
+ background-color:#176a43!important;border-color:#176a43!important;color:#fff!important;opacity:1!important;filter:none
+}
+:is(button,[role=button],a,input)[data-button-feedback=pending],:is(button,[role=button],a,input)[data-button-label-state=pending]:not([data-button-feedback]){
+ background-color:#dceaf5!important;border-color:#afc9df!important;color:#234e6f!important;opacity:1!important;cursor:wait;filter:none
+}
+:is(button,[role=button],a,input)[data-button-feedback=handoff]{
+ background-color:#dceaf5!important;border-color:#afc9df!important;color:#234e6f!important;opacity:1!important;filter:none
+}
+:is(button,[role=button],a,input)[data-button-feedback=error]{
+ background-color:#f9e8d4!important;border-color:#dfaf70!important;color:#653d08!important;opacity:1!important;filter:none
+}
+.button-feedback-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(prefers-reduced-motion:reduce){[data-button-pressed],[data-button-feedback],[data-button-label-state]{transition:none!important}}

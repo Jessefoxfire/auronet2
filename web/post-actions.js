@@ -24,8 +24,9 @@
   const dialog=document.createElement('dialog');dialog.className='post-share-dialog';dialog.setAttribute('aria-labelledby','post-share-title');
   dialog.innerHTML='<header><h2 id="post-share-title">'+heading+'</h2><button type="button" data-close>Close</button></header>'+
    (linkOnly?'':'<div class="post-share-modes" role="group" aria-label="Share format"><button type="button" data-mode="link">Link</button><button type="button" data-mode="text">Text</button></div>')+
-   (kind?'<div data-share-preview></div>':'')+'<p data-share-hint></p><label>Ready to share<textarea readonly rows="'+(linkOnly?'2':'6')+'" spellcheck="false"></textarea></label><div class="post-share-actions"><button type="button" data-share>Share</button><button type="button" data-copy>Copy link</button><a class="post-whatsapp-share" data-whatsapp data-external target="_blank" rel="noopener noreferrer">Share on WhatsApp</a><a class="post-telegram-share" data-telegram data-external target="_blank" rel="noopener noreferrer">Telegram</a></div><p role="status" aria-live="polite"></p>';
-  document.body.append(dialog);let mode='link',shareURL=url,activePreviewTitle=null,previewBinding;const field=dialog.querySelector('textarea'),message=dialog.querySelector('[role=status]'),copy=dialog.querySelector('[data-copy]'),whatsapp=dialog.querySelector('[data-whatsapp]'),telegram=dialog.querySelector('[data-telegram]');
+   (kind?'<div data-share-preview></div>':'')+'<p data-share-hint></p><label>Ready to share<textarea readonly rows="'+(linkOnly?'2':'6')+'" spellcheck="false"></textarea></label><div class="post-share-actions"><button type="button" data-share>Share</button><button type="button" data-copy>Copy link</button><a class="post-whatsapp-share" data-whatsapp data-button-handoff="Opening WhatsApp…" data-external target="_blank" rel="noopener noreferrer">Share on WhatsApp</a><a class="post-telegram-share" data-telegram data-button-handoff="Opening Telegram…" data-external target="_blank" rel="noopener noreferrer">Telegram</a></div><p role="status" aria-live="polite"></p>';
+  document.body.append(dialog);let mode='link',shareURL=url,activePreviewTitle=null,previewBinding;const field=dialog.querySelector('textarea'),message=dialog.querySelector('[role=status]'),copy=dialog.querySelector('[data-copy]'),native=dialog.querySelector('[data-share]'),whatsapp=dialog.querySelector('[data-whatsapp]'),telegram=dialog.querySelector('[data-telegram]');
+  const show=(button,state,label)=>window.AuroButtonFeedback?.show(button,state,label);let copying=false,sharing=false;
   const update=()=>{
    const link=mode==='link';
    const preview=dialog.querySelector('[data-share-preview]');if(preview)preview.hidden=!link;
@@ -36,12 +37,27 @@
    copy.textContent=link?'Copy link':'Copy text';dialog.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));message.textContent='';
   };
   if(!linkOnly)dialog.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;update();});
-  copy.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);message.textContent=mode==='link'?'Link copied.':listing?'Listing text copied.':'Post text copied.';}catch{field.focus();field.select();message.textContent='Select and copy the text above.';}};
-  dialog.querySelector('[data-share]').onclick=async()=>{if(!navigator.share){await copy.onclick();return;}try{await navigator.share(mode==='link'?{title:activePreviewTitle||title,url:shareURL}:{title:post.title||title,text:shareText(post)});message.textContent='Shared.';}catch(error){if(error.name!=='AbortError')message.textContent='Sharing is unavailable here. Use '+(mode==='link'?'Copy link.':'Copy text.');}};
+  async function copyReady(control){
+   if(copying)return;
+   const copyMode=mode,value=field.value;
+   copying=true;show(control,'pending','Copying…');
+   try{await navigator.clipboard.writeText(value);show(control,'success','Copied!');message.textContent=copyMode==='link'?'Link copied.':listing?'Listing text copied.':'Post text copied.';}
+   catch{show(control,'error','Copy manually');field.focus();field.select?.();message.textContent='Select and copy the text above.';}
+   finally{copying=false;}
+  }
+  copy.onclick=()=>copyReady(copy);
+  native.onclick=async()=>{
+   if(sharing)return;
+   if(!navigator.share)return copyReady(native);
+   sharing=true;show(native,'pending','Sharing…');
+   try{await navigator.share(mode==='link'?{title:activePreviewTitle||title,url:shareURL}:{title:post.title||title,text:shareText(post)});show(native,'success','Shared!');message.textContent='Shared.';}
+   catch(error){if(error.name==='AbortError'){window.AuroButtonFeedback?.clear(native);}else{show(native,'error','Use Copy');message.textContent='Sharing is unavailable here. Use '+(mode==='link'?'Copy link.':'Copy text.');}}
+   finally{sharing=false;}
+  };
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{previewBinding?.destroy();dialog.remove();if(opener?.isConnected)opener.focus();},{once:true});update();dialog.showModal();
   if(kind)previewBinding=window.AuroSharePreview?.bind(dialog.querySelector('[data-share-preview]'),{kind,id:post.id,privateUrl:url,enabled:()=>mode==='link',onLink(next){shareURL=next.url;activePreviewTitle=next.title;update();}});
  }
- function bindCopy(post,copy,root){if(!copy||!root)return;const status=root.querySelector('.post-reaction-status');if(copy)copy.onclick=async()=>{const url=localLink(post);let field=root.querySelector('.post-story-link');if(!field){field=document.createElement('input');field.className='post-story-link';field.readOnly=true;field.setAttribute('aria-label','Story link');root.append(field);}field.value=url;field.focus();field.select?.();status.textContent='Story link ready. Copy the selected address and paste it into another story.';try{await Promise.race([navigator.clipboard.writeText(url),new Promise((resolve,reject)=>setTimeout(()=>reject(Error('Clipboard unavailable')),1500))]);status.textContent='Story link copied. Paste it into another story.';}catch{status.textContent='Copy the selected story link and paste it into another story.';}};}
+ function bindCopy(post,copy,root){if(!copy||!root)return;const status=root.querySelector('.post-reaction-status');if(copy)copy.onclick=async()=>{const url=localLink(post);let field=root.querySelector('.post-story-link');if(!field){field=document.createElement('input');field.className='post-story-link';field.readOnly=true;field.setAttribute('aria-label','Story link');root.append(field);}field.value=url;field.focus();field.select?.();status.textContent='Story link ready. Copy the selected address and paste it into another story.';try{await Promise.race([navigator.clipboard.writeText(url),new Promise((resolve,reject)=>setTimeout(()=>reject(Error('Clipboard unavailable')),1500))]);window.AuroButtonFeedback?.show(copy,'success','Copied!');status.textContent='Story link copied. Paste it into another story.';}catch{window.AuroButtonFeedback?.show(copy,'error','Copy manually');status.textContent='Copy the selected story link and paste it into another story.';}};}
  async function bind(post,root,initialState){
   if(!root)return;const isPost=!['external-news','comment','chatroom'].includes(post.kind);if(isPost&&!root.id)root.id='reactions';const share=root.querySelector('.post-share-button');bindShare(post,share);
   const group=root.querySelector('.post-reactions'),status=root.querySelector('.post-reaction-status');bindCopy(post,root.querySelector('.post-copy-link'),root);let state=initialState||{counts:{},mine:null},loaded=!!initialState,busy=false,confirmed=state,desired=state.mine,revision=0,dismiss=null,picker=null,opener=null;
