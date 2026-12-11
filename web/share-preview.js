@@ -28,13 +28,13 @@
   try{
    if(!entry||!validTitle(entry.title)||!uuid.test(id||''))return null;
    const url=new URL(entry.url,site);
-   if(url.origin!==site||url.pathname!=='/posts/'+id+'/'||!/^\?card=1&v=\d+$/.test(url.search)||url.hash||url.username||url.password)return null;
+   if(url.origin!==site||url.pathname!=='/share/post/'+id+'/'||!/^\?v=\d+$/.test(url.search)||url.hash||url.username||url.password)return null;
    const image=new URL(entry.imageUrl,site);
    if(image.origin!==site||image.hash||image.username||image.password||!(
      entry.hasPostImage===true&&image.pathname==='/share/post-image/'+id+'.jpg'&&image.search==='?v='+url.searchParams.get('v')
-     ||entry.hasPostImage===false&&image.pathname==='/assets/pwa/icon-512.png'&&!image.search
+     ||entry.hasPostImage===false&&/^\/share\/illustrations\/(arts|power|music|general)\.jpg$/.test(image.pathname)&&!image.search
    ))return null;
-   return {url:url.href,title:entry.title,imageUrl:image.href};
+   return {url:url.href,title:entry.title,imageUrl:image.href,hasPostImage:entry.hasPostImage};
   }catch{return null;}
  }
  function cardData(entry){
@@ -54,7 +54,7 @@
   const canLookup=!known&&['post','listing','topic'].includes(kind)&&uuid.test(id||'');
   let automatic=null,published=known,candidate=null,author=false,publicChoice=!!known,review=false,busy=false;
   let destroyed=false,lastSignal='',generation=0,currentImage='',loadedImage='',imageError='';
-  const urlQuery=api+'?'+new URLSearchParams({kind:kind||'',id:id||'',...(kind==='post'?{mode:'automatic'}:{})});
+  const urlQuery=api+'?'+new URLSearchParams({kind:kind||'',id:id||'',...(kind==='post'?{mode:'landing'}:{})});
   const describe=(value)=>{status.textContent=value;};
   function paint(){
    const active=automatic||(publicChoice&&published);
@@ -74,7 +74,7 @@
    caption.textContent=review?'Preview before publishing':'Link preview';
    controls.replaceChildren();
    if(automatic){
-    controls.append(create('p','share-card-note','Anyone with this link can see the headline and preview image. Sign-in is still required to read the full post.'));
+    controls.append(create('p','share-card-note',automatic.hasPostImage?'Anyone with this link can see the headline and photo. Sign-in is still required to read the full post.':'This post has no attached photo, so the card uses an illustration. Sign-in is still required to read the full post.'));
    }else if(review){
     const question=create('p','share-card-note','Make this title and image visible to anyone with the link? The content still requires sign-in.');
     if(!candidate.imageUrl)question.textContent='No image is available for this card. Make the title visible to anyone with the link? The content still requires sign-in.';

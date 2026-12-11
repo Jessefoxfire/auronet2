@@ -214,6 +214,8 @@ const approvedTopicPreviewAssets=new Map([
  ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
  ['/share/ptdc-maze/preview.css','/ptdc-share.css']
 ]);
+const postSharePage=/^\/share\/post\/([a-f0-9-]{36})\/$/;
+const postShareIllustration=/^\/share\/illustrations\/(arts|power|music|general)\.jpg$/;
 const postShareImage=/^\/share\/post-image\/([a-f0-9-]{36})\.jpg$/;
 const publicSharePreview=/^\/share\/preview\/[plt]-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(?:image\.jpg)?$/;
 const ptdcShareKeys=new Set(['topic','message','card','v']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -282,6 +284,18 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else{await telegramReplies.receive(request,env,update);response=await telegramContactLink.receive(request,env,update);}
    }
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
+   else if(postSharePage.test(url.pathname)){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    const id=postSharePage.exec(url.pathname)[1],card=await automaticPostCard(env,id);
+    if(!card)throw new HttpError(404,'This preview is not available.');
+    response=new Response(request.method==='HEAD'?null:postCardPage(id,card),{headers:{'content-type':'text/html; charset=utf-8'}});
+   }
+   else if(postShareIllustration.test(url.pathname)){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    const asset=assets['/assets/post-preview-'+postShareIllustration.exec(url.pathname)[1]+'.jpg'];
+    if(!asset)throw new HttpError(404,'Image not found.');
+    response=new Response(request.method==='HEAD'?null:unb64(asset.body),{headers:{'content-type':'image/jpeg'}});
+   }
    else if(postShareImage.test(url.pathname)){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
     response=await automaticPostImage(env,postShareImage.exec(url.pathname)[1],request.method);
@@ -525,7 +539,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
@@ -657,7 +671,9 @@ async function automaticPostSource(env,id){
  const title=typeof post.title==='string'?post.title.replace(/\s+/gu,' ').trim().slice(0,180):'';
  if(post.status!=='Published'||post.visibility!=='Public'||post.group||!title)return null;
  const candidates=postImages(post).filter(src=>typeof src==='string'&&/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(src)).slice(0,10).map(src=>src.slice(1));
- return {title,version:Number(row.version)||1,candidates};
+ const themes=(title+' '+(typeof post.summary==='string'?post.summary:'')).toLowerCase();
+ const theme=/\b(?:electricity|electric|electrical|power|shutdown|outage|grid)\b/.test(themes)?'power':/\b(?:concert|jazz|music|quartet|recital|carnatic)\b/.test(themes)?'music':/\b(?:art|artwork|exhibitions?|paintings?|photography|gallery)\b/.test(themes)?'arts':'general';
+ return {title,version:Number(row.version)||1,candidates,theme};
 }
 async function firstPostcardImage(env,candidates){
  for(const key of candidates){
@@ -666,18 +682,24 @@ async function firstPostcardImage(env,candidates){
  }
  return null;
 }
-async function automaticPostCard(env,id){
+async function automaticPostCard(env,id,{legacy=false}={}){
  const post=await automaticPostSource(env,id);
  if(!post)return null;
- const key=await firstPostcardImage(env,post.candidates).catch(()=>null);
- return {title:post.title,url:postcardOrigin+'/posts/'+id+'/?card=1&v='+post.version,
-  imageUrl:key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+post.version:postcardDefault,
-  hasPostImage:!!key};
+ const key=await firstPostcardImage(env,post.candidates).catch(()=>null),version=post.version;
+ const url=postcardOrigin+(legacy?'/posts/'+id+'/?card=1&v=':'/share/post/'+id+'/?v=')+version;
+ const imageUrl=key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+version:legacy?postcardDefault:postcardOrigin+'/share/illustrations/'+post.theme+'.jpg';
+ return {title:post.title,url,imageUrl,hasPostImage:!!key};
+}
+function postCardMetadata(card){
+ const title=htmlText(card.title),url=htmlText(card.url),image=htmlText(card.imageUrl);
+ return '<meta property="og:type" content="article"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:secure_url" content="'+image+'"><meta property="og:image:type" content="image/jpeg">'+(card.hasPostImage?'':'<meta property="og:image:width" content="512"><meta property="og:image:height" content="512">')+'<meta name="twitter:card" content="summary_large_image">';
 }
 function postCardHtml(shell,card){
- const title=htmlText(card.title),url=htmlText(card.url),image=htmlText(card.imageUrl);
- const metadata='<meta property="og:type" content="article"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:type" content="'+(card.hasPostImage?'image/jpeg':'image/png')+'"><meta name="twitter:card" content="'+(card.hasPostImage?'summary_large_image':'summary')+'">';
- return shell.replace(/<meta property="og:(?:title|image(?::type|:width|:height)?)" content="[^"]*">/g,'').replace('</head>',()=>metadata+'</head>');
+ return shell.replace(/<meta property="og:(?:title|image(?::type|:width|:height)?)" content="[^"]*">/g,'').replace('</head>',()=>postCardMetadata(card)+'</head>');
+}
+function postCardPage(id,card){
+ const title=htmlText(card.title),image=htmlText(card.imageUrl);
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><a href="/posts/'+id+'/">Open post on AuroNet2</a></div></main></body></html>';
 }
 async function automaticPostImage(env,id,method){
  const notFound=()=>new HttpError(404,'Image not found.');

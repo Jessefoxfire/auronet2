@@ -52,8 +52,9 @@ export function createSharePreviews({HttpError,json,readBody,exactFields,encrypt
   const params=new URL(request.url).searchParams,input=method==='PUT'?await readBody(request,2048):{kind:params.get('kind'),id:params.get('id')};
   exactFields(input,['kind','id','enabled','confirm','version']);
   const {kind,id}=input;checked(kind,id);
-  if(method==='GET'&&kind==='post'&&params.get('mode')==='automatic'&&automaticPost){
-   return json({automaticPreview:await automaticPost(env,id)},200,safeHeaders);
+  const mode=params.get('mode');
+  if(method==='GET'&&kind==='post'&&(mode==='automatic'||mode==='landing')&&automaticPost){
+   return json({automaticPreview:await automaticPost(env,id,{legacy:mode==='automatic'})},200,safeHeaders);
   }
   const key=storageKey(kind,id),source=await sourceFor(env,kind,id),canPublish=!!owns(source,user);
   const jpeg=canPublish?await previewJpeg(source):null;

@@ -5,11 +5,11 @@ import {createWorker,encrypt} from '../server/worker.js';
 import {setup} from './support.mjs';
 
 const site='https://www.auronet2.com',id='11111111-1111-4111-8111-111111111111';
-const route='/posts/'+id+'/',imageRoute='/share/post-image/'+id+'.jpg';
+const route='/posts/'+id+'/',landing='/share/post/'+id+'/',imageRoute='/share/post-image/'+id+'.jpg';
 const file='/post-media/'+'e'.repeat(64)+'.jpg';
 function fixture(t){
  const {env,sqlite}=setup();t.after(()=>sqlite.close());
- const app=createWorker({assets:{'/session-resume.html':{type:'text/html',body:readFileSync('web/session-resume.html').toString('base64')}},routes:{},privateData:{groups:[]}});
+ const app=createWorker({assets:{'/session-resume.html':{type:'text/html',body:readFileSync('web/session-resume.html').toString('base64')},'/assets/post-preview-general.jpg':{type:'image/jpeg',body:readFileSync('web/assets/post-preview-general.jpg').toString('base64')}},routes:{},privateData:{groups:[]}});
  const read=(path,method='GET',headers={})=>app.fetch(new Request(site+path,{method,headers}),env,{});
  const record={title:'Craft & community <today>',body:'Keep this post body behind sign-in',ownerId:'another-member',status:'Published',visibility:'Public',group:'',image:file,document:{name:'private.pdf'}};
  async function save(fields={},version=1){const payload=await encrypt(env,{...record,...fields},'record:content:'+id);
@@ -29,24 +29,33 @@ test('An old and a fresh community-wide post link both return the current escape
  await f.save({title:'Revised craft headline'},2);
  assert.match(await (await f.read(route+'?card=1&v=2')).text(),/Revised craft headline/);
  assert.equal((await f.read(route,'HEAD')).status,200);
+ const page=await f.read(landing+'?v=2');assert.equal(page.status,200);assert.equal(page.headers.get('location'),null);
+ const preview=await page.text();assert.match(preview,/og:title" content="Revised craft headline"/);
+ assert.match(preview,new RegExp('href="'+route+'"'));
+ assert.doesNotMatch(preview,/<script|Isolated member-only|Keep this post body|another-member|private\.pdf/);
+ assert.equal((await f.read(landing,'HEAD')).status,200);
 });
-test('Missing photos use the brand fallback with the real title; private, grouped, archived and unknown posts stay generic',async t=>{
+test('Missing photos use a topic illustration with the real title; private, grouped, archived and unknown posts stay generic',async t=>{
  const f=fixture(t);await f.save();
- const html=await (await f.read(route)).text();assert.match(html,/og:image" content="https:\/\/www\.auronet2\.com\/assets\/pwa\/icon-512\.png"/);assert.match(html,/Craft &amp; community/);
+ const html=await (await f.read(route)).text();assert.match(html,/og:image" content="https:\/\/www\.auronet2\.com\/share\/illustrations\/general\.jpg"/);assert.match(html,/Craft &amp; community/);
  assert.equal((await f.read(imageRoute)).status,404);
+ const illustration=await f.read('/share/illustrations/general.jpg');assert.equal(illustration.status,200);assert.equal(illustration.headers.get('cross-origin-resource-policy'),'cross-origin');
+ assert.equal((await f.read('/assets/post-preview-general.jpg')).status,401);
  await f.env.BUCKET.put(file.slice(1),new Uint8Array(readFileSync('web/assets/ptdc-maze-preview-v1.jpg')));
  for(const fields of [{visibility:'Private'},{group:'group-only'},{status:'Archived'},{status:'Draft'}]){
   await f.save(fields);const res=await f.read(route+'?card=1');assert.equal(res.status,200);const html=await res.text();
-  assert.match(html,/Sign in \| AuroNet2/);assert.doesNotMatch(html,/Craft &amp;|post-image/);assert.equal((await f.read(imageRoute)).status,404);
+  assert.match(html,/Sign in \| AuroNet2/);assert.doesNotMatch(html,/Craft &amp;|post-image/);assert.equal((await f.read(imageRoute)).status,404);assert.equal((await f.read(landing)).status,404);
  }
  const unknown=await f.read('/posts/22222222-2222-4222-8222-222222222222/');assert.match(await unknown.text(),/Sign in \| AuroNet2/);
 });
-test('The in-app preview uses the same versioned link as the signed-out card',async t=>{
+test('The in-app preview uses the same versioned link as the signed-out landing page',async t=>{
  const f=fixture(t);await f.save({title:'A clear headline'},5);
- const path='/api/share-previews?kind=post&id='+id+'&mode=automatic';
+ const path='/api/share-previews?kind=post&id='+id+'&mode=landing';
  const owner={'oai-authenticated-user-id':'owner','oai-authenticated-user-email':'owner@example.test'};
  assert.equal((await f.read(path)).status,401);
  const res=await f.read(path,'GET',owner);assert.equal(res.status,200);const {automaticPreview}=await res.json();
- assert.deepEqual(automaticPreview,{title:'A clear headline',url:site+route+'?card=1&v=5',imageUrl:site+'/assets/pwa/icon-512.png',hasPostImage:false});
+ assert.deepEqual(automaticPreview,{title:'A clear headline',url:site+landing+'?v=5',imageUrl:site+'/share/illustrations/general.jpg',hasPostImage:false});
+ const old=await f.read(path.replace('mode=landing','mode=automatic'),'GET',owner);
+ assert.equal((await old.json()).automaticPreview.url,site+route+'?card=1&v=5');
  await f.save({visibility:'Private'},6);assert.equal((await (await f.read(path,'GET',owner)).json()).automaticPreview,null);
 });
