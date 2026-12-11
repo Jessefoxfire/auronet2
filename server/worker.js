@@ -435,6 +435,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      if(ctx?.waitUntil)ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));else await followUp();
      response=json({post:await publicPostWithAvatar(env,saved,user)},201);
     }
+    else if(path==='/api/news-banner'&&request.method==='GET'){if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required.');response=json(await bannerSelection(env));}
     else if(path==='/api/site-copy'&&request.method==='GET')response=json({...await siteCopy(env),...quoteOfDay()});
     else if(path==='/api/carousel'&&request.method==='GET')response=json({photos:await carouselService.photos(env)});
     else if(path==='/api/carousel'&&request.method==='POST')response=await carouselService.upload(request,env,user,requestId);
@@ -635,6 +636,34 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
  return json({record:publicEvent(saved,user)},creating?201:200);
 }
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
+const bannerRecord='news-banner',bannerLimit=20;
+const bannerEligible=p=>p.visibility==='Public'&&p.status==='Published';
+async function bannerSelection(env){
+ const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(bannerRecord,'copy').first();
+ if(!row)return {storyIds:null,version:0};
+ const data=await decrypt(env,row.payload,'record:copy:'+bannerRecord);
+ return {storyIds:data.storyIds,version:row.version};
+}
+function defaultBannerIds(posts){
+ const priority={Urgent:0,'Top story':1};
+ return posts.filter(p=>Object.hasOwn(priority,p.priority)).sort((a,b)=>priority[a.priority]-priority[b.priority]||b.updatedAt-a.updatedAt).slice(0,10).map(p=>p.id);
+}
+async function adminBanner(request,env,user,requestId){
+ if(!['GET','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
+ const [selection,posts]=await Promise.all([bannerSelection(env),records(env,'content').then(items=>items.filter(bannerEligible))]);
+ const available=new Set(posts.map(p=>p.id));
+ if(request.method==='GET'){
+  const selectedIds=(selection.storyIds??defaultBannerIds(posts)).filter(id=>available.has(id));
+  return json({selectedIds,version:selection.version,limit:bannerLimit,stories:posts.map(({id,title,type,updatedAt})=>({id,title,type,updatedAt}))});
+ }
+ const input=await readBody(request,8000);exactFields(input,['storyIds','version']);
+ if(!Array.isArray(input.storyIds)||input.storyIds.length>bannerLimit)throw new HttpError(400,'Choose up to '+bannerLimit+' stories.');
+ if(input.storyIds.some(id=>typeof id!=='string'||!available.has(id))||new Set(input.storyIds).size!==input.storyIds.length)throw new HttpError(400,'Choose distinct published community stories. Reload if a story changed.');
+ if(input.version!==selection.version)throw new HttpError(409,'The banner changed elsewhere. Reload before saving.');
+ const saved=await saveRecord(env,user,'copy',bannerRecord,{storyIds:input.storyIds},input.version);
+ await audit(env,user,'banner.update','success',requestId);
+ return json({storyIds:saved.storyIds,version:saved.version});
+}
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}
 function publicPost(record,user){const {ownerId,bulkImportHash,document,...post}=record;return {...post,...(!user.isPublic&&document?{document}:{}),canContactAuthor:!user.isPublic&&!!ownerId&&ownerId!==user.id&&!record.source&&!record.sourceId&&!record.emailStory,isAuthor:!!user.id&&ownerId===user.id,canEdit:canManagePost(record,user)};}
@@ -994,7 +1023,9 @@ async function managementBackup(env,user){
  await env.BUCKET.put(`management-backups/${user.actor}/${date}.json.enc`,body,{httpMetadata:{contentType:'application/octet-stream'}});const previous=await env.BUCKET.list({prefix:`management-backups/${user.actor}/`,limit:1000}),cutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);for(const entry of previous.objects)if(entry.key.split('/').pop().slice(0,10)<cutoff)await env.BUCKET.delete(entry.key);return body;
 }
 async function managementApi(request,env,user,privateData,path,requestId,ctx){
- requireAdmin(user);const method=request.method,groups=await availableGroups(env,privateData);
+ requireAdmin(user);const method=request.method;
+ if(path==='/api/admin/banner')return adminBanner(request,env,user,requestId);
+ const groups=await availableGroups(env,privateData);
  if(path==='/api/admin/users'&&method==='GET')return json({members:await allMembers(env),accessMode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only'});
  const passwordReset=path.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/);
  if(passwordReset){

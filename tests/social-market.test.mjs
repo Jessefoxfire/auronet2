@@ -322,3 +322,40 @@ test('Wider toolbar carousel advances and wraps on a timer, and respects pause a
  scope.window.AuroMarketplace.homeCarousel(root,false);assert.equal(root.hidden,true);
  const css=fs.readFileSync('web/marketplace.css','utf8');assert.match(css,/\.feed-toolbar \.home-market-carousel\{max-width:min\(100%,29rem\)\}/);
 });
+
+test('Banner editor lists published community posts and saves only the banner selection',async()=>{
+ const h=harness();
+ try{
+  const admin=await session(h);const usual=await memberSession(h,admin);
+  const unfeatured=await post(h,admin.csrfToken,{title:'New ordinary story'});
+  const featured=await post(h,admin.csrfToken,{title:'Current headline',important:true});
+  const urgent=await h.request('/api/admin/content',{method:'POST',token:admin.csrfToken,data:{title:'Current urgent headline',type:'Announcement',body:'Text body',visibility:'Public',group:'',priority:'Urgent',status:'Published'}});
+  assert.equal(urgent.status,201);const urgentId=(await urgent.json()).record.id;
+  const draft=await h.request('/api/admin/content',{method:'POST',token:admin.csrfToken,data:{title:'Private draft',type:'Announcement',body:'Not public',visibility:'Public',group:'',status:'Draft'}});
+  const draftId=(await draft.json()).record.id;
+  const privatePost=await post(h,admin.csrfToken,{title:'Members of a group only',visibility:'Private',group:'test-group'});
+  const path='/api/admin/banner',live='/api/news-banner';
+  const got=await h.request(path);assert.equal(got.status,200);
+  const model=await got.json();assert.equal(model.version,0);
+  assert.deepEqual(model.selectedIds,[urgentId,featured.id]);
+  assert.deepEqual(new Set(model.stories.map(p=>p.id)),new Set([unfeatured.id,featured.id,urgentId]));
+  assert.deepEqual(Object.keys(model.stories[0]).sort(),['id','title','type','updatedAt']);
+  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:null,version:0});
+  assert.equal((await h.request(live,{},{})).status,401);
+  assert.equal((await h.request(path,{},member)).status,403);
+  const put=(storyIds,version=0,csrfToken=admin.csrfToken,identity=owner)=>h.request(path,{method:'PUT',token:csrfToken,data:{storyIds,version}},identity);
+  assert.equal((await put([unfeatured.id],0,usual.csrfToken,member)).status,403);
+  assert.equal((await put([unfeatured.id],0,'bad-token')).status,403);
+  for(const ids of [[privatePost.id],[draftId],[featured.id,featured.id]])assert.equal((await put(ids)).status,400);
+  const saved=await put([unfeatured.id]);assert.equal(saved.status,200,await saved.clone().text());
+  assert.deepEqual(await saved.json(),{storyIds:[unfeatured.id],version:1});
+  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:[unfeatured.id],version:1});
+  assert.deepEqual((await(await h.request(path)).json()).selectedIds,[unfeatured.id]);
+  assert.equal((await put([featured.id])).status,409);
+  const feed=(await(await h.request('/api/content',{},member)).json()).posts;
+  assert.equal(feed.find(p=>p.id===featured.id).priority,'Top story');assert.equal(feed.find(p=>p.id===featured.id).status,'Published');
+  assert.equal(feed.find(p=>p.id===unfeatured.id).priority,'Normal');
+  assert.equal((await put([],1)).status,200);
+  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:[],version:2});
+ }finally{h.close();}
+});
