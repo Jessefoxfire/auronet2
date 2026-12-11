@@ -393,3 +393,28 @@ test('Sharing a community post search hit opens the normal post share dialog wit
  assert.deepEqual(JSON.parse(JSON.stringify(shared[0][0])),{id:post,linkOnly:true});
  assert.equal(shared[0][1],button);
 });
+
+test('Unified search shows optional local thumbnails while preserving action buttons and rejecting remote pictures',async()=>{
+ const picture='/market-media/'+'a'.repeat(64)+'.jpg?size=card';
+ const portrait='/directory-source-media/p-1/'+'b'.repeat(64)+'.jpg';
+ const ui=searchUI(async path=>{
+  if(path.startsWith('/api/marketplace/search'))return {listings:[
+   {id:key,title:'Pottery table lamp',kind:'Sell',pricePaise:120000,image:picture},
+   {id:post,title:'Unpictured lamp',kind:'Sell',image:'https://remote.example/image.jpg'},
+  ]};
+  if(path.includes('kind=people'))return {entries:[{id:'p-1',name:'Auro Member',photo:portrait}]};
+  return {};
+ });
+ ui.input.value='lamp';ui.input.emit('input');ui.runTypingTimer();await new Promise(setImmediate);
+ const [person,market]=ui.results.children;
+ const [avatar,name]=person.children[1].children[0].children[0].children;
+ assert.equal(avatar.src,portrait);assert.match(avatar.className,/thumbnail-person/);assert.equal(name.children[0].textContent,'Auro Member');
+ const [pictured,plain]=market.children[1].children;
+ const [image,copy]=pictured.children[0].children;
+ assert.equal(image.src,picture);
+ assert.equal(image.loading,'lazy');assert.equal(image.decoding,'async');assert.equal(image.alt,'');assert.equal(image.width,44);
+ let removed=false;image.remove=()=>{removed=true;};image.onerror();assert.equal(removed,true);
+ assert.equal(copy.children[0].textContent,'Pottery table lamp');
+ assert.equal(pictured.children[1].textContent,'Share');
+ assert.equal(plain.children[0].children[0].textContent,'Unpictured lamp');
+});

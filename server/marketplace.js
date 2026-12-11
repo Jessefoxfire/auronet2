@@ -78,7 +78,8 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
     for(const [i,row] of results.entries()){
      const item=items[i];
      if(publishedAt(row,item)+listingRetention<=now||!normalize([item.title,item.description,item.location,item.kind,item.condition].filter(Boolean).join(' ')).includes(needle))continue;
-     listings.push({id:row.id,title:item.title,kind:item.kind,pricePaise:item.pricePaise});
+     const image=[item.image,...(item.images||[])].find(path=>imagePattern.test(path||''));
+     listings.push({id:row.id,title:item.title,kind:item.kind,pricePaise:item.pricePaise,...(image?{image:image+'?size=card'}:{})});
      if(listings.length===7)break;
     }
     if(results.length<40)break;

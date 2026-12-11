@@ -146,7 +146,7 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   },2);
   return {query,nameRank,match:r=>!query||r._search.includes(query)||(useAlias&&nameRank(r)<2)};
  }
- // Unified search needs only clickable summaries, not owner information, photos, or browse filters.
+ // Unified search needs only clickable summaries and optional site-hosted thumbnails.
  async function searchSummaries(env,kind,q,listing){
   if(q.length<2)return json({entries:[]});
   const [current,overrides]=await Promise.all([state(env),edits(env,kind)]);
@@ -158,7 +158,13 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   }
   const {nameRank,match}=queryMatcher(q,listing),hits=entries.filter(r=>(!listing||listingType(r)===listing)&&match(r));
   if(listing)hits.sort((a,b)=>nameRank(a)-nameRank(b));
-  return json({entries:hits.slice(0,7).map(({id,name,aliasOrType,category})=>({id,name,aliasOrType,category}))});
+  const top=hits.slice(0,7);
+  const imported=kind==='people'&&top.length?await sourcePhotos(env).catch(()=>({})):{};
+  return json({entries:top.map(({id,name,aliasOrType,category,photo:unitPhoto})=>{
+   const photo=kind==='people'?(overrides.get(id)?.fields?.photo??imported[id]):unitPhoto;
+   const local=typeof photo==='string'&&/^\/directory-(?:source-|unit-)?media\/[A-Za-z0-9_-]{1,128}\/(?:[a-f0-9]{64}|[A-Za-z0-9_-]{43}\/[a-f0-9-]{36})\.jpg$/.test(photo);
+   return {id,name,aliasOrType,category,...(local?{photo}:{})};
+  })});
  }
  async function api(request,env,user,path=new URL(request.url).pathname,requestId){
   allowed(user);if(path.startsWith('/api/directory/units/'))return unitApi(request,env,user,path,requestId);if(path==='/api/directory/people')return createEntry(request,env,user,requestId);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);

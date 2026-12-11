@@ -9,7 +9,7 @@ class Element{
  replaceChildren(...nodes){this.children=nodes;}
  querySelector(selector){if(this.map?.[selector])return this.map[selector];return this.children.find(c=>selector==='.'+c.className)||null;}
  querySelectorAll(selector){if(selector==='[data-mode]')return this.modes;return this.children.flatMap(c=>[...(selector==='.'+c.className?[c]:[]),...c.querySelectorAll(selector)]);}
- set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]',...(value.includes('data-whatsapp-app')?['[data-whatsapp-app]']:[]),...(value.includes('data-share-preview')?['[data-share-preview]']:[])].map(s=>[s,new Element('div')]));}}
+ set innerHTML(value){this.html=value;if(this.tag==='dialog'){this.modes=[...value.matchAll(/data-mode="([^"]+)"/g)].map(([,mode])=>Object.assign(new Element('button'),{dataset:{mode}}));this.map=Object.fromEntries(['textarea','[role=status]','[data-copy]','[data-share-hint]','[data-share]','[data-close]','[data-whatsapp]','[data-telegram]','[data-telegram-app]',...(value.includes('data-whatsapp-app')?['[data-whatsapp-app]']:[]),...(value.includes('data-share-preview')?['[data-share-preview]']:[])].map(s=>[s,new Element('div')]));}}
  focus(){}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
@@ -139,4 +139,20 @@ test('A community post has a native WhatsApp action and a separate browser fallb
  assert.equal(browser.host,'wa.me');assert.equal(browser.searchParams.get('text'),publicUrl);
  const [anchor]=dialog.html.match(/<a [^>]*data-whatsapp-app[^>]*>/);
  assert.doesNotMatch(anchor,/target="_blank"/);
+});
+test('Telegram opens the installed app directly with the current share card or chosen text',()=>{
+ const h=ui();
+ const card='https://www.auronet2.com/share/post/'+h.post.id+'/?v=2';
+ h.context.window.AuroSharePreview={bind(_node,{onLink}){onLink({url:card,title:'A story'});return {destroy(){}};}};
+ h.context.window.AuroPostActions.openShare(h.post,h.share);
+ const dialog=h.context.document.body.children[0];
+ const nativeTag=dialog.html.match(/<a [^>]*data-telegram-app[^>]*>Open Telegram app<\/a>/)?.[0];
+ assert.ok(nativeTag);assert.doesNotMatch(nativeTag,/target=/);
+ const app=()=>new URL(dialog.querySelector('[data-telegram-app]').href);
+ assert.equal(app().protocol,'tg:');assert.equal(app().hostname,'msg_url');
+ assert.equal(app().searchParams.get('url'),card);assert.equal(app().searchParams.get('text'),'');
+ assert.equal(new URL(dialog.querySelector('[data-telegram]').href).searchParams.get('url'),card);
+ dialog.modes[1].onclick();
+ assert.equal(app().searchParams.get('url'),h.context.window.AuroPostActions.shareLink(h.post));
+ assert.equal(app().searchParams.get('text'),dialog.querySelector('textarea').value);
 });

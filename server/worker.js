@@ -701,7 +701,8 @@ function postCardHtml(shell,card){
 function postCardPage(id,card){
  const title=htmlText(card.title),image=htmlText(card.imageUrl),url=htmlText(card.url);
  const shareText=encodeURIComponent(card.url),whatsappApp='whatsapp://send?text='+shareText,whatsappWeb='https://wa.me/?text='+shareText;
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsappApp)+'">Open WhatsApp app</a><a class="post-preview-whatsapp-web" data-button-handoff="Opening WhatsApp in browser…" href="'+htmlText(whatsappWeb)+'" target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
+ const telegramApp='tg://msg_url?url='+shareText,telegramPage='https://t.me/share/url?url='+shareText;
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsappApp)+'">Open WhatsApp app</a><a class="post-preview-whatsapp-web" data-button-handoff="Opening WhatsApp in browser…" href="'+htmlText(whatsappWeb)+'" target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram…" href="'+htmlText(telegramApp)+'">Open Telegram app</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram share page…" href="'+htmlText(telegramPage)+'" target="_blank" rel="noopener noreferrer">Telegram share page</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
 }
 async function automaticPostImage(env,id,method){
  const notFound=()=>new HttpError(404,'Image not found.');
@@ -855,11 +856,17 @@ async function memberSearchApi(request,env,user,path){
   const like=q.replace(/[!%_]/g,c=>'!'+c);
   const {results}=await env.DB.prepare("SELECT m.id,m.name,m.provider_user_id FROM auronet_members m JOIN auronet_settings s ON s.key='find-member:'||m.id AND s.value='enabled' WHERE m.status='Approved' AND m.provider_user_id IS NOT NULL AND m.id<>? AND m.name LIKE ? ESCAPE '!' ORDER BY m.name COLLATE NOCASE,m.id LIMIT 10").bind(user.memberId,'%'+like+'%').all();
   const list=await Promise.all(results.map(async m=>{
-   const available=await enabledContactMethods(request,env,user,await digest(env,m.provider_user_id));
+   const actor=await digest(env,m.provider_user_id),available=await enabledContactMethods(request,env,user,actor);
    if(!available.links.length&&!available.telegramRequest)return null;
-   return {id:m.id,name:m.name};
+   return {id:m.id,name:m.name,actor};
   }));
-  return json({members:list.filter(Boolean).slice(0,10)});
+  const found=list.filter(Boolean).slice(0,10);
+  const avatars=await profileService.readMany(env,found.map(m=>m.actor)).catch(()=>new Map());
+  return json({members:found.map(({id,name,actor})=>{
+   const avatar=avatars.get(actor);
+   const photo=avatar?.kind==='upload'&&typeof avatar.src==='string'&&avatar.src.startsWith('/profile-media/'+actor+'/')?avatar.src:'';
+   return {id,name,...(photo?{photo}:{})};
+  })});
  }
  const match=/^\/api\/member-search\/(owner|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(entry|contact)$/.exec(path);
  const id=match?.[1],entry=match?.[2]==='entry';

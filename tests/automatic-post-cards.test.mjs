@@ -45,6 +45,13 @@ test('An old and a fresh community-wide post link both return the current escape
  assert.equal(appLink.searchParams.get('text'),site+landing+'?v=2');
  assert.equal(appLink.searchParams.has('phone'),false);
  assert.match(preview,/Use WhatsApp Web/);
+ const [tgTag]=preview.match(/<a [^>]*href="tg:\/\/msg_url\?url=[^"]+"[^>]*>Open Telegram app<\/a>/)||[];
+ assert.ok(tgTag);assert.doesNotMatch(tgTag,/target=/);
+ const tgApp=new URL(tgTag.match(/href="([^"]+)"/)[1]);
+ assert.equal(tgApp.searchParams.get('url'),site+landing+'?v=2');
+ assert.equal(tgApp.searchParams.has('text'),false);
+ const tgPage=new URL(preview.match(/href="(https:\/\/t\.me\/share\/url\?url=[^"]+)"/)[1]);
+ assert.equal(tgPage.searchParams.get('url'),site+landing+'?v=2');
  assert.match(preview,/readonly value="https:\/\/www\.auronet2\.com\/share\/post\//);
  assert.doesNotMatch(preview.replace('<script src="/button-feedback.js" defer></script>',''),/<script|Isolated member-only|Keep this post body|another-member|private\.pdf/);
  assert.equal((await f.read(landing,'HEAD')).status,200);

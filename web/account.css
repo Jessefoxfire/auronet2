@@ -78,6 +78,10 @@
 .unified-search-section h3{font-size:.95rem;color:#385875;margin:0 0 .35rem}
 .unified-search-section ul{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
 .unified-search-section li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.15rem .5rem;min-width:0;overflow-wrap:anywhere}
+.unified-result-with-thumbnail{display:flex;align-items:center;min-width:0;gap:.55rem}
+.unified-result-copy{min-width:0}
+.unified-result-thumbnail{display:block;object-fit:cover;flex:0 0 44px;width:44px;height:44px;border-radius:.45rem}
+.unified-result-thumbnail-person{border-radius:50%}
 .unified-result-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}
 @media(max-width:380px){.unified-search-section .unified-member-result{grid-template-columns:minmax(0,1fr)}.unified-member-result .unified-result-actions{justify-content:flex-start}}
 .unified-search-section li a{font-size:1rem;color:#244c78;font-weight:650}
