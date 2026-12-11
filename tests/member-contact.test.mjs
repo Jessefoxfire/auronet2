@@ -217,8 +217,11 @@ test('The fixed mobile bottom bar contains only the two messaging actions',()=>{
  assert.match(home,/<nav id="main-nav"[^>]*>.*?<a href="\/events\/"[^>]*>Events<\/a>/);
  assert.match(home,/class="updates-add-event"/);
  const mobile=readFileSync('web/mobile.css','utf8');
- const responsive=mobile.match(/@media\(max-width:970px\)\{(\n body:has[\s\S]*?)\n\}/)?.[1];
- assert.match(responsive,/body:has\(\.scope-bar:not\(\[hidden\]\) \.hero-messaging-actions:not\(\[hidden\]\)\)\{padding-bottom:[^}]*safe-area-inset-bottom/);
+ const responsive=mobile.slice(mobile.indexOf('/* The dock and the scrolling homepage'),mobile.indexOf('/* Compact Community conversations'));
+ assert.match(responsive,/body:has\(\.scope-bar:not\(\[hidden\]\) \.hero-messaging-actions:not\(\[hidden\]\)\)\{padding-bottom:var\(--mobile-messaging-height/);
+ assert.match(responsive,/scroll-padding-bottom:var\(--mobile-messaging-height/);
+ assert.match(responsive,/#main\.dashboard\{padding-inline:var\(--dock-inline-left\) var\(--dock-inline-right\)/);
+ assert.match(responsive,/padding:8px var\(--dock-inline-right\) calc\(8px \+ env\(safe-area-inset-bottom,0px\)\) var\(--dock-inline-left\)/);
  assert.match(responsive,/\.hero-messaging-actions:not\(\[hidden\]\)\{\s*position:fixed;inset:auto 0 0/);
  assert.match(responsive,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
  assert.match(responsive,/min-height:44px/);

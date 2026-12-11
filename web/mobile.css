@@ -156,18 +156,22 @@
 .carousel-editor-preview{display:block;width:100%;height:150px;object-fit:contain;border-radius:7px;background:#e7eee9}
 @media(max-width:560px){.carousel-editor-slides{grid-template-columns:1fr}.carousel-editor-preview{height:180px}}
 
-/* Keep member messaging within reach without covering the last page controls. */
+/* The dock and the scrolling homepage use the same safe-area content rails. */
 @media(max-width:970px){
- body:has(.scope-bar:not([hidden]) .hero-messaging-actions:not([hidden])){padding-bottom:calc(61px + env(safe-area-inset-bottom,0px))}
+ :root{--dock-content-gutter:28px;--dock-inline-left:max(var(--dock-content-gutter),env(safe-area-inset-left,0px));--dock-inline-right:max(var(--dock-content-gutter),env(safe-area-inset-right,0px));--dock-fallback-height:calc(61px + env(safe-area-inset-bottom,0px))}
+ html:has(.scope-bar:not([hidden]) .hero-messaging-actions:not([hidden])){scroll-padding-bottom:var(--mobile-messaging-height,var(--dock-fallback-height))}
+ body:has(.scope-bar:not([hidden]) .hero-messaging-actions:not([hidden])){padding-bottom:var(--mobile-messaging-height,var(--dock-fallback-height))}
+ #main.dashboard{padding-inline:var(--dock-inline-left) var(--dock-inline-right)}
  .scope-bar .hero-messaging-actions:not([hidden]){
   position:fixed;inset:auto 0 0;z-index:25;
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
-  margin:0;padding:8px max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
+  margin:0;padding:8px var(--dock-inline-right) calc(8px + env(safe-area-inset-bottom,0px)) var(--dock-inline-left);
   border-top:1px solid #dbe4df;background:#f3f6f3;box-shadow:0 -3px 14px #25483815
  }
  .scope-bar .hero-messaging-actions .hero-message-link{width:100%;min-width:0;min-height:44px;padding:5px 6px;border-radius:8px}
  .scope-bar .hero-messaging-actions .hero-message-link .icon{flex:0 0 16px}
 }
+@media(max-width:760px){:root{--dock-content-gutter:16px}}
 
 /* Compact Community conversations and other post lists like the News rows. */
 @media(min-width:761px){
