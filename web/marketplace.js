@@ -65,7 +65,7 @@
  function homeSaleMarkup(item){
   if(!item||typeof item.title!=='string'||!item.title.trim()||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(item.id||''))return '';
   const photo=typeof item.image==='string'&&/^\/market-media\/[a-f0-9]{64}\.jpg\?size=card$/.test(item.image);
-  return `<li><a class="home-market-item" href="/buy-sell-donate/?listing=${item.id}"><span class="home-market-image">${photo?`<img src="${esc(item.image)}" alt="" width="320" height="200" loading="lazy" decoding="async">`:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>'}</span><span class="home-market-copy"><strong>${esc(item.title)}</strong><span>${esc(price({kind:'Sell',pricePaise:Number.isFinite(item.pricePaise)?item.pricePaise:null}))}</span></span></a></li>`;
+  return `<li><a class="home-market-item" href="/buy-sell-donate/?listing=${item.id}"><span class="home-market-image">${photo?`<img src="${esc(item.image)}" alt="" width="32" height="32" loading="lazy" decoding="async">`:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>'}</span><span class="home-market-copy"><strong>${esc(item.title)}</strong><span>${esc(price({kind:'Sell',pricePaise:Number.isFinite(item.pricePaise)?item.pricePaise:null}))}</span></span></a></li>`;
  }
  function homeCarousel(root,enabled){
   if(!root)return;

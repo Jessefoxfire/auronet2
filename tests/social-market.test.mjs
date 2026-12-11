@@ -254,12 +254,13 @@ test('Homepage Marketplace cards show only currently available sales, with no se
  }finally{h.close();}
 });
 
-test('Homepage carousel sits below the discussion and uses safe photo, price and listing links',()=>{
+test('Compact carousel sits directly to the right of Latest Comments and uses safe listing cards',()=>{
  const html=fs.readFileSync('web/index.html','utf8');
- assert.match(html,/data-chatroom-spotlight-link[^>]*>Join the discussion here<\/a><\/aside><section[^>]*data-home-market-carousel/);
- assert.match(html,/id="home-market-title">For sale on Marketplace<\/h2>/);
- assert.match(html,/data-home-market-prev[^>]*aria-label="Previous items for sale"/);
- assert.match(html,/data-home-market-next[^>]*aria-label="Next items for sale"/);
+ assert.match(html,/id="tab-comments"[^>]*>Latest comments<\/button><\/div><section[^>]*data-home-market-carousel/);
+ assert.match(html,/data-home-market-carousel aria-label="For sale on Marketplace"/);
+ assert.equal((html.match(/data-home-market-carousel/g)||[]).length,1);
+ assert.match(html,/data-home-market-prev[^>]*aria-label="Previous item for sale"/);
+ assert.match(html,/data-home-market-next[^>]*aria-label="Next item for sale"/);
  const context={window:{}};
  vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),context);
  const {homeSaleMarkup}=context.window.AuroMarketplace;
@@ -273,7 +274,7 @@ test('Homepage carousel sits below the discussion and uses safe photo, price and
  assert.equal(homeSaleMarkup({id:'"other',title:'Invalid'}),'');
 });
 
-test('Homepage carousel loads once when enabled, scrolls by one card, and hides outside Latest',async()=>{
+test('Homepage carousel loads once when enabled, scrolls by one card, and hides when the toolbar is ineligible',async()=>{
  const handlers={},calls=[],scrolls=[],model={window:{AuroSecurity:{request(path){calls.push(path);return Promise.resolve({listings:[{id:'e1aa5e62-c444-437c-88e5-2141407fcab3',title:'Lamp',pricePaise:120000}]});}},matchMedia:()=>({matches:true}),addEventListener:(event,fn)=>{handlers['window:'+event]=fn;}}};
  vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),model);
  const next={},previous={},track={scrollLeft:0,scrollWidth:300,clientWidth:145,dataset:{},addEventListener:(event,fn)=>{handlers[event]=fn;},scrollBy:v=>scrolls.push(v),set innerHTML(value){this.markup=value;this.firstElementChild=value?{offsetLeft:2,nextElementSibling:{offsetLeft:153}}:null;}};
