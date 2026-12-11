@@ -261,6 +261,7 @@ test('Compact carousel sits directly to the right of Latest Comments and uses sa
  assert.equal((html.match(/data-home-market-carousel/g)||[]).length,1);
  assert.match(html,/data-home-market-prev[^>]*aria-label="Previous item for sale"/);
  assert.match(html,/data-home-market-next[^>]*aria-label="Next item for sale"/);
+ assert.match(html,/data-home-market-play[^>]*aria-label="Pause automatic scrolling"/);
  const context={window:{}};
  vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),context);
  const {homeSaleMarkup}=context.window.AuroMarketplace;
@@ -278,7 +279,7 @@ test('Homepage carousel loads once when enabled, scrolls by one card, and hides 
  const handlers={},calls=[],scrolls=[],model={window:{AuroSecurity:{request(path){calls.push(path);return Promise.resolve({listings:[{id:'e1aa5e62-c444-437c-88e5-2141407fcab3',title:'Lamp',pricePaise:120000}]});}},matchMedia:()=>({matches:true}),addEventListener:(event,fn)=>{handlers['window:'+event]=fn;}}};
  vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),model);
  const next={},previous={},track={scrollLeft:0,scrollWidth:300,clientWidth:145,dataset:{},addEventListener:(event,fn)=>{handlers[event]=fn;},scrollBy:v=>scrolls.push(v),set innerHTML(value){this.markup=value;this.firstElementChild=value?{offsetLeft:2,nextElementSibling:{offsetLeft:153}}:null;}};
- const root={hidden:true,querySelector:selector=>({'[data-home-market-list]':track,'[data-home-market-prev]':previous,'[data-home-market-next]':next})[selector]};
+ const play={setAttribute(){}};const root={hidden:true,addEventListener(){},querySelector:selector=>({'[data-home-market-list]':track,'[data-home-market-prev]':previous,'[data-home-market-next]':next,'[data-home-market-play]':play})[selector]};
  const render=model.window.AuroMarketplace.homeCarousel;
  render(root,false);assert.deepEqual(calls,[]);
  render(root,true);render(root,true);await new Promise(resolve=>setImmediate(resolve));
@@ -289,4 +290,35 @@ test('Homepage carousel loads once when enabled, scrolls by one card, and hides 
  track.scrollLeft=155;handlers.scroll();assert.equal(next.disabled,true);
  render(root,false);assert.equal(root.hidden,true);
  render(root,true);assert.equal(root.hidden,false);assert.equal(calls.length,1);
+});
+
+test('Wider toolbar carousel advances and wraps on a timer, and respects pause and reduced motion',async()=>{
+ const timers=new Map(),handlers={},requests=[],moves=[];
+ let time=0,reduce=false;
+ const media={get matches(){return reduce;},addEventListener:(event,fn)=>{handlers['motion:'+event]=fn;}};
+ const doc={hidden:false,addEventListener:(event,fn)=>{handlers['doc:'+event]=fn;}};
+ const id='e1aa5e62-c444-437c-88e5-2141407fcab3';
+ const scope={setTimeout(fn,ms){assert.equal(ms,5500);timers.set(++time,fn);return time;},clearTimeout(n){timers.delete(n);},
+  window:{document:doc,location:{pathname:'/'},matchMedia:()=>media,addEventListener(){},AuroSecurity:{request(path){requests.push(path);return Promise.resolve({listings:[{id,title:'Lamp',pricePaise:120000},{id:'b1ee5e62-c444-437c-88e5-2141407fcab3',title:'Chair',pricePaise:140000}]});}}}};
+ vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),scope);
+ const play={setAttribute(key,value){this[key]=value;}},prev={},next={};
+ const track={scrollLeft:0,scrollWidth:640,clientWidth:320,dataset:{},addEventListener(){},scrollBy({left,behavior}){moves.push({left,behavior});this.scrollLeft+=left;},scrollTo({left,behavior}){moves.push({left,behavior});this.scrollLeft=left;},
+  set innerHTML(html){this.firstElementChild=html?{offsetLeft:0,nextElementSibling:{offsetLeft:320}}:null;}};
+ const root={hidden:true,addEventListener:(event,fn)=>{handlers[event]=fn;},contains:()=>false,querySelector:selector=>({'[data-home-market-list]':track,'[data-home-market-prev]':prev,'[data-home-market-next]':next,'[data-home-market-play]':play})[selector]};
+ const tick=()=>{assert.equal(timers.size,1);const [key,fn]=timers.entries().next().value;timers.delete(key);fn();};
+ scope.window.AuroMarketplace.homeCarousel(root,true);await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests,['/api/marketplace/featured-sales']);assert.equal(play.hidden,false);
+ assert.equal(play['aria-label'],'Pause automatic scrolling');
+ tick();assert.deepEqual(moves[0],{left:320,behavior:'smooth'});
+ tick();assert.deepEqual(moves[1],{left:0,behavior:'instant'});
+ handlers.mouseenter();assert.equal(timers.size,0);handlers.mouseleave();assert.equal(timers.size,1);
+ handlers.focusin();assert.equal(timers.size,0);handlers.focusout({relatedTarget:null});assert.equal(timers.size,1);
+ doc.hidden=true;handlers['doc:visibilitychange']();assert.equal(timers.size,0);
+ doc.hidden=false;handlers['doc:visibilitychange']();assert.equal(timers.size,1);
+ play.onclick();assert.equal(play['aria-label'],'Start automatic scrolling');assert.equal(timers.size,0);
+ play.onclick();assert.equal(timers.size,1);
+ reduce=true;handlers['motion:change']({matches:true});assert.equal(timers.size,0);
+ next.onclick();assert.equal(moves.at(-1).behavior,'auto');
+ scope.window.AuroMarketplace.homeCarousel(root,false);assert.equal(root.hidden,true);
+ const css=fs.readFileSync('web/marketplace.css','utf8');assert.match(css,/\.feed-toolbar \.home-market-carousel\{max-width:min\(100%,29rem\)\}/);
 });

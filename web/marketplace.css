@@ -22,7 +22,11 @@
 /* One compact listing at a time, after Latest comments in the feed toolbar. */
 .feed-toolbar:has(.home-market-carousel:not([hidden])){flex-wrap:wrap;column-gap:7px;row-gap:4px}
 .home-market-carousel:not([hidden])+.feed-decoration{display:none}
-.home-market-carousel{flex:0 1 clamp(14rem,36%,20rem);min-width:min(14rem,100%);max-width:100%;margin-left:auto;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px;padding:2px 3px 2px 7px;border:1px solid #d2dfd8;border-radius:8px;background:#f4f8f5;line-height:1.2}
+@media(min-width:761px){
+ .feed-toolbar:has(.home-market-carousel:not([hidden])) .feed-tabs{flex:0 0 auto}
+ .feed-toolbar .home-market-carousel{max-width:min(100%,29rem)}
+}
+.home-market-carousel{flex:1 1 14rem;min-width:min(14rem,100%);width:auto;max-width:100%;margin-left:auto;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px;padding:2px 3px 2px 7px;border:1px solid #d2dfd8;border-radius:8px;background:#f4f8f5;line-height:1.2}
 .home-market-link{color:#315e4d;font-size:.7rem;font-weight:700;white-space:nowrap;padding:8px 3px;text-decoration:underline;text-underline-offset:3px}
 .home-market-track{display:grid;grid-auto-flow:column;grid-auto-columns:100%;list-style:none;margin:0;padding:0;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
 .home-market-track::-webkit-scrollbar{display:none}
@@ -37,6 +41,7 @@
 .home-market-copy>span{color:#456c58;font-size:.69rem}
 .home-market-actions{display:flex;gap:2px}
 .home-market-actions button{min-width:29px;min-height:32px;padding:0;border:1px solid #d6e3db;border-radius:6px;background:#fff;color:#285545;font-size:1.15rem;line-height:1}
+.home-market-actions [data-home-market-play]{font-size:.8rem;font-weight:700}
 .home-market-actions button:not(:disabled):hover{background:#e4efe9}.home-market-actions button:disabled{opacity:.4;cursor:default}
 .home-market-item:focus-visible,.home-market-link:focus-visible,.home-market-actions :focus-visible{outline:2px solid #386654;outline-offset:-2px}
 @media(max-width:760px){.feed-toolbar .home-market-carousel{flex:1 0 100%;margin:0}.home-market-actions button{min-width:38px;min-height:38px}}
