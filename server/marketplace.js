@@ -86,6 +86,25 @@ export function createMarketplace({HttpError,json,readBody,exactFields,textField
    }
    return json({listings});
   }
+  if(path==='/api/marketplace/featured-sales'){
+   if(request.method!=='GET')throw new HttpError(405,'Method not allowed.');
+   const listings=[],now=Date.now();
+   // Just the latest available sale cards; no cleanup, contact data or full-listing payload.
+   const query=env.DB.prepare("SELECT id,payload,created_at FROM auronet_market_listings WHERE status='Active' ORDER BY updated_at DESC,id ASC LIMIT 40 OFFSET ?");
+   for(let offset=0;offset<200&&listings.length<12;offset+=40){
+    const {results}=await query.bind(offset).all();
+    const items=await Promise.all(results.map(row=>decrypt(env,row.payload,'market:'+row.id)));
+    for(const [index,row] of results.entries()){
+     const item=items[index];
+     if(item.kind!=='Sell'||publishedAt(row,item)+listingRetention<=now)continue;
+     const image=[item.image,...(item.images||[])].find(path=>imagePattern.test(path||''));
+     listings.push({id:row.id,title:item.title,pricePaise:item.pricePaise,...(image?{image:image+'?size=card'}:{})});
+     if(listings.length===12)break;
+    }
+    if(results.length<40)break;
+   }
+   return json({listings});
+  }
   await expireListings(env);
   if(path==='/api/marketplace/count'){
    if(request.method!=='GET')throw new HttpError(405,'Method not allowed.');

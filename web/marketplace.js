@@ -61,6 +61,49 @@
   function stop(){clearInterval(timer);window.removeEventListener('auronet:marketplace-changed',load);window.removeEventListener('focus',load);}
   window.addEventListener('auronet:marketplace-changed',load);window.addEventListener('focus',load);window.AuroSecurity.ready.then(load).catch(()=>root.hidden=true);
  }
+ const homeCarousels=new WeakMap();
+ function homeSaleMarkup(item){
+  if(!item||typeof item.title!=='string'||!item.title.trim()||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(item.id||''))return '';
+  const photo=typeof item.image==='string'&&/^\/market-media\/[a-f0-9]{64}\.jpg\?size=card$/.test(item.image);
+  return `<li><a class="home-market-item" href="/buy-sell-donate/?listing=${item.id}"><span class="home-market-image">${photo?`<img src="${esc(item.image)}" alt="" width="320" height="200" loading="lazy" decoding="async">`:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>'}</span><span class="home-market-copy"><strong>${esc(item.title)}</strong><span>${esc(price({kind:'Sell',pricePaise:Number.isFinite(item.pricePaise)?item.pricePaise:null}))}</span></span></a></li>`;
+ }
+ function homeCarousel(root,enabled){
+  if(!root)return;
+  let model=homeCarousels.get(root);
+  if(!model){
+   if(!enabled)return;
+   const track=root.querySelector('[data-home-market-list]'),previous=root.querySelector('[data-home-market-prev]'),next=root.querySelector('[data-home-market-next]');
+   model={enabled,loaded:false,pending:false};
+   homeCarousels.set(root,model);
+   const measure=()=>{previous.disabled=track.scrollLeft<2;next.disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-2;};
+   const sync=()=>{root.hidden=!model.enabled||!track.firstElementChild;if(!root.hidden)measure();};
+   const move=delta=>{
+    const first=track.firstElementChild;
+    if(!first)return;
+    const step=first.nextElementSibling?first.nextElementSibling.offsetLeft-first.offsetLeft:first.offsetWidth;
+    track.scrollBy({left:step*delta,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+   };
+   model.sync=sync;
+   model.load=async()=>{
+    if(model.pending||!model.enabled||!/^\/(?:front\/?)?$/.test(window.location?.pathname||'/'))return;
+    model.pending=true;
+    try{
+     const {listings}=await window.AuroSecurity.request('/api/marketplace/featured-sales');
+     const markup=Array.isArray(listings)?listings.slice(0,12).map(homeSaleMarkup).join(''):'';
+     if(track.dataset.cardMarkup!==markup){track.innerHTML=markup;track.dataset.cardMarkup=markup;}
+     model.loaded=true;
+    }catch{track.replaceChildren();delete track.dataset.cardMarkup;model.loaded=false;}
+    finally{model.pending=false;sync();}
+   };
+   previous.onclick=()=>move(-1);next.onclick=()=>move(1);
+   track.addEventListener('scroll',measure,{passive:true});
+   if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(track);
+   window.addEventListener('auronet:marketplace-changed',()=>{model.loaded=false;model.load();});
+   window.addEventListener('focus',()=>model.load());
+  }
+  model.enabled=enabled;model.sync();
+  if(enabled&&!model.loaded)model.load();
+ }
  function bind(root){
   if(!root)return;bindBanner(root.closest('#local-page')?.querySelector('.market-banner-carousel'));const grid=root.querySelector('.market-grid'),message=root.querySelector('.market-status'),mineButton=root.querySelector('[data-mine]');const params=new URLSearchParams(location.search),requested=params.get('listing')||'',query=(params.get('q')||'').trim().slice(0,200);let targetId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requested)?requested:'',items=[],kind='All',mine=false,sequence=0,expiryTimer,clockOffset=0;root.querySelector('.market-shared-notice').hidden=!targetId;
   function draw(){
@@ -121,5 +164,5 @@
   }
   refresh();
  }
- window.AuroMarketplace={markup,bind,preparePhoto,populateScreenshot,photoPosition,bannerMarkup,availableSales,listingPhoto};
+ window.AuroMarketplace={markup,bind,preparePhoto,populateScreenshot,photoPosition,bannerMarkup,availableSales,listingPhoto,homeCarousel,homeSaleMarkup};
 })();

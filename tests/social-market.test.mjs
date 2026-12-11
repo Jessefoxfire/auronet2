@@ -221,3 +221,71 @@ test('Marketplace search returns limited safe summaries of currently active matc
   assert.equal(h.sqlite.prepare('SELECT status FROM auronet_market_listings WHERE id=?').get(expired.id).status,'Active','search is read-only');
  }finally{h.close();}
 });
+
+test('Homepage Marketplace cards show only currently available sales, with no seller details or writes',async()=>{
+ const h=harness();
+ try{
+  const admin=await session(h);await memberSession(h,admin);
+  const photo='/market-media/'+'9'.repeat(64)+'.jpg';
+  const lamp=await create(h,admin.csrfToken,{...listing,title:'Pottery table lamp with tribal design',image:photo});
+  await create(h,admin.csrfToken,{...listing,kind:'Buy',title:'Wanted stove'});
+  await create(h,admin.csrfToken,{...listing,kind:'Donate',title:'Free chairs'});
+  await create(h,admin.csrfToken,{...listing,title:'Sold desk',status:'Completed'});
+  const expired=await create(h,admin.csrfToken,{...listing,title:'Expired sofa'});
+  const expiredPayload=await decrypt(h.env,h.sqlite.prepare('SELECT payload FROM auronet_market_listings WHERE id=?').get(expired.id).payload,'market:'+expired.id);
+  expiredPayload.publishedAt=Date.now()-29*86400000;
+  h.sqlite.prepare('UPDATE auronet_market_listings SET payload=? WHERE id=?').run(await encrypt(h.env,expiredPayload,'market:'+expired.id),expired.id);
+  const removed=await create(h,admin.csrfToken,{...listing,title:'Removed table'});
+  h.sqlite.prepare("UPDATE auronet_market_listings SET status='Removed' WHERE id=?").run(removed.id);
+  const path='/api/marketplace/featured-sales',result=await h.request(path,{},member);
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{listings:[{id:lamp.id,title:lamp.title,pricePaise:120025,image:photo+'?size=card'}]});
+  assert.equal((await h.request(path,{},{})).status,401);
+  assert.equal((await h.request(path,{method:'POST',token:admin.csrfToken,data:{}})).status,405);
+  assert.equal(h.sqlite.prepare('SELECT status FROM auronet_market_listings WHERE id=?').get(expired.id).status,'Active');
+  const ownerActor=h.sqlite.prepare('SELECT owner_actor FROM auronet_market_listings WHERE id=?').get(lamp.id).owner_actor;
+  const insert=h.sqlite.prepare("INSERT INTO auronet_market_listings(id,owner_actor,payload,image_key,status,version,created_at,updated_at) VALUES(?,?,?,'','Active',1,?,?)");
+  const now=Date.now();
+  for(let i=0;i<13;i++){
+   const id=crypto.randomUUID();
+   insert.run(id,ownerActor,await encrypt(h.env,{kind:'Sell',title:'Sale '+i,pricePaise:100*i,publishedAt:now},'market:'+id),now,now);
+  }
+  assert.equal((await (await h.request(path,{},member)).json()).listings.length,12);
+ }finally{h.close();}
+});
+
+test('Homepage carousel sits below the discussion and uses safe photo, price and listing links',()=>{
+ const html=fs.readFileSync('web/index.html','utf8');
+ assert.match(html,/data-chatroom-spotlight-link[^>]*>Join the discussion here<\/a><\/aside><section[^>]*data-home-market-carousel/);
+ assert.match(html,/id="home-market-title">For sale on Marketplace<\/h2>/);
+ assert.match(html,/data-home-market-prev[^>]*aria-label="Previous items for sale"/);
+ assert.match(html,/data-home-market-next[^>]*aria-label="Next items for sale"/);
+ const context={window:{}};
+ vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),context);
+ const {homeSaleMarkup}=context.window.AuroMarketplace;
+ const id='e1aa5e62-c444-437c-88e5-2141407fcab3',image='/market-media/'+'a'.repeat(64)+'.jpg?size=card';
+ const card=homeSaleMarkup({id,title:'Lamp <handmade>',image,pricePaise:120000});
+ assert.ok(card.includes('/buy-sell-donate/?listing='+id));
+ assert.ok(card.includes('src="'+image+'"'));
+ assert.match(card,/Lamp &lt;handmade&gt;/);
+ assert.match(card,/₹1,200/);
+ assert.doesNotMatch(homeSaleMarkup({id,title:'Table',image:'https://elsewhere.test/photo.jpg'}),/elsewhere\.test|<img/);
+ assert.equal(homeSaleMarkup({id:'"other',title:'Invalid'}),'');
+});
+
+test('Homepage carousel loads once when enabled, scrolls by one card, and hides outside Latest',async()=>{
+ const handlers={},calls=[],scrolls=[],model={window:{AuroSecurity:{request(path){calls.push(path);return Promise.resolve({listings:[{id:'e1aa5e62-c444-437c-88e5-2141407fcab3',title:'Lamp',pricePaise:120000}]});}},matchMedia:()=>({matches:true}),addEventListener:(event,fn)=>{handlers['window:'+event]=fn;}}};
+ vm.runInNewContext(fs.readFileSync('web/marketplace.js','utf8'),model);
+ const next={},previous={},track={scrollLeft:0,scrollWidth:300,clientWidth:145,dataset:{},addEventListener:(event,fn)=>{handlers[event]=fn;},scrollBy:v=>scrolls.push(v),set innerHTML(value){this.markup=value;this.firstElementChild=value?{offsetLeft:2,nextElementSibling:{offsetLeft:153}}:null;}};
+ const root={hidden:true,querySelector:selector=>({'[data-home-market-list]':track,'[data-home-market-prev]':previous,'[data-home-market-next]':next})[selector]};
+ const render=model.window.AuroMarketplace.homeCarousel;
+ render(root,false);assert.deepEqual(calls,[]);
+ render(root,true);render(root,true);await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(calls,['/api/marketplace/featured-sales']);
+ assert.equal(root.hidden,false);assert.match(track.markup,/Lamp/);
+ assert.equal(previous.disabled,true);assert.equal(next.disabled,false);next.onclick();
+ assert.equal(scrolls[0].left,151);assert.equal(scrolls[0].behavior,'auto');
+ track.scrollLeft=155;handlers.scroll();assert.equal(next.disabled,true);
+ render(root,false);assert.equal(root.hidden,true);
+ render(root,true);assert.equal(root.hidden,false);assert.equal(calls.length,1);
+});
