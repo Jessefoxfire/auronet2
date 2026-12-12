@@ -94,3 +94,7 @@ test('Shared posts without a photo present the Auronet2 logo as their fallback',
  assert.equal(h.card().children[0].src,imageUrl);
  assert.match(h.container.children[0].children[2].children[0].textContent,/uses the Auronet2 logo/);
 });
+test('News cards show the bulletin graphic and share its new versioned link',async()=>{
+ const url=host+'/share/post/'+id+'/?v=10&bulletin=1',imageUrl=host+'/share/news-bulletin/'+id+'.png?v=10&layout=1';
+ const h=ui(async()=>({automaticPreview:{url,title:'A community news headline',imageUrl,hasPostImage:false,newsBulletin:true}}));h.bind();await turns();assert.equal(h.links.at(-1).url,url);assert.equal(h.card().children[0].src,imageUrl);assert.match(h.container.children[0].children[2].children[0].textContent,/Auronet2 News Bulletin/);
+});

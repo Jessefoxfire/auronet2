@@ -21,3 +21,5 @@ a:focus-visible{outline:3px solid #286552;outline-offset:3px}
 .post-preview-whatsapp-web:hover{background:#e6f3eb;color:#173b30}
 
 .post-preview-site-logo{height:16rem;min-height:0;object-fit:contain;padding:1rem;box-sizing:border-box;background:#f0f4fb}
+
+.news-bulletin-label{font-size:clamp(1.5rem,4vw,2.5rem);font-weight:750;line-height:1.15;color:#304886;margin:0 0 1.2rem}

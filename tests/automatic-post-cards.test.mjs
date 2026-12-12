@@ -88,3 +88,10 @@ test('The in-app preview uses the same versioned link as the signed-out landing 
  assert.equal((await old.json()).automaticPreview.url,site+route+'?card=1&v=5');
  await f.save({visibility:'Private'},6);assert.equal((await (await f.read(path,'GET',owner)).json()).automaticPreview,null);
 });
+test('News shares include the bulletin masthead and a versioned headline graphic; cached graphics stay private after archiving',async t=>{
+ const f=fixture(t),graphic='/share/news-bulletin/'+id+'.png';await f.save({type:'News'},2);
+ const html=await(await f.read(landing+'?v=2')).text();assert.match(html,/Auronet2 News Bulletin/);assert.match(html,/og:site_name" content="Auronet2 News Bulletin"/);assert.ok(html.includes(graphic+'?v=2&amp;layout=1'));assert.match(html,/og:image:width" content="1200"/);assert.match(html,/og:image:height" content="630"/);assert.match(html,/v=2&amp;bulletin=1/);assert.doesNotMatch(html,/Keep this post body|another-member|private\.pdf/);
+ const image=await f.read(graphic+'?v=2&layout=1');assert.equal(image.status,200);assert.equal(image.headers.get('content-type'),'image/png');assert.equal(image.headers.get('cross-origin-resource-policy'),'cross-origin');const bytes=Buffer.from(await image.arrayBuffer());assert.equal(bytes.readUInt32BE(16),1200);assert.equal(bytes.readUInt32BE(20),630);assert.ok(bytes.includes(Buffer.from('Craft & community <today>')));assert.equal((await f.read(graphic,'HEAD')).status,200);
+ await f.save({type:'News',title:'Revised bulletin headline'},3);const updated=Buffer.from(await(await f.read(graphic+'?v=2&layout=1')).arrayBuffer());assert.ok(updated.includes(Buffer.from('Revised bulletin headline')));assert.ok(!updated.equals(bytes));
+ await f.save({type:'News',status:'Archived'},4);assert.equal((await f.read(graphic)).status,404);assert.equal((await f.read(landing)).status,404);
+});

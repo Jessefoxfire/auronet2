@@ -1,3 +1,5 @@
+import {createNewsCard} from './news-card.js';
+import newsCardFont from './news-card-font.json' with {type:'json'};
 import {createTranslation} from './translation.js';
 import {createSuggestionSummaries} from './suggestion-summaries.js';
 import {createStoryImport} from './story-import.js';
@@ -198,6 +200,8 @@ const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,
 const memberDirectory=createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
 const localGuide=createLocalGuide({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
+const newsBulletinCards=createNewsCard(newsCardFont);
+const newsBulletinTasks=new Map();
 const sharePreviews=createSharePreviews({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,loadSource:sharePreviewSource,automaticPost:automaticPostCard});
 const translationService=createTranslation({HttpError,json,readBody,exactFields,rateLimit,digest,encrypt,decrypt});
 const sourceNewsService=createSourceNews({groupRecords,HttpError,json,readBody,exactFields,textField,safeLink,requireAdmin,encrypt,decrypt,saveRecord,publicPostWithAvatar,validateDraft,rateLimit,audit,managementBackup,memberNotifications});
@@ -218,6 +222,7 @@ const approvedTopicPreviewAssets=new Map([
 const postSharePage=/^\/share\/post\/([a-f0-9-]{36})\/$/;
 const postShareIllustration=/^\/share\/illustrations\/(arts|power|music|general)\.jpg$/;
 const postShareImage=/^\/share\/post-image\/([a-f0-9-]{36})\.jpg$/;
+const postBulletinImage=/^\/share\/news-bulletin\/([a-f0-9-]{36})\.png$/;
 const publicSharePreview=/^\/share\/preview\/[plt]-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(?:image\.jpg)?$/;
 const ptdcShareKeys=new Set(['topic','message','card','v']),shareMessageId=/^\d{13}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const htmlText=text=>text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -296,6 +301,10 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     const asset=assets['/assets/pwa/icon-512.png'];
     if(!asset)throw new HttpError(404,'Image not found.');
     response=new Response(request.method==='HEAD'?null:unb64(asset.body),{headers:{'content-type':'image/png'}});
+   }
+   else if(postBulletinImage.test(url.pathname)){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    response=await automaticNewsBulletinImage(env,postBulletinImage.exec(url.pathname)[1],request.method);
    }
    else if(postShareImage.test(url.pathname)){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
@@ -542,7 +551,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||postBulletinImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
@@ -704,7 +713,7 @@ async function automaticPostSource(env,id){
  const candidates=postImages(post).filter(src=>typeof src==='string'&&/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(src)).slice(0,10).map(src=>src.slice(1));
  const source=post.sourceId?(await sourceNewsService.resolve(env)).get(post.sourceId):post.source;
  const council=/^(?:auroville council|avc)$/i.test(String(source?.name||'').normalize('NFKC').trim());
- return {title,version:Number(row.version)||1,candidates:council?[]:candidates};
+ return {title,version:Number(row.version)||1,candidates:council?[]:candidates,newsBulletin:['News','Announcement'].includes(post.type)};
 }
 async function firstPostcardImage(env,candidates){
  for(const key of candidates){
@@ -716,23 +725,31 @@ async function firstPostcardImage(env,candidates){
 async function automaticPostCard(env,id,{legacy=false}={}){
  const post=await automaticPostSource(env,id);
  if(!post)return null;
- const key=await firstPostcardImage(env,post.candidates).catch(()=>null),version=post.version;
- const url=postcardOrigin+(legacy?'/posts/'+id+'/?card=1&v=':'/share/post/'+id+'/?v=')+version;
- const imageUrl=key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+version:postcardDefault;
- return {title:post.title,url,imageUrl,hasPostImage:!!key};
+ const key=post.newsBulletin?null:await firstPostcardImage(env,post.candidates).catch(()=>null),version=post.version;
+ const url=postcardOrigin+(legacy?'/posts/'+id+'/?card=1&v=':'/share/post/'+id+'/?v=')+version+(post.newsBulletin?'&bulletin=1':'');
+ const imageUrl=post.newsBulletin?postcardOrigin+'/share/news-bulletin/'+id+'.png?v='+version+'&layout=1':key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+version:postcardDefault;
+ return {title:post.title,url,imageUrl,hasPostImage:!!key,...(post.newsBulletin?{newsBulletin:true}:{})};
 }
 function postCardMetadata(card){
- const title=htmlText(card.title),url=htmlText(card.url),image=htmlText(card.imageUrl);
- return '<meta property="og:type" content="article"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:secure_url" content="'+image+'"><meta property="og:image:type" content="'+(card.imageUrl===postcardDefault?'image/png':'image/jpeg')+'">'+(card.hasPostImage?'':'<meta property="og:image:width" content="512"><meta property="og:image:height" content="512">')+'<meta name="twitter:card" content="summary_large_image">';
+ const title=htmlText(card.title),url=htmlText(card.url),image=htmlText(card.imageUrl),siteName=card.newsBulletin?'Auronet2 News Bulletin':'AuroNet2';
+ return '<meta property="og:type" content="article"><meta property="og:site_name" content="'+siteName+'"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:secure_url" content="'+image+'"><meta property="og:image:type" content="'+(card.newsBulletin||card.imageUrl===postcardDefault?'image/png':'image/jpeg')+'">'+(card.newsBulletin?'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">':card.hasPostImage?'':'<meta property="og:image:width" content="512"><meta property="og:image:height" content="512">')+'<meta name="twitter:card" content="summary_large_image">';
 }
 function postCardHtml(shell,card){
  return shell.replace(/<meta property="og:(?:title|image(?::type|:width|:height)?)" content="[^"]*">/g,'').replace('</head>',()=>postCardMetadata(card)+'</head>');
 }
 function postCardPage(id,card){
- const title=htmlText(card.title),image=htmlText(card.imageUrl),url=htmlText(card.url);
+ const title=htmlText(card.title),image=htmlText(card.newsBulletin?card.imageUrl.slice(postcardOrigin.length):card.imageUrl),url=htmlText(card.url);
  const shareText=encodeURIComponent(card.url),whatsappApp='whatsapp://send?text='+shareText,whatsappWeb='https://wa.me/?text='+shareText;
  const telegramApp='tg://msg_url?url='+shareText,telegramPage='https://t.me/share/url?url='+shareText;
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img'+(card.imageUrl===postcardDefault?' class="post-preview-site-logo"':'')+' src="'+image+'" alt="'+(card.imageUrl===postcardDefault?'Auronet2':'')+'"><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsappApp)+'">Open WhatsApp app</a><a class="post-preview-whatsapp-web" data-button-handoff="Opening WhatsApp in browser…" href="'+htmlText(whatsappWeb)+'" target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram…" href="'+htmlText(telegramApp)+'">Open Telegram app</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram share page…" href="'+htmlText(telegramPage)+'" target="_blank" rel="noopener noreferrer">Telegram share page</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img'+(card.imageUrl===postcardDefault?' class="post-preview-site-logo"':'')+' src="'+image+'" alt="'+(card.imageUrl===postcardDefault?'Auronet2':'')+'"><div class="invite"><p class="'+(card.newsBulletin?'news-bulletin-label':'label')+'">'+(card.newsBulletin?'Auronet2 News Bulletin':'AuroNet2')+'</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsappApp)+'">Open WhatsApp app</a><a class="post-preview-whatsapp-web" data-button-handoff="Opening WhatsApp in browser…" href="'+htmlText(whatsappWeb)+'" target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram…" href="'+htmlText(telegramApp)+'">Open Telegram app</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram share page…" href="'+htmlText(telegramPage)+'" target="_blank" rel="noopener noreferrer">Telegram share page</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
+}
+async function automaticNewsBulletinImage(env,id,method){
+ const post=await automaticPostSource(env,id);if(!post?.newsBulletin)throw new HttpError(404,'Bulletin image not found.');
+ const headers={'content-type':'image/png'},key='news-bulletin/v1/'+id+'/'+post.version+'.png',cached=await env.BUCKET.get(key);
+ if(cached)return new Response(method==='HEAD'?null:cached.body,{headers});
+ if(method==='HEAD')return new Response(null,{headers});
+ let task=newsBulletinTasks.get(key);if(!task){task=newsBulletinCards.render(post.title).then(async bytes=>{await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/png'}});return bytes;}).finally(()=>newsBulletinTasks.delete(key));newsBulletinTasks.set(key,task);}
+ return new Response(await task,{headers});
 }
 async function automaticPostImage(env,id,method){
  const notFound=()=>new HttpError(404,'Image not found.');

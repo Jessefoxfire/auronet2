@@ -28,13 +28,14 @@
   try{
    if(!entry||!validTitle(entry.title)||!uuid.test(id||''))return null;
    const url=new URL(entry.url,site);
-   if(url.origin!==site||url.pathname!=='/share/post/'+id+'/'||!/^\?v=\d+$/.test(url.search)||url.hash||url.username||url.password)return null;
+   if(url.origin!==site||url.pathname!=='/share/post/'+id+'/'||!/^\?v=\d+(?:&bulletin=1)?$/.test(url.search)||url.hash||url.username||url.password)return null;
    const image=new URL(entry.imageUrl,site);
    if(image.origin!==site||image.hash||image.username||image.password||!(
-     entry.hasPostImage===true&&image.pathname==='/share/post-image/'+id+'.jpg'&&image.search==='?v='+url.searchParams.get('v')
+     entry.newsBulletin===true&&entry.hasPostImage===false&&url.searchParams.get('bulletin')==='1'&&image.pathname==='/share/news-bulletin/'+id+'.png'&&image.search==='?v='+url.searchParams.get('v')+'&layout=1'
+     ||entry.hasPostImage===true&&image.pathname==='/share/post-image/'+id+'.jpg'&&image.search==='?v='+url.searchParams.get('v')
      ||entry.hasPostImage===false&&image.pathname==='/assets/pwa/icon-512.png'&&!image.search
    ))return null;
-   return {url:url.href,title:entry.title,imageUrl:image.href,hasPostImage:entry.hasPostImage};
+   return {url:url.href,title:entry.title,imageUrl:image.href,hasPostImage:entry.hasPostImage,newsBulletin:entry.newsBulletin===true};
   }catch{return null;}
  }
  function cardData(entry){
@@ -74,7 +75,7 @@
    caption.textContent=review?'Preview before publishing':'Link preview';
    controls.replaceChildren();
    if(automatic){
-    controls.append(create('p','share-card-note',automatic.hasPostImage?'Anyone with this link can see the headline and photo. Sign-in is still required to read the full post.':'This link preview uses the Auronet2 logo. Sign-in is still required to read the full post.'));
+    controls.append(create('p','share-card-note',automatic.newsBulletin?'Auronet2 News Bulletin and the article headline appear prominently in this share card. Sign-in is still required to read the full post.':automatic.hasPostImage?'Anyone with this link can see the headline and photo. Sign-in is still required to read the full post.':'This link preview uses the Auronet2 logo. Sign-in is still required to read the full post.'));
    }else if(review){
     const question=create('p','share-card-note','Make this title and image visible to anyone with the link? The content still requires sign-in.');
     if(!candidate.imageUrl)question.textContent='No image is available for this card. Make the title visible to anyone with the link? The content still requires sign-in.';
