@@ -35,7 +35,7 @@ function todayFeed(){
  return {story,time,today,render:context.window.AuroCommunityNews.rundownMarkup};
 }
 
-test('Today’s rundown ranks published news by editorial priority and one-sentence summaries in Auroville time',()=>{
+test('Today’s headline rundown ranks published news by editorial priority in Auroville time',()=>{
  const {story,time,today,render}=todayFeed();
  const input=[
   story(2,{type:'Announcement',summary:'The café reopens on Sunday. No later sentence.'}),
@@ -49,18 +49,18 @@ test('Today’s rundown ranks published news by editorial priority and one-sente
  ];
  const output=render(input,time);
  assert.match(output,/Today’s top stories/);
- assert.ok(output.indexOf('The gate opens')<output.indexOf('The workshop moves'));
- assert.ok(output.indexOf('The workshop moves')<output.indexOf('The café reopens'));
+ assert.ok(output.indexOf('Headline 3')<output.indexOf('Headline 9'));
+ assert.ok(output.indexOf('Headline 9')<output.indexOf('Headline 2'));
  assert.match(output,new RegExp('/posts/'+input[3].id+'/'));
  assert.doesNotMatch(output,/Yesterday|No later|More context|Read on for|unpublished|Private content|Unrelated|Scheduled in the future/);
  assert.equal((output.match(/<li>/g)||[]).length,3);
 });
 test('Recent stories are labelled honestly on days without news; duplicates and untrusted markup stay out',()=>{
  const {story,time,today,render}=todayFeed();
- const output=render([story(1,{title:'Recent news',updatedAt:today-1,summary:'A notice <em>cannot be injected</em> here.'}),story(2,{title:'Recent news',updatedAt:today-100}),story(3,{title:'Wrong link',id:'https://attacker.example/',updatedAt:today-200})],time);
+ const output=render([story(1,{title:'Recent <em>news</em>',updatedAt:today-1}),story(2,{title:'Recent <em>news</em>',updatedAt:today-100}),story(3,{title:'Wrong link',id:'https://attacker.example/',updatedAt:today-200})],time);
  assert.match(output,/Latest top stories/);
  assert.doesNotMatch(output,/<em>|attacker\.example/);
- assert.match(output,/&lt;em&gt;cannot be injected&lt;\/em&gt;/);
+ assert.match(output,/Recent &lt;em&gt;news&lt;\/em&gt;/);
  assert.equal((output.match(/<li>/g)||[]).length,1);
  assert.equal(render([],time),'');
  const home=fs.readFileSync('web/index.html','utf8'),app=fs.readFileSync('web/app.js','utf8');
@@ -70,29 +70,22 @@ test('Recent stories are labelled honestly on days without news; duplicates and 
 });
 
 
-test('Daily news thumbnails prefer a supplied photo and use relevant generic artwork otherwise',()=>{
+test('The top-story rundown contains only linked headlines with no thumbnails, summaries or Share buttons',()=>{
  const {story,time,render}=todayFeed();
  const output=render([
-  story(1,{title:'New gallery exhibitions',image:'/post-media/sample.jpg'}),
+  story(1,{title:'New gallery exhibitions',image:'/post-media/sample.jpg',summary:'A private-to-the-article summary.'}),
   story(2,{title:'An unexpected power cut',image:'https://other.example/phone-photo.jpg'}),
   story(3,{title:'Saturday’s Carnatic music concert'})
  ],time);
- assert.match(output,/src="\/post-media\/sample\.jpg"/);
- assert.doesNotMatch(output,/other\.example/);
- assert.match(output,/is-fallback" data-thumbnail-theme="power"/);
- assert.match(output,/is-fallback" data-thumbnail-theme="music"/);
- assert.match(fs.readFileSync('web/community-news.css','utf8'),/daily-news-illustrations-v1\.webp/);
+ assert.match(output,/New gallery exhibitions/);
+ assert.match(output,/An unexpected power cut/);
+ assert.match(output,/Saturday’s Carnatic music concert/);
+ assert.doesNotMatch(output,/<img|<button|daily-news-thumb|daily-news-summary|data-rundown-share|sample\.jpg|other\.example|private-to-the-article/);
 });
 
-test('The top-story headline opens the article and the separate Share button opens sharing for the same post',()=>{
- const {story,time,render}=todayFeed(),post=story(1),html=render([post],time),callbacks=[];
- assert.match(html,/<strong class="daily-news-headline">Headline 1<\/strong>/);
- assert.match(html,/<\/a><button type="button" class="daily-news-share"/);
- const context={window:{AuroPostActions:{bindShare:(...args)=>callbacks.push(args)}}};
- vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
- const button={dataset:{rundownShare:post.id}},root={querySelectorAll:sel=>sel==='[data-rundown-share]'?[button]:[]};
- context.window.AuroCommunityNews.bindRundown(root,[post]);
- assert.equal(callbacks[0][0].id,post.id);assert.equal(callbacks[0][0].linkOnly,true);assert.equal(callbacks[0][1],button);
+test('The full top-story headline remains linked to its article',()=>{
+ const {story,time,render}=todayFeed(),post=story(1,{title:'A longer community headline remains available in full without a share control'}),html=render([post],time);
+ assert.ok(html.includes('<a href="/posts/'+post.id+'/"><strong class="daily-news-headline">'+post.title+'</strong></a>'));
 });
 
 test('Published news places its photo or Top Stories illustration above story copy without duplicating uploaded images',()=>{
