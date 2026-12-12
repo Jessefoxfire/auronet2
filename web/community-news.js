@@ -8,20 +8,16 @@
  const dateOf=post=>Number(post.publishedAt||post.updatedAt)||0;
  const tidy=text=>String(text||'').replace(/\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/g,'$1').replace(/https?:\/\/[^\s)]+/g,'').replace(/^\s*(?:#{1,6}\s+|[-*]\s+)/gm,'').replace(/\*\*|__/g,'').replace(/\s+/g,' ').trim();
  const suppliedThumb=/^\/(?:post-media|news-media|event-media|assets)\/[a-z0-9_\/-]+\.(?:jpe?g|png|webp)$/i;
- function storyTheme(post){
-  const text=(post.title+' '+(post.summary||'')).toLowerCase();
-  return /\b(?:electricity|electric|electrical|power|shutdown|outage|grid)\b/.test(text)?'power':/\b(?:concert|jazz|music|quartet|recital|carnatic)\b/.test(text)?'music':/\b(?:art|artwork|exhibitions?|paintings?|photography|gallery)\b/.test(text)?'arts':'general';
- }
  function articleVisual(post){
   const none={markup:'',rest:post};
   if(!post||!['News','Announcement'].includes(post.type)||post.visibility!=='Public'||post.group||post.status!=='Published')return none;
   const photos=Array.isArray(post.images)&&post.images.length?post.images:post.image?[post.image]:[];
   const cover=photos[0];
-  if(cover&&!(typeof cover==='string'&&suppliedThumb.test(cover)))return none;
-  const src=cover||'/share/illustrations/'+storyTheme(post)+'.jpg';
-  const credit=cover?post.imageCredit:'Illustration';
-  const markup='<figure class="story-lead-image'+(cover?'':' is-illustration')+'"><img src="'+esc(src)+'" alt="'+esc(cover?post.imageAlt||post.title:'')+'" decoding="async">'+(credit?'<figcaption>'+esc(credit)+'</figcaption>':'')+'</figure>';
-  return {markup,rest:cover?{...post,image:'',images:photos.slice(1),imageCredit:'',imageAlt:''}:post};
+  if(!cover||typeof cover!=='string'||!suppliedThumb.test(cover))return none;
+  const src=cover;
+  const credit=post.imageCredit;
+  const markup='<figure class="story-lead-image"><img src="'+esc(src)+'" alt="'+esc(post.imageAlt||post.title)+'" decoding="async">'+(credit?'<figcaption>'+esc(credit)+'</figcaption>':'')+'</figure>';
+  return {markup,rest:{...post,image:'',images:photos.slice(1),imageCredit:'',imageAlt:''}};
  }
  function rundownMarkup(posts,now=Date.now()){
   const eligible=posts.filter(post=>post?.visibility==='Public'&&post.status==='Published'&&['News','Announcement'].includes(post.type)&&storyId.test(post.id||'')&&tidy(post.title)&&dateOf(post)>0&&dateOf(post)<=now);

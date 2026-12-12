@@ -32,7 +32,7 @@
    const image=new URL(entry.imageUrl,site);
    if(image.origin!==site||image.hash||image.username||image.password||!(
      entry.hasPostImage===true&&image.pathname==='/share/post-image/'+id+'.jpg'&&image.search==='?v='+url.searchParams.get('v')
-     ||entry.hasPostImage===false&&/^\/share\/illustrations\/(arts|power|music|general)\.jpg$/.test(image.pathname)&&!image.search
+     ||entry.hasPostImage===false&&image.pathname==='/assets/pwa/icon-512.png'&&!image.search
    ))return null;
    return {url:url.href,title:entry.title,imageUrl:image.href,hasPostImage:entry.hasPostImage};
   }catch{return null;}
@@ -74,7 +74,7 @@
    caption.textContent=review?'Preview before publishing':'Link preview';
    controls.replaceChildren();
    if(automatic){
-    controls.append(create('p','share-card-note',automatic.hasPostImage?'Anyone with this link can see the headline and photo. Sign-in is still required to read the full post.':'This post has no attached photo, so the card uses an illustration. Sign-in is still required to read the full post.'));
+    controls.append(create('p','share-card-note',automatic.hasPostImage?'Anyone with this link can see the headline and photo. Sign-in is still required to read the full post.':'This link preview uses the Auronet2 logo. Sign-in is still required to read the full post.'));
    }else if(review){
     const question=create('p','share-card-note','Make this title and image visible to anyone with the link? The content still requires sign-in.');
     if(!candidate.imageUrl)question.textContent='No image is available for this card. Make the title visible to anyone with the link? The content still requires sign-in.';

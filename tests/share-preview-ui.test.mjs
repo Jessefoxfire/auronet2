@@ -86,11 +86,11 @@ test('A community post automatically uses the current headline and image without
  assert.deepEqual(h.options(),[]);
 });
 
-test('Shared posts without a photo present topic artwork and call it an illustration',async()=>{
- const url=host+'/share/post/'+id+'/?v=9',imageUrl=host+'/share/illustrations/general.jpg';
+test('Shared posts without a photo present the Auronet2 logo as their fallback',async()=>{
+ const url=host+'/share/post/'+id+'/?v=9',imageUrl=host+'/assets/pwa/icon-512.png';
  const h=ui(async()=>({automaticPreview:{url,title:'Community headline',imageUrl,hasPostImage:false}}));
  h.bind();await turns();
  assert.equal(h.links.at(-1).url,url);
  assert.equal(h.card().children[0].src,imageUrl);
- assert.match(h.container.children[0].children[2].children[0].textContent,/uses an illustration/);
+ assert.match(h.container.children[0].children[2].children[0].textContent,/uses the Auronet2 logo/);
 });

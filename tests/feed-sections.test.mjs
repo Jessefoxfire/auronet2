@@ -88,14 +88,13 @@ test('The full top-story headline remains linked to its article',()=>{
  assert.ok(html.includes('<a href="/posts/'+post.id+'/"><strong class="daily-news-headline">'+post.title+'</strong></a>'));
 });
 
-test('Published news places its photo or Top Stories illustration above story copy without duplicating uploaded images',()=>{
+test('Published news shows only supplied photos and never inserts a decorative fallback',()=>{
  const context={window:{}};vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
  const render=context.window.AuroCommunityNews.articleVisual;
  const base={title:'Endangered Craft Mela',summary:'Learn crafts directly from Tamil Nadu artisans.',type:'News',status:'Published',visibility:'Public',group:''};
  const text=render(base);
- assert.match(text.markup,/story-lead-image is-illustration/);
- assert.match(text.markup,/src="\/share\/illustrations\/general\.jpg"/);
- assert.match(text.markup,/>Illustration</);
+ assert.equal(text.markup,'');assert.equal(text.rest,base);
+ for(const title of ['New art exhibition','Power shutdown','Community concert'])assert.equal(render({...base,title}).markup,'');
  const first='/post-media/'+'a'.repeat(64)+'.jpg',second='/post-media/'+'b'.repeat(64)+'.jpg';
  const shot={...base,image:first,images:[first,second],imageAlt:'Textured fabric',imageCredit:'Craft collective'};
  const selected=render(shot);assert.ok(selected.markup.includes(first));assert.match(selected.markup,/Textured fabric|Craft collective/);

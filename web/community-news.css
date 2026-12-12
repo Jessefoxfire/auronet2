@@ -41,7 +41,6 @@
 
 .post-detail .story-lead-image{margin:0 auto 1rem;width:min(100%,46rem)}
 .post-detail .story-lead-image img{display:block;width:100%;height:auto;max-height:28rem;object-fit:contain;border-radius:13px;background:#eff5f1;margin:0}
-.post-detail .story-lead-image.is-illustration img{aspect-ratio:16/8;object-fit:cover}
 .post-detail .story-lead-image figcaption{margin:.35rem 0 0;color:#486557;font-size:.825rem;line-height:1.45}
 .post-detail-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem 1rem;margin:0 0 1.15rem}
 .story-lead-image+.post-detail-meta{width:min(100%,46rem);margin-inline:auto}

@@ -293,9 +293,9 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    }
    else if(postShareIllustration.test(url.pathname)){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
-    const asset=assets['/assets/post-preview-'+postShareIllustration.exec(url.pathname)[1]+'.jpg'];
+    const asset=assets['/assets/pwa/icon-512.png'];
     if(!asset)throw new HttpError(404,'Image not found.');
-    response=new Response(request.method==='HEAD'?null:unb64(asset.body),{headers:{'content-type':'image/jpeg'}});
+    response=new Response(request.method==='HEAD'?null:unb64(asset.body),{headers:{'content-type':'image/png'}});
    }
    else if(postShareImage.test(url.pathname)){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
@@ -542,7 +542,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
@@ -702,9 +702,9 @@ async function automaticPostSource(env,id){
  const title=typeof post.title==='string'?post.title.replace(/\s+/gu,' ').trim().slice(0,180):'';
  if(post.status!=='Published'||post.visibility!=='Public'||post.group||!title)return null;
  const candidates=postImages(post).filter(src=>typeof src==='string'&&/^\/post-media\/[a-f0-9]{64}\.jpg$/.test(src)).slice(0,10).map(src=>src.slice(1));
- const themes=(title+' '+(typeof post.summary==='string'?post.summary:'')).toLowerCase();
- const theme=/\b(?:electricity|electric|electrical|power|shutdown|outage|grid)\b/.test(themes)?'power':/\b(?:concert|jazz|music|quartet|recital|carnatic)\b/.test(themes)?'music':/\b(?:art|artwork|exhibitions?|paintings?|photography|gallery)\b/.test(themes)?'arts':'general';
- return {title,version:Number(row.version)||1,candidates,theme};
+ const source=post.sourceId?(await sourceNewsService.resolve(env)).get(post.sourceId):post.source;
+ const council=/^(?:auroville council|avc)$/i.test(String(source?.name||'').normalize('NFKC').trim());
+ return {title,version:Number(row.version)||1,candidates:council?[]:candidates};
 }
 async function firstPostcardImage(env,candidates){
  for(const key of candidates){
@@ -718,12 +718,12 @@ async function automaticPostCard(env,id,{legacy=false}={}){
  if(!post)return null;
  const key=await firstPostcardImage(env,post.candidates).catch(()=>null),version=post.version;
  const url=postcardOrigin+(legacy?'/posts/'+id+'/?card=1&v=':'/share/post/'+id+'/?v=')+version;
- const imageUrl=key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+version:legacy?postcardDefault:postcardOrigin+'/share/illustrations/'+post.theme+'.jpg';
+ const imageUrl=key?postcardOrigin+'/share/post-image/'+id+'.jpg?v='+version:postcardDefault;
  return {title:post.title,url,imageUrl,hasPostImage:!!key};
 }
 function postCardMetadata(card){
  const title=htmlText(card.title),url=htmlText(card.url),image=htmlText(card.imageUrl);
- return '<meta property="og:type" content="article"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:secure_url" content="'+image+'"><meta property="og:image:type" content="image/jpeg">'+(card.hasPostImage?'':'<meta property="og:image:width" content="512"><meta property="og:image:height" content="512">')+'<meta name="twitter:card" content="summary_large_image">';
+ return '<meta property="og:type" content="article"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+title+'"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:secure_url" content="'+image+'"><meta property="og:image:type" content="'+(card.imageUrl===postcardDefault?'image/png':'image/jpeg')+'">'+(card.hasPostImage?'':'<meta property="og:image:width" content="512"><meta property="og:image:height" content="512">')+'<meta name="twitter:card" content="summary_large_image">';
 }
 function postCardHtml(shell,card){
  return shell.replace(/<meta property="og:(?:title|image(?::type|:width|:height)?)" content="[^"]*">/g,'').replace('</head>',()=>postCardMetadata(card)+'</head>');
@@ -732,7 +732,7 @@ function postCardPage(id,card){
  const title=htmlText(card.title),image=htmlText(card.imageUrl),url=htmlText(card.url);
  const shareText=encodeURIComponent(card.url),whatsappApp='whatsapp://send?text='+shareText,whatsappWeb='https://wa.me/?text='+shareText;
  const telegramApp='tg://msg_url?url='+shareText,telegramPage='https://t.me/share/url?url='+shareText;
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img src="'+image+'" alt=""><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsappApp)+'">Open WhatsApp app</a><a class="post-preview-whatsapp-web" data-button-handoff="Opening WhatsApp in browser…" href="'+htmlText(whatsappWeb)+'" target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram…" href="'+htmlText(telegramApp)+'">Open Telegram app</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram share page…" href="'+htmlText(telegramPage)+'" target="_blank" rel="noopener noreferrer">Telegram share page</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+title+' | AuroNet2</title>'+postCardMetadata(card)+'<link rel="stylesheet" href="/share/ptdc-maze/preview.css"><link rel="stylesheet" href="/button-feedback.css"><script src="/button-feedback.js" defer></script></head><body><main><img'+(card.imageUrl===postcardDefault?' class="post-preview-site-logo"':'')+' src="'+image+'" alt="'+(card.imageUrl===postcardDefault?'Auronet2':'')+'"><div class="invite"><p class="label">AuroNet2</p><h1>'+title+'</h1><p class="subtitle">Sign in to read the full post.</p><div class="post-preview-links"><a href="/posts/'+id+'/">Open post on AuroNet2</a><a class="post-preview-whatsapp" data-button-handoff="Opening WhatsApp…" href="'+htmlText(whatsappApp)+'">Open WhatsApp app</a><a class="post-preview-whatsapp-web" data-button-handoff="Opening WhatsApp in browser…" href="'+htmlText(whatsappWeb)+'" target="_blank" rel="noopener noreferrer">Use WhatsApp Web</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram…" href="'+htmlText(telegramApp)+'">Open Telegram app</a><a class="post-preview-telegram" data-button-handoff="Opening Telegram share page…" href="'+htmlText(telegramPage)+'" target="_blank" rel="noopener noreferrer">Telegram share page</a></div><label class="post-preview-copy">Or copy the link<input type="url" readonly value="'+url+'"></label></div></main></body></html>';
 }
 async function automaticPostImage(env,id,method){
  const notFound=()=>new HttpError(404,'Image not found.');
