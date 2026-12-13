@@ -46,3 +46,6 @@
 }
 @keyframes quote-mobile-fade{from{opacity:1}to{opacity:0}}
 @media(max-width:760px) and (prefers-reduced-motion:reduce){.community-visual-stage .community-carousel{transition:none!important}.community-visual-stage .quote-leaving blockquote{animation:none!important}}
+@media(max-width:760px){
+ body:has(#main-nav.expanded) .banner-inner :is(.banner-quote,.quote-replay){display:none!important}
+}
