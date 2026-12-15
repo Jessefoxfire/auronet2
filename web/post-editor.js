@@ -50,7 +50,7 @@
   if(button)button.onclick=async()=>{if(button.disabled)return;button.disabled=true;status.textContent='Reading image…';try{await attach(await readClipboardImage());}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
   form.addEventListener('paste',event=>{const types=['image/png','image/jpeg','image/webp'],data=event.clipboardData;const file=[...(data?.files||[])].find(file=>types.includes(file.type))||[...(data?.items||[])].filter(item=>item.kind==='file'&&types.includes(item.type)).map(item=>item.getAsFile()).find(Boolean);if(!file)return;if(!data.getData('text/plain'))event.preventDefault();Promise.resolve(attach(file)).catch(error=>{status.textContent=error.message;});});
  }
- function bindFields(form){
+ function bindFields(form,{uploadPath='/api/content/photo'}={}){
   bindEmoji(form);let queue=Promise.resolve(),nextId=0,selectionError='';const photos=[...form.querySelectorAll('[data-post-photo]')],preview=form.querySelector('.post-image-preview'),status=form.querySelector('[data-photo-status]');
   let initial;try{initial=JSON.parse(form.elements.images?.value||'null');}catch{}if(!Array.isArray(initial))initial=form.elements.image.value?[form.elements.image.value]:[];
   let items=initial.map(url=>({id:++nextId,url,src:url,state:'ready'}));preview.classList.add('post-image-grid');
@@ -62,7 +62,7 @@
   function choose(value){const files=Array.isArray(value)?value:[value];if(!files.length||!files[0])return queue;
    if(items.length+files.length>10){selectionError='Choose up to 10 images per post. Remove an image before adding more.';draw();return queue;}selectionError='';
    const added=files.map(file=>({id:++nextId,file,state:'uploading',src:''}));items.push(...added);draw();
-   queue=queue.then(async()=>{for(const item of added){if(!items.includes(item))continue;try{const blob=await prepare(item.file),data=await read(blob);if(!items.includes(item))continue;item.src=data;draw();const upload=new FormData();upload.set('photo',blob,'post.jpg');const result=await window.AuroSecurity.request('/api/content/photo',{method:'POST',form:upload});if(!items.includes(item))continue;item.url=result.image;item.state='ready';delete item.file;}catch(error){if(items.includes(item)){item.state='error';item.error=error.message;}}draw();}});return queue;
+   queue=queue.then(async()=>{for(const item of added){if(!items.includes(item))continue;try{const blob=await prepare(item.file),data=await read(blob);if(!items.includes(item))continue;item.src=data;draw();const upload=new FormData();upload.set('photo',blob,'post.jpg');const result=await window.AuroSecurity.request(uploadPath,{method:'POST',form:upload});if(!items.includes(item))continue;item.url=result.image;item.state='ready';delete item.file;}catch(error){if(items.includes(item)){item.state='error';item.error=error.message;}}draw();}});return queue;
   }
   for(const photo of photos)photo.onchange=()=>{const files=[...photo.files];photo.value='';return choose(files);};bindClipboard(form,choose,status);draw();
   return {attach:choose,reset(){items=[];selectionError='';for(const photo of photos)photo.value='';draw();},async values(){let task;do{task=queue;await task;}while(task!==queue);if(selectionError)throw Error(selectionError);if(items.some(item=>item.state==='error'))throw Error('Remove the image that could not upload, then try again.');const images=items.map(item=>item.url);return {image:images[0]||'',images,video:form.elements.video.value.trim(),link:form.elements.link.value.trim()};}};
