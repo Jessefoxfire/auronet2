@@ -99,6 +99,13 @@
       "when": 1796947200000,
       "tag": "0015_latest_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797300000000,
+      "tag": "0016_gallery",
+      "breakpoints": true
     }
   ]
 }

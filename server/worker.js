@@ -1,3 +1,4 @@
+import {galleryService} from './gallery.js';
 import {createNewsCard} from './news-card.js';
 import newsCardFont from './news-card-font.json' with {type:'json'};
 import {createTranslation} from './translation.js';
@@ -273,6 +274,7 @@ function publicResource(request,assets,routes){
  return !!assets[target];
 }
 async function sessionInfo(env,user,origin){return user.isPublic?{displayName:user.name||'Visitor',role:'Visitor',isOwner:false,mode:user.mode||'public',authenticated:!!user.authenticated,idleTimedOut:!!user.idleTimedOut,...(user.authProvider?{authProvider:user.authProvider}:{}),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})}:{displayName:user.name,role:user.role,isOwner:user.isOwner,authenticated:true,avatar:(await profileService.read(env,user.actor)).avatar,authProvider:user.authProvider||'hosting',mode:env.RESIDENT_ACCESS==='enabled'?'members':'owner-only',csrfToken:await csrfToken(env,user,origin),...(user.idleExpiresAt?{serverNow:Date.now(),idleExpiresAt:user.idleExpiresAt,idleTimeoutMs:user.idleTimeoutMs,idleScope:user.idleScope}:{})};}
+const gallery=galleryService({HttpError,readBody,json,rateLimit,digest,exactFields});
 export function createWorker({assets,routes,privateData,publicAccess=false}) {
  return {async fetch(request,env,ctx) {
   env={...env,__activityActions:[]};
@@ -280,7 +282,13 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
   let response,bootstrapped=false;
   try{
    request=await gatewayRequest(request,env);
-   if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
+   if(url.pathname==='/api/gallery/backend')response=await gallery.backend(request,env);
+   else if(['/gallery-connect/','/gallery-connect.js','/gallery-connect.css'].includes(url.pathname)&&['GET','HEAD'].includes(request.method)){
+    const asset=assets[url.pathname==='/gallery-connect/'?'/gallery-connect.html':url.pathname];
+    if(!asset)throw new HttpError(404,'Not found.');
+    response=new Response(unb64(asset.body),{headers:{'content-type':asset.type}});
+   }
+   else if(url.pathname==='/mcp')response=await newsSyncMcp(request,env,privateData,requestId);
    else if(url.pathname==='/api/directory-photo-copy')response=await memberDirectory.photoCopy(request,env,requestId);
    else if(url.pathname==='/api/email-story-sync')response=await emailStories.service(request,env,requestId);
    else if(url.pathname==='/api/profile/telegram/callback'&&request.method==='GET'){nonce=b64(crypto.getRandomValues(new Uint8Array(18)));response=telegramProfile.returnPage(request,env,nonce);}
@@ -347,6 +355,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(!['GET','HEAD','POST','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
+    else if(path==='/api/gallery/approve'&&request.method==='POST')response=await gallery.approve(request,env,user);
     else if(path==='/api/share-previews')response=await sharePreviews.api(request,env,user);
     else if(path==='/api/translate')response=await translationService.api(request,env,user);
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx,requestId);if(request.method==='POST'&&response.status<400&&path!=='/api/external-news/preview')env.__activityActions.push(path==='/api/external-news'?'news.add':path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):path.endsWith('/delete')?'news.remove':path.endsWith('/restore')?'news.restore':'post.react');}

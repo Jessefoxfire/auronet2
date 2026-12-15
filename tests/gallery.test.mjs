@@ -1,0 +1,28 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createWorker} from '../server/worker.js';
+import {setup} from './support.mjs';
+import {createHash,randomBytes} from 'node:crypto';
+const random=()=>randomBytes(32).toString('base64url');
+test('Only approved users with CSRF can authorise the fixed Gallery callback', async()=>{
+ const {env,sqlite}=setup(),app=createWorker({assets:{},routes:{},privateData:{}}),origin='https://www.auronet2.com';
+ const auth={'oai-authenticated-user-id':'test-owner','oai-authenticated-user-email':env.OWNER_EMAIL};
+ const api=(path,headers={},body)=>app.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(body)}),env,{waitUntil(){}});
+ const info=await (await api('/api/session',auth)).json();
+ const state=random(),challenge=createHash('sha256').update(random()).digest('base64url');
+ const data={state,challenge},approved={...auth,'x-csrf-token':info.csrfToken};
+ const issue=(h,d=data)=>api('/api/gallery/approve',h,d);
+ assert.ok((await issue({})).status>=400);
+ assert.equal((await issue(auth)).status,403);
+ assert.equal((await issue({...approved,origin:'https://unrelated.example'})).status,403);
+ assert.equal((await issue(approved,{...data,redirect:'https://unrelated.example'})).status,400);
+ const result=await issue(approved);assert.equal(result.status,200);
+ const redirect=new URL((await result.json()).location);
+ assert.equal(redirect.origin+redirect.pathname,'https://the-gallery-kappa.vercel.app/api/visit');
+ assert.equal(redirect.searchParams.get('state'),state);
+ const grant=sqlite.prepare('select * from gallery_grants').get();
+ assert.notEqual(grant.code,redirect.searchParams.get('code'));
+ assert.equal(grant.challenge,challenge);
+ assert.equal((await api('/api/gallery/backend',approved,{action:'lookup'})).status,403);
+ assert.throws(()=>sqlite.prepare('insert into gallery_accounts values(?,null,?,?,?,?)').run('guest','plaintext','plaintext','{}',1));
+});
