@@ -11,9 +11,9 @@ test('Browser-autofilled and saved credentials sign in once without a button cli
 test('No saved credentials, deliberate logout, and a hidden tab never auto-submit',async()=>{
  for(const options of [{},{autofill:true,allowed:false},{autofill:true,hidden:true}]){const h=harness(options);await h.flush();assert.equal(h.submitted,0);}
 });
-test('Idle sign-in waits for real user return and explicit logout stays locked',async()=>{
- const h=harness({autofill:true,lock:true});await h.flush();assert.equal(h.submitted,0);h.events.document.pointerdown({isTrusted:false});await h.flush();assert.equal(h.submitted,0);h.events.document.pointerdown({isTrusted:true});await h.flush();assert.equal(h.submitted,1);
- const logout=harness({autofill:true,allowed:false,lock:true});await logout.flush();assert.equal(logout.events.document.pointerdown,undefined);assert.equal(logout.submitted,0);
+test('Old idle-lock links no longer block saved sign-in, while explicit logout still does',async()=>{
+ const h=harness({autofill:true,lock:true});await h.flush();assert.equal(h.submitted,1);
+ const logout=harness({autofill:true,allowed:false,lock:true});await logout.flush();assert.equal(logout.submitted,0);
 });
 test('Typing a different account while credential lookup is pending prevents overwriting or automatic submission',async()=>{
  const h=harness({saved:{id:'old@example.test',password:'test-password'}});h.events.form.input({isTrusted:true,inputType:'insertText'});h.form.elements.username.value='new@example.test';await h.flush();assert.equal(h.form.elements.username.value,'new@example.test');assert.equal(h.submitted,0);

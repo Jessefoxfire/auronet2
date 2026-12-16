@@ -5,8 +5,8 @@
  function bindAutomaticSignIn(form,configuration){
   const email=form.elements?.username||form.elements?.email,password=form.elements?.password,remember=form.elements?.rememberDevice;
   if(!email||!password||!form.requestSubmit||configuration.automaticSignInAllowed===false)return;
-  const browser=typeof navigator==='undefined'?null:navigator;let attempted=false,reading=false,lookedUp=false,editing=false,locked=new URLSearchParams(location.search).get('idle_lock')==='1';
-  const available=()=>form.isConnected&&!document.hidden&&document.hasFocus?.()!==false&&!locked&&!editing&&!attempted&&remember?.checked!==false&&automaticSignInEnabled()&&form.getAttribute('aria-busy')!=='true';
+  const browser=typeof navigator==='undefined'?null:navigator;let attempted=false,reading=false,lookedUp=false,editing=false;
+  const available=()=>form.isConnected&&!document.hidden&&document.hasFocus?.()!==false&&!editing&&!attempted&&remember?.checked!==false&&automaticSignInEnabled()&&form.getAttribute('aria-busy')!=='true';
   const autofilled=input=>[':autofill',':-webkit-autofill'].some(selector=>{try{return input.matches(selector);}catch{return false;}});
   async function resume(){if(!available()||reading)return;let saved=false;
    if(!lookedUp&&browser?.credentials?.get){lookedUp=true;reading=true;try{const credential=await browser.credentials.get({password:true,mediation:'silent'});if(!available())return;if(credential?.id&&credential.password){email.value=credential.id;password.value=credential.password;saved=true;}}catch{}finally{reading=false;}}
@@ -14,8 +14,7 @@
    attempted=true;form.requestSubmit();
   }
   form.addEventListener('input',event=>{if(event.isTrusted&&/^(insertText|delete)/.test(event.inputType||''))editing=true;else resume();});form.addEventListener('change',resume);form.addEventListener('animationstart',event=>{if(event.animationName==='auronet-autofill')resume();});
-  const wake=event=>{if(!event.isTrusted)return;if(!document.hidden&&document.hasFocus?.()!==false){locked=false;if(event.target===email||event.target===password||event.target===remember)return;resume();}};
-  if(locked){document.addEventListener('pointerdown',wake,{once:true});document.addEventListener('keydown',event=>{if(event.target===email||event.target===password)editing=true;wake(event);},{once:true});}
+  const wake=event=>{if(event.isTrusted&&!document.hidden&&document.hasFocus?.()!==false)resume();};
   window.addEventListener('focus',wake);window.addEventListener('pageshow',wake);document.addEventListener('visibilitychange',wake);
   remember?.addEventListener('change',()=>{setAutomaticSignIn(remember.checked);if(remember.checked)resume();});
   resume();for(const delay of [250,750,1500,3000,6000])setTimeout(resume,delay);
