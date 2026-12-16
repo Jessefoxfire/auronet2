@@ -228,7 +228,10 @@ test('The mobile bottom bar contains one centred messaging action',()=>{
  assert.match(responsive,/padding:8px var\(--dock-inline-right\) calc\(8px \+ env\(safe-area-inset-bottom,0px\)\) var\(--dock-inline-left\)/);
  assert.doesNotMatch(responsive,/position:fixed|is-pinned/);
  assert.match(responsive,/grid-template-columns:minmax\(0,1fr\)/);
- assert.match(responsive,/min-height:44px/);
+ assert.match(responsive,/justify-self:center;width:50%;[^}]*min-height:44px/);
+ assert.match(home,/<div class="home-first-screen">[\s\S]*?<section class="community-banner">[\s\S]*?<\/section>\s*<\/div>\s*<div class="scope-bar">/);
+ assert.match(responsive,/overflow:auto;[^}]*container-type:size/);
+ assert.match(responsive,/\.home-first-screen\{\s*display:flex;flex-direction:column;min-block-size:100cqh/);
 });
 
 test('Only approved sessions show the messaging launcher',async()=>{
@@ -236,7 +239,7 @@ test('Only approved sessions show the messaging launcher',async()=>{
  const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
  assert.ok(hero,"The homepage has a hero");
  assert.doesNotMatch(hero,/Enable messaging|Message someone/);
- assert.match(home,/<\/section>\s*<div class="scope-bar"><div class="container scope-inner"><div class="scope-tabs"[^>]*>[\s\S]*?<\/div><div class="account-actions">[\s\S]*?<div class="hero-messaging-slot"><div class="hero-messaging-actions" data-messaging-shortcuts[^>]* hidden>/);
+ assert.match(home,/<\/section>\s*<\/div>\s*<div class="scope-bar"><div class="container scope-inner"><div class="scope-tabs"[^>]*>[\s\S]*?<\/div><div class="account-actions">[\s\S]*?<div class="hero-messaging-slot"><div class="hero-messaging-actions" data-messaging-shortcuts[^>]* hidden>/);
  assert.match(home,/data-message-someone aria-haspopup="dialog"><svg[^>]*><path[^>]*\/><path[^>]*\/><path[^>]*\/><\/svg>Message someone<\/button>/);
  const layout=readFileSync('web/mobile.css','utf8');
  assert.match(layout,/@media\(min-width:1000px\)\{\s*\.scope-bar \.scope-inner\{[^}]*min-height:54px[^}]*flex-wrap:nowrap/);
