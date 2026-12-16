@@ -534,6 +534,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(asset.type.startsWith('text/html')){
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
      let html=appShellHtml(decoder.decode(bytes),url);
+     if(target==='/index.html')html=dailyQuoteHtml(html);
      if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|aurosocial(?:\/|$)|social(?:\/|$)|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(async items=>withPostActivity(env,await publicPosts(env,items.filter(p=>canReadContent(user,p)),user))):Promise.resolve(null))]);if(['Admin','Moderator','User'].includes(session.role)&&/^\/(?:front\/?)?$/.test(path)){html=html.replace(/(<(?:div|button)\b[^>]*(?:data-messaging-shortcuts|class="publish-button")[^>]*?) hidden(?=>)/g,'$1');}const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
      bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
@@ -584,6 +585,10 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 const EVENT_CATEGORIES=['Events','Classes','Courses','Workshops','Cultural','Yoga Classes','Cinema'];
 const CONTENT_TYPES=['Announcement','Report','Newsletter','Discussion','Question','Blog','General','Good news'];
 const COPY_DEFAULTS={headline:'Our community,',accent:'reconnected.',tagline:'A place to share, discover, and return to the conversation.',quote:'In progress lies true joy.',quoteAuthor:'The Mother'};
+function dailyQuoteHtml(html){
+ const quote=quoteOfDay();
+ return html.replace(/<blockquote\b[^>]*\bdata-daily-quote\b[^>]*>[\s\S]*?<\/blockquote>/,()=>'<blockquote data-daily-quote data-quote-date="'+htmlText(quote.quoteDate)+'"><span class="quote-mark" aria-hidden="true">“</span><p>'+htmlText(quote.quote)+'</p><cite><a href="'+htmlText(quote.quoteSourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external title="'+htmlText(quote.quoteSourceTitle)+'">'+htmlText(quote.quoteAuthor)+'</a></cite></blockquote>');
+}
 function requireAdmin(user){if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');}
 function textField(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)||required&&!value.trim())throw new HttpError(400,'Please check the required text fields.');return value.trim();}
 function exactFields(data,keys){if(Object.keys(data).some(k=>!keys.includes(k)))throw new HttpError(400,'Unexpected fields.');}
