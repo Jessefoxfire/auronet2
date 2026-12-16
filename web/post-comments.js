@@ -42,5 +42,5 @@
   list.onclick=async event=>{if(busy||editing)return;const edit=event.target.closest('[data-edit-comment]');if(edit){editComment(edit);return;}const button=event.target.closest('[data-remove-comment]');if(!button||!window.confirm('Delete this comment?'))return;busy=true;button.disabled=true;try{draw(await window.AuroSecurity.request(path+'/'+encodeURIComponent(button.dataset.removeComment)+'/delete',{method:'POST',data:{confirm:true}}));status.textContent='Comment deleted.';}catch(error){status.textContent=error.message;button.disabled=false;}finally{busy=false;}};
   try{draw(await window.AuroSecurity.request(path));if(root.isConnected&&location.hash==='#comments')root.scrollIntoView({block:'start'});}catch(error){if(root.isConnected)list.textContent=error.message;}
  }
- window.AuroPostComments={markup,bind,confirmPosted};
+ window.AuroPostComments={markup,bind,confirmPosted,imageMarkup};
 })();

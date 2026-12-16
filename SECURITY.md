@@ -25,7 +25,7 @@ Registration and My profile offer an unchecked, optional choice to share a membe
 
 ## Post and comment documents
 
-Administrators may attach one PDF, XLSX or DOCX up to 3 MiB per community post or comment. Document uploads use the existing same-origin write protection, bounded body reads, type checks and rate limits. The file is stored as a private encrypted R2 object, with metadata in the encrypted post or comment. Downloads require a current approved reader and a live reference from the accessible parent post or visible comment; originals are offered as downloads, never as inline HTML. Removal, replacement or archiving stops that link from working. File checks are not malware scanning. Historical files remain private in storage.
+Members with permission to publish or comment may attach one PDF, XLSX or DOCX up to 3 MiB per community post or comment. Document uploads use the existing same-origin write protection, bounded body reads, type checks and rate limits. The file is stored as a private encrypted R2 object, with metadata in the encrypted post or comment. Downloads require a current approved reader and a live reference from the accessible parent post or visible comment; originals are offered as downloads, never as inline HTML. Removal, replacement or archiving stops that link from working. File checks are not malware scanning. Historical files remain private in storage.
 
 ## Backups and recovery
 

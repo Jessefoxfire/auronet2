@@ -27,7 +27,7 @@ async function fixture(kind){
  };
  const window={AuroNetNavigation:{go:(...args)=>homes.push(args)},AuroSecurity:{request},
   AuroPostEditor:{documentRequest:(url,_,opts)=>request(url,opts),
-   bindFields:()=>({values:async()=>({image:'',images:[]}),reset(){}}),selectedDocument:()=>null,emojiMarkup:()=>'',bindStoryLinks(){},bindEmoji(){}},
+   bindFields:()=>({values:async()=>({image:'',images:[]}),reset(){}}),selectedDocument:()=>null,emojiMarkup:()=>'',imageUploadMarkup:()=>'',documentFields:()=>'',bindStoryLinks(){},bindEmoji(){}},
   AuroPostActions:{markup:()=>'',bind(){},bindCopy(){}}};
  const sandbox={window,location,document:{querySelector:()=>root},setTimeout:(cb,delay)=>timers.push({cb,delay})};
  for(const file of ['post-comments','external-news'])runInNewContext(readFileSync('web/'+file+'.js','utf8'),sandbox);

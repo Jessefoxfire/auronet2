@@ -1,4 +1,4 @@
-export function createPostDocuments({HttpError,readBody,requireAdmin,rateLimit,keyBytes}){
+export function createPostDocuments({HttpError,readBody,rateLimit,keyBytes}){
  const limit=3*1024*1024, text=new TextEncoder(), decoder=new TextDecoder();
  const validId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
  const kinds={pdf:null,xlsx:'xl/workbook.xml',docx:'word/document.xml'};
@@ -25,10 +25,9 @@ export function createPostDocuments({HttpError,readBody,requireAdmin,rateLimit,k
   }
   return pos===end&&names.has('[Content_Types].xml')&&names.has(required);
  }
- async function submission(request,user,max=65536){
+ async function submission(request,max=65536){
   const contentType=request.headers.get('content-type')||'';
   if(!/^multipart\/form-data(?:\s*;|$)/i.test(contentType))return{input:await readBody(request,max),file:null};
-  requireAdmin(user);
   const cap=limit+max+4096,sizeError=()=>new HttpError(413,'Documents must be 3 MB or smaller.');
   if(Number(request.headers.get('content-length')||0)>cap)throw sizeError();
   const reader=request.body?.getReader();if(!reader)throw new HttpError(400,'A request body is required.');
@@ -47,7 +46,6 @@ export function createPostDocuments({HttpError,readBody,requireAdmin,rateLimit,k
  async function prepare(env,user,postId,commentId,file,remove,previous){
   if(remove!==undefined&&(remove!==true||file))throw new HttpError(400,'Choose one document change.');
   if(!file&&remove===undefined)return previous;
-  requireAdmin(user);
   if(!file)return undefined;
   await rateLimit(env,user,'document-upload',12,3600);
   const name=file.name.normalize('NFKC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim();

@@ -21,7 +21,6 @@
  function imageFieldsMarkup(post={}){const images=imagesOf(post);return `<input type="hidden" name="image" value="${esc(images[0]||'')}"><input type="hidden" name="images" value="${esc(JSON.stringify(images))}"><div class="post-image-preview post-image-grid" hidden></div><p data-photo-status role="status" aria-live="polite"></p>`;}
  function imageUploadMarkup(){return `<div class="post-photo-upload-row post-image-upload" role="group" aria-label="Image attachments"><label class="post-add-image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 4 4 3-3 6 6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Add image</span><input type="file" data-post-photo multiple accept="image/jpeg,image/png,image/webp" aria-label="Add image"></label><button type="button" data-paste-image><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3" stroke-linecap="round"/><rect x="9" y="2" width="6" height="6" rx="2"/><path d="M8 13h8M8 17h5" stroke-linecap="round"/></svg><span>Paste from clipboard</span></button><small class="post-image-help"><span>JPG, PNG or WebP · Up to 10 images</span><span>Paste with ⌘V / Ctrl+V</span></small></div>`;}
  function documentFields(item={}){
-  if(window.AuroSecurity?.session?.role!=='Admin')return '';
   return `<div class="post-document-field"><label class="post-document-label"><span>Attach a document</span><input type="file" data-post-document accept=".pdf,.docx,.xlsx" aria-label="Attach a document"></label><small>PDF, Word (.docx) or Excel (.xlsx), up to 3 MB. Only readers of this post can download it.</small>${item.document?`<label class="inline-check"><input type="checkbox" data-remove-document> Remove ${esc(item.document.name)}</label>`:''}</div>`;
  }
  function selectedDocument(form){return form.querySelector('[data-post-document]')?.files?.[0];}
@@ -32,12 +31,12 @@
   const body=new FormData();body.set('data',JSON.stringify(data));body.set('document',file,file.name);
   return window.AuroSecurity.request(path,{method,form:body});
  }
- function documentLink(item,postId,commentId){
+ function documentLink(item,postId,commentId,base='/api/posts/'){
   const doc=item.document;if(!doc?.name||!/^[a-f0-9-]{36}$/.test(doc.id)||!/^[a-f0-9-]{36}$/.test(postId)||commentId&&!/^[a-f0-9-]{36}$/.test(commentId))return '';
-  const href='/api/posts/'+postId+(commentId?'/comments/'+commentId:'')+'/document/'+doc.id;
+  const href=base+postId+(commentId?'/comments/'+commentId:'')+'/document/'+doc.id;
   return `<a class="post-document-download" href="${href}" download data-external><span>Download ${esc(doc.name)}</span><small>${Math.max(1,Math.ceil(Number(doc.size)/1024))} KB</small></a>`;
  }
- function fieldsMarkup(post={},includeDocument=true){return emojiMarkup()+(includeDocument?documentFields(post):'')+`<details class="post-media-fields" ${imagesOf(post).length||post.video||post.link?'open':''}><summary>Add images, video or link</summary><div>${imageUploadMarkup()}${imageFieldsMarkup(post)}<label>Video link<input type="url" name="video" value="${esc(post.video||'')}" maxlength="2000" placeholder="Paste a YouTube, Vimeo or other video link"></label><label>Website link<input type="url" name="link" value="${esc(post.link||'')}" maxlength="2000" placeholder="https://…"></label></div></details>`;}
+ function fieldsMarkup(post={}){return emojiMarkup()+documentFields(post)+`<details class="post-media-fields" ${imagesOf(post).length||post.video||post.link?'open':''}><summary>Add images, video or link</summary><div>${imageUploadMarkup()}${imageFieldsMarkup(post)}<label>Video link<input type="url" name="video" value="${esc(post.video||'')}" maxlength="2000" placeholder="Paste a YouTube, Vimeo or other video link"></label><label>Website link<input type="url" name="link" value="${esc(post.link||'')}" maxlength="2000" placeholder="https://…"></label></div></details>`;}
 
  async function readClipboardImage(){
   if(!navigator.clipboard?.read)throw Error('Use Ctrl+V / Cmd+V to paste an image, or upload a photo.');

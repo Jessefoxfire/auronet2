@@ -57,12 +57,17 @@ test('A comment can be posted with just a document and its link stops working af
  assert.equal((await h.request(download(post,c),{identity:member})).status,404);
 });
 
-test('Regular members cannot upload files; ordinary text comments still work',async t=>{
+test('Approved non-admin members can attach a document to a post and to a comment',async t=>{
  const h=harness();t.after(()=>h.sqlite.close());const token=await auth(h,owner),readerToken=await addMember(h,token);
- const post=await savedPost(h,{data:postData,token}),path='/api/posts/'+post.id+'/comments';
- const r=await h.request(path,{method:'POST',data:{text:'Hello'},file:pdf,token:readerToken,identity:member});assert.equal(r.status,403);
- const good=await h.request(path,{method:'POST',data:{text:'Hello'},token:readerToken,identity:member});assert.equal(good.status,200);
- assert.equal((await good.json()).comments[0].text,'Hello');
+ const asMember={token:readerToken,identity:member};
+ const post=await savedPost(h,{...asMember,data:postData,file:pdf}),path='/api/posts/'+post.id+'/comments';
+ assert.equal(await (await h.request(download(post))).text(),await pdf.text());
+ const r=await h.request(path,{method:'POST',data:{text:'Hello'},file:pdf,...asMember});assert.equal(r.status,200,await r.clone().text());
+ const comment=(await r.json()).comments[0];assert.equal(comment.text,'Hello');
+ assert.equal(await (await h.request(download(post,comment))).text(),await pdf.text());
+ const edited=await h.request(path+'/'+comment.id,{method:'PUT',data:{text:'Updated',removeDocument:true},...asMember});
+ assert.equal(edited.status,200,await edited.clone().text());
+ assert.equal((await h.request(download(post,comment))).status,404);
 });
 
 test('A document follows the post audience and is unavailable after the post is archived',async t=>{
@@ -93,4 +98,32 @@ test('Editing a post can add, preserve and remove an attachment',async t=>{
  const changed=await put(withDocument.version,{body:'Text updated'});assert.equal(changed.document.id,withDocument.document.id);
  const cleared=await put(changed.version,{removeDocument:true});assert.equal(cleared.document,undefined);
  assert.equal((await h.request(download(withDocument))).status,404);
+});
+
+test('Post News and admin Publish store attachments with the post',async t=>{
+ const h=harness();t.after(()=>h.sqlite.close());const token=await auth(h,owner);
+ const sourceResp=await h.request('/api/news-sources',{method:'POST',token,data:{name:'Test source'}});
+ assert.equal(sourceResp.status,201,await sourceResp.clone().text());const {source}=await sourceResp.json();
+ const newsResp=await h.request('/api/admin/source-news',{method:'POST',token,file:pdf,data:{sourceId:source.id,title:'News with file',body:'News body'}});
+ assert.equal(newsResp.status,201,await newsResp.clone().text());const {post}=await newsResp.json();
+ assert.equal(await (await h.request(download(post))).text(),await pdf.text());
+ const adminResp=await h.request('/api/admin/content',{method:'POST',token,file:pdf,data:{...postData,type:'Announcement',status:'Published'}});
+ assert.equal(adminResp.status,201,await adminResp.clone().text());const {record}=await adminResp.json();
+ assert.equal(await (await h.request(download(record))).text(),await pdf.text());
+ const update=await h.request('/api/admin/content/'+record.id,{method:'PUT',token,data:{...postData,type:'Announcement',status:'Published',version:record.version}});
+ assert.equal(update.status,200,await update.clone().text());
+ assert.equal((await update.json()).record.document.id,record.document.id);
+});
+
+test('A linked-news comment attachment is available only to approved readers of a visible comment',async t=>{
+ const h=harness();t.after(()=>h.sqlite.close());const token=await auth(h,owner),readerToken=await addMember(h,token);
+ const created=await h.request('/api/external-news',{method:'POST',token,data:{url:'https://example.org/tender-news',title:'Sample story',publisher:'Example',date:'2026-01-02',confirm:true}});
+ assert.equal(created.status,201,await created.clone().text());const {id}=await created.json();
+ const route='/api/external-news/'+id+'/comments',newComment=await h.request(route,{method:'POST',token:readerToken,identity:member,data:{text:''},file:pdf});
+ assert.equal(newComment.status,200,await newComment.clone().text());const [comment]=(await newComment.json()).comments;
+ const path=route+'/'+comment.id+'/document/'+comment.document.id;
+ assert.equal(await (await h.request(path)).text(),await pdf.text());
+ assert.equal((await h.request(path,{identity:{}})).status,401);
+ const removed=await h.request(route+'/'+comment.id+'/delete',{method:'POST',token:readerToken,identity:member,data:{confirm:true}});
+ assert.equal(removed.status,200,await removed.clone().text());assert.equal((await h.request(path)).status,404);
 });
