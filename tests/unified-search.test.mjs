@@ -106,11 +106,11 @@ test('Directory and the magnifying glass open and focus the same search on the c
   const toggle={setAttribute:(key,value)=>{attrs[key]=value;},focus:()=>menuFocus++};
   const document={addEventListener:(type,cb)=>{assert.equal(type,'click');click=cb;},querySelector:sel=>sel==='#main-nav.expanded'?(collapsed?null:nav):sel==='.nav-toggle'?toggle:null};
   const dialog={open:false,showModal(){shown++;this.open=true;},querySelector:()=>({focus:()=>focused++})};
-  const runtime={window:{},document,URL,location:{href:'https://example.test'+path},history:{state:{},replaceState:(...args)=>writes.push(args)}};
+  const runtime={window:{AuroMemberContact:{openMessaging:(_button,openPeople)=>{if(path==='/setup-done')openPeople();}}},document,URL,location:{href:'https://example.test'+path},history:{state:{},replaceState:(...args)=>writes.push(args)}};
   runInNewContext(readFileSync('web/unified-search.js','utf8'),runtime);
   runtime.window.AuroUnifiedSearch.bindLaunchers(dialog,mode=>modes.push(mode));
   return {writes,attrs,modes,counts:()=>[shown,focused,collapsed,menuFocus],activate(selector,options={}){
-   let prevented=false;click({button:0,...options,target:{closest:selectors=>selectors.split(',').includes(selector)?{inMenu:selector!=='.header-search',dataset:{searchStartFilter:options.searchStartFilter}}:null},preventDefault(){prevented=true;}});return prevented;
+   let prevented=false;click({button:0,...options,target:{closest:selectors=>selectors.split(',').includes(selector)?{inMenu:selector==='[data-open-unified-search]',hasAttribute:name=>selector==='['+name+']',dataset:{searchStartFilter:options.searchStartFilter}}:null},preventDefault(){prevented=true;}});return prevented;
   }};
  };
  const fromMenu=clickHarness('/posts/abc/');
@@ -126,6 +126,12 @@ test('Directory and the magnifying glass open and focus the same search on the c
  assert.ok(fromPosts.activate('[data-open-unified-search]',{searchStartFilter:'posts'}));
  assert.deepEqual(fromPosts.modes,['posts']);
  assert.deepEqual(fromIcon.counts(),[1,1,1,0]);
+ const unconfigured=clickHarness('/');
+ assert.ok(unconfigured.activate('[data-message-someone]'));
+ assert.equal(unconfigured.counts()[0],0);
+ const configured=clickHarness('/setup-done');
+ assert.ok(configured.activate('[data-message-someone]'));
+ assert.deepEqual(configured.modes,['people']);
  const fromOldUrl=clickHarness('/?search=1&scope=private#main');
  assert.deepEqual(fromOldUrl.counts(),[1,1,0,0]);
  assert.equal(fromOldUrl.writes[0][2],'/?scope=private#main');

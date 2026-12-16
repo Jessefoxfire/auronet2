@@ -143,13 +143,34 @@
    if(!body.children.length){const p=document.createElement('p');p.textContent=channel==='telegram'?'Telegram isn’t available for this member.':'This member hasn’t shared a WhatsApp or Telegram link.';body.append(p);}
   }catch(error){if(dialog.isConnected)body.textContent=error.message;}
  }
- async function bindProfile(root){
+ function messagingReady({contact,contactRequests}){
+  return Boolean(contact?.share&&(contact.whatsapp||contact.telegram)||contactRequests?.enabled);
+ }
+ async function openMessaging(button,openPeople){
+  if(button.disabled||document.querySelector('.messaging-setup-dialog'))return;
+  button.disabled=true;
+  let state;
+  try{state=await window.AuroSecurity.request('/api/profile/contact');}catch{}finally{button.disabled=false;}
+  if(!button.isConnected||button.closest('[hidden]'))return;
+  if(state&&messagingReady(state)){openPeople();return;}
+  const dialog=document.createElement('dialog');dialog.className='member-contact-dialog messaging-setup-dialog';
+  dialog.setAttribute('aria-labelledby','messaging-setup-title');
+  dialog.innerHTML='<header><h2 id="messaging-setup-title">Set up messaging</h2><button type="button" data-close>Close</button></header><div data-messaging-setup></div><div data-contact-links><button type="button" class="local-action" data-continue-messaging hidden>Find someone to message</button></div>';
+  const close=dialog.querySelector('[data-close]'),next=dialog.querySelector('[data-continue-messaging]');
+  let proceed=false;
+  close.onclick=()=>dialog.close();
+  next.onclick=()=>{proceed=true;dialog.close();};
+  dialog.addEventListener('close',()=>{dialog.remove();if(!button.isConnected||button.closest('[hidden]'))return;if(proceed)openPeople();else button.focus();},{once:true});
+  document.body.append(dialog);dialog.showModal();close.focus();
+  await bindProfile(dialog.querySelector('[data-messaging-setup]'),{state,onReady:ready=>{next.hidden=!ready;}});
+ }
+ async function bindProfile(root,options={}){
   if(!root||root.dataset.bound)return;root.dataset.bound='true';
   root.innerHTML='<p role="status">Loading your message options…</p>';
   const request=(path,opts)=>window.AuroSecurity.request(path,opts);
   const contactPath='/api/profile/contact',importPath='/api/profile/telegram/';
   try{
-   const {contact,telegramAutofill,contactRequests,findByName}=await request(contactPath);if(!root.isConnected)return;
+   const {contact,telegramAutofill,contactRequests,findByName}=options.state||await request(contactPath);if(!root.isConnected)return;
    const query=new URLSearchParams(location.search);
    root.innerHTML=`<div class="member-contact-profile"><p>Messaging is optional. You can turn either option off at any time. AuroNet2 can’t read your chats or contacts.</p><div class="contact-channels">${channelPanel('whatsapp',false)}${channelPanel('telegram',telegramAutofill,contactRequests,location.origin===telegramSetupOrigin)}</div><section class="contact-request-setup member-search-setting" data-member-search-setting><h3>Find me by name</h3><p>Let approved members find your display name in search and use the messaging options you’ve enabled. Nothing is listed unless you allow it.</p><button type="button" class="local-action"></button><p role="status"></p></section></div>`;
    const searchSetting=root.querySelector('[data-member-search-setting]');if(searchSetting)bindSearchVisibility(searchSetting,!!findByName);
@@ -160,6 +181,7 @@
     ui.panel.hidden=!open;ui.open.setAttribute('aria-expanded',String(open));
    };
    function sync(){
+    options.onReady?.(messagingReady({contact:saved,contactRequests:{enabled:requestsEnabled}}));
     for(const [channel,ui] of Object.entries(channels)){
      ui.label.textContent=(saved[channel]||channel==='telegram'&&requestsEnabled?'Manage ':'Enable ')+name(channel);
      ui.disable.hidden=!saved[channel];
@@ -231,9 +253,9 @@
    delete root.dataset.bound;
    root.innerHTML='<p data-status role="status"></p><button type="button" class="local-action" data-contact-retry>Try again</button>';
    root.querySelector('[data-status]').textContent=error.message;
-   root.querySelector('[data-contact-retry]').onclick=()=>bindProfile(root);
+   root.querySelector('[data-contact-retry]').onclick=()=>bindProfile(root,{...options,state:undefined});
   }
  }
  document.addEventListener('click',event=>{const button=event.target.closest?.('[data-contact-author]');if(button){event.preventDefault();openAuthor(button);}});
- window.AuroMemberContact={choice,signupFields,author,bindProfile,openByMember};
+ window.AuroMemberContact={choice,signupFields,author,bindProfile,openByMember,openMessaging,messagingReady};
 })();

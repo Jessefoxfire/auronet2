@@ -243,7 +243,7 @@
   };
   document.addEventListener('click',event=>{
    if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-   const trigger=event.target.closest('.header-search,[data-open-unified-search],a[href="/?search=1"]');
+   const trigger=event.target.closest('.header-search,[data-open-unified-search],[data-message-someone],a[href="/?search=1"]');
    if(!trigger)return;
    event.preventDefault();
    const nav=document.querySelector('#main-nav.expanded'),toggle=document.querySelector('.nav-toggle');
@@ -251,6 +251,7 @@
     nav.classList.remove('expanded');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Show navigation');
     if(nav.contains(trigger))toggle.focus({preventScroll:true});
    }
+   if(trigger.hasAttribute('data-message-someone')){void window.AuroMemberContact.openMessaging(trigger,()=>open('people'));return;}
    open(trigger.dataset?.searchStartFilter);
   });
   const url=new URL(location.href);

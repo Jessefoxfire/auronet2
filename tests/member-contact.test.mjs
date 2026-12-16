@@ -207,12 +207,12 @@ test('Homepage hides Public and Private toggles without hiding messaging or acco
  assert.match(home,/<div class="account-actions">/);
 });
 
-test('The fixed mobile bottom bar contains only the two messaging actions',()=>{
+test('The mobile bottom bar contains one centred messaging action',()=>{
  const home=readFileSync('web/index.html','utf8');
  const bar=home.match(/<div class="hero-messaging-actions"[^>]* hidden>(.*?)<\/div>/)?.[1];
  assert.ok(bar);
- assert.equal((bar.match(/<(?:a|button)\b/g)||[]).length,2);
- assert.match(bar,/Enable messaging<\/a><button[^>]*>.*Message someone<\/button>$/);
+ assert.equal((bar.match(/<(?:a|button)\b/g)||[]).length,1);
+ assert.match(bar,/<button[^>]*data-message-someone[^>]*>.*Message someone<\/button>$/);
  assert.doesNotMatch(home,/mobile-scope-links/);
  assert.match(home,/<nav id="main-nav"[^>]*>.*?<a href="\/events\/"[^>]*>Events<\/a>/);
  assert.match(home,/class="updates-add-event"/);
@@ -227,18 +227,17 @@ test('The fixed mobile bottom bar contains only the two messaging actions',()=>{
  assert.match(responsive,/#main\.dashboard\{padding-inline:var\(--dock-inline-left\) var\(--dock-inline-right\)/);
  assert.match(responsive,/padding:8px var\(--dock-inline-right\) calc\(8px \+ env\(safe-area-inset-bottom,0px\)\) var\(--dock-inline-left\)/);
  assert.doesNotMatch(responsive,/position:fixed|is-pinned/);
- assert.match(responsive,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(responsive,/grid-template-columns:minmax\(0,1fr\)/);
  assert.match(responsive,/min-height:44px/);
 });
 
-test('Only approved sessions show both messaging shortcuts',async()=>{
+test('Only approved sessions show the messaging launcher',async()=>{
  const home=readFileSync('web/index.html','utf8');
  const hero=home.match(/<section class="community-banner">[\s\S]*?<\/section>/)?.[0];
  assert.ok(hero,"The homepage has a hero");
  assert.doesNotMatch(hero,/Enable messaging|Message someone/);
  assert.match(home,/<\/section>\s*<div class="scope-bar"><div class="container scope-inner"><div class="scope-tabs"[^>]*>[\s\S]*?<\/div><div class="account-actions">[\s\S]*?<div class="hero-messaging-slot"><div class="hero-messaging-actions" data-messaging-shortcuts[^>]* hidden>/);
- assert.match(home,/href="\/profile\/\?edit=contact" data-enable-messaging[^>]*><svg[^>]*><use href="#chat"\/><\/svg>Enable messaging<\/a>/);
- assert.match(home,/data-open-unified-search data-search-start-filter="people" aria-haspopup="dialog"><svg[^>]*><path[^>]*\/><path[^>]*\/><path[^>]*\/><\/svg>Message someone<\/button>/);
+ assert.match(home,/data-message-someone aria-haspopup="dialog"><svg[^>]*><path[^>]*\/><path[^>]*\/><path[^>]*\/><\/svg>Message someone<\/button>/);
  const layout=readFileSync('web/mobile.css','utf8');
  assert.match(layout,/@media\(min-width:1000px\)\{\s*\.scope-bar \.scope-inner\{[^}]*min-height:54px[^}]*flex-wrap:nowrap/);
  const code=readFileSync('web/security-client.js','utf8');
@@ -439,4 +438,16 @@ test('The member homepage serves the messaging dock at first paint',async t=>{
  const prof=await fetchPage('/profile/',owner);assert.equal(prof.status,200);
  assert.match(await prof.text(),/data-messaging-shortcuts[^>]* hidden/);
  const anon=await fetchPage('/',{});assert.doesNotMatch(await anon.text(),/class="hero-messaging-actions home-messaging-dock"[^>]* data-messaging-shortcuts>/);
+});
+
+test('Messaging is ready only when a channel is shared or Telegram requests are enabled',()=>{
+ const window={},document={addEventListener(){}};
+ runInNewContext(readFileSync('web/member-contact.js','utf8'),{window,document});
+ const ready=window.AuroMemberContact.messagingReady;
+ assert.equal(ready({contact:{share:false,whatsapp:'+12025550123'}}),false);
+ assert.equal(ready({contact:{share:true,whatsapp:''}}),false);
+ assert.equal(ready({contact:{share:true,whatsapp:'+12025550123'}}),true);
+ assert.equal(ready({contact:{share:true,telegram:'example_contact'}}),true);
+ assert.equal(ready({contact:{share:false},contactRequests:{configured:true,enabled:false}}),false);
+ assert.equal(ready({contact:{share:false},contactRequests:{configured:true,enabled:true}}),true);
 });
