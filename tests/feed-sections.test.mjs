@@ -108,3 +108,12 @@ test('Published news shows only supplied photos and never inserts a decorative f
  assert.ok(detail.indexOf('${byline}')<detail.indexOf('articleMarkup(visual.rest'));
  assert.match(nav,/post-detail-byline.*sourceMarkup\(selected\.source,\{compact:true\}\).*post-detail-date/);
 });
+
+test('Mobile conversations keep controls beside the author and thumbnails beside the title',()=>{
+ const css=fs.readFileSync('web/mobile.css','utf8').split('/* Mobile conversations:')[1].split('@media(min-width:761px)')[0];
+ assert.match(css,/@media\(max-width:760px\)/);
+ assert.match(css,/\.discussions>\.posts-list>\.post-row\.has-post-thumbnail>\.post-info\{grid-area:2\/1\/3\/3/);
+ assert.match(css,/\.post-row-publish\{flex-direction:row/);
+ assert.match(css,/\.post-thumbnail\{grid-area:2\/3\/3\/4/);
+ assert.doesNotMatch(css,/\.community-news-list/);
+});
