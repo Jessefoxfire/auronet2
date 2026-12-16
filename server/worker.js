@@ -587,7 +587,8 @@ const CONTENT_TYPES=['Announcement','Report','Newsletter','Discussion','Question
 const COPY_DEFAULTS={headline:'Our community,',accent:'reconnected.',tagline:'A place to share, discover, and return to the conversation.',quote:'In progress lies true joy.',quoteAuthor:'The Mother'};
 function dailyQuoteHtml(html){
  const quote=quoteOfDay();
- return html.replace(/<blockquote\b[^>]*\bdata-daily-quote\b[^>]*>[\s\S]*?<\/blockquote>/,()=>'<blockquote data-daily-quote data-quote-date="'+htmlText(quote.quoteDate)+'"><span class="quote-mark" aria-hidden="true">“</span><p>'+htmlText(quote.quote)+'</p><cite><a href="'+htmlText(quote.quoteSourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external title="'+htmlText(quote.quoteSourceTitle)+'">'+htmlText(quote.quoteAuthor)+'</a></cite></blockquote>');
+ const author=htmlText(quote.quoteAuthor),cite=quote.quoteSourceUrl?'<a href="'+htmlText(quote.quoteSourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external title="'+htmlText(quote.quoteSourceTitle)+'">'+author+'</a>':author;
+ return html.replace(/<blockquote\b[^>]*\bdata-daily-quote\b[^>]*>[\s\S]*?<\/blockquote>/,()=>'<blockquote data-daily-quote data-quote-date="'+htmlText(quote.quoteDate)+'"><span class="quote-mark" aria-hidden="true">“</span><p>'+htmlText(quote.quote)+'</p><cite>'+cite+'</cite></blockquote>');
 }
 function requireAdmin(user){if(user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');}
 function textField(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)||required&&!value.trim())throw new HttpError(400,'Please check the required text fields.');return value.trim();}
