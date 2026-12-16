@@ -87,7 +87,13 @@ export function galleryService({HttpError,readBody,json,rateLimit,digest,exactFi
    await sql('INSERT INTO gallery_visits VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET token=excluded.token,space=excluded.space,pose=excluded.pose,seen=excluded.seen WHERE gallery_visits.seen<=?',account,d.session,d.space,JSON.stringify(d.pose),now,now-350).run();
    const {results}=await sql('SELECT v.account,v.pose,a.profile FROM gallery_visits v JOIN gallery_accounts a ON v.account=a.id WHERE space=? AND seen>? AND v.account<>? ORDER BY seen DESC LIMIT 24',d.space,now-12000,account).all();
    const visitor=id=>digest(env,'visitor:'+d.space+':'+Math.floor(now/86400000)+':'+id);
-   return json({event,self:await visitor(account),people:await Promise.all(results.map(async r=>{const {name,avatar,tint}=JSON.parse(r.profile);return {id:await visitor(r.account),...JSON.parse(r.pose),name,avatar,tint};}))});
+   return json({event,self:await visitor(account),people:await Promise.all(results.map(async r=>{const {name,avatar,tint,look}=JSON.parse(r.profile);
+    const visible={id:await visitor(r.account),...JSON.parse(r.pose),name,avatar,tint};
+    if(look){
+     const {skin,beard,moustache,hair,hat,outfit,trousers,shirt}=look;
+     visible.look={skin,beard,moustache,hair,hat,outfit,trousers,shirt};
+    }
+    return visible;}))});
   }
   return json({provider:row.member?'Auronet2':'Gallery',profile:JSON.parse(row.profile)});
  }
