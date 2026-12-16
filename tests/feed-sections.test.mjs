@@ -89,7 +89,7 @@ test('The full top-story headline remains linked to its article',()=>{
 });
 
 test('Published news shows only supplied photos and never inserts a decorative fallback',()=>{
- const context={window:{}};vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
+ const context={window:{}};vm.runInNewContext(fs.readFileSync('web/post-editor.js','utf8'),context);vm.runInNewContext(fs.readFileSync('web/community-news.js','utf8'),context);
  const render=context.window.AuroCommunityNews.articleVisual;
  const base={title:'Endangered Craft Mela',summary:'Learn crafts directly from Tamil Nadu artisans.',type:'News',status:'Published',visibility:'Public',group:''};
  const text=render(base);

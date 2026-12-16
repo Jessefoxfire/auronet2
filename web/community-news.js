@@ -15,8 +15,7 @@
   const cover=photos[0];
   if(!cover||typeof cover!=='string'||!suppliedThumb.test(cover))return none;
   const src=cover;
-  const credit=post.imageCredit;
-  const markup='<figure class="story-lead-image"><img src="'+esc(src)+'" alt="'+esc(post.imageAlt||post.title)+'" decoding="async">'+(credit?'<figcaption>'+esc(credit)+'</figcaption>':'')+'</figure>';
+  const markup=window.AuroPostEditor.imageMarkup(src,post,0,1,'story-lead-image');
   return {markup,rest:{...post,image:'',images:photos.slice(1),imageCredit:'',imageAlt:''}};
  }
  function rundownMarkup(posts,now=Date.now()){
