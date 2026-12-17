@@ -4,7 +4,7 @@
  let preferredTone='',reactionOptions;
  async function loadReactionOptions(){if(reactionOptions)return reactionOptions;const response=await fetch('/assets/reaction-options.json',{credentials:'same-origin',mode:'same-origin',cache:'no-store',redirect:'error'});if(!response.ok)throw Error([401,403].includes(response.status)?'Please sign in again to load more reactions.':'More reactions could not load. Please try again.');reactionOptions=await response.json();return reactionOptions;}
  const marketURL='https://www.auronet2.com/buy-sell-donate/';
- const shareLink=post=>post.kind==='marketplace-page'?marketURL:post.kind==='marketplace'?marketURL+'?listing='+encodeURIComponent(post.id):'https://www.auronet2.com'+(post.kind==='external-news'?'/news/':'/posts/')+encodeURIComponent(post.id)+'/';
+ const shareLink=post=>post.kind==='marketplace-page'?marketURL:post.kind==='marketplace'?marketURL+'?listing='+encodeURIComponent(post.id):'https://www.auronet2.com'+(post.kind==='event'?'/events/':post.kind==='external-news'?'/news/':'/posts/')+encodeURIComponent(post.id)+'/';
  const localLink=post=>{const url=new URL(shareLink(post));return (window.location?.origin||'https://www.auronet2.com')+url.pathname+url.search+url.hash;};
  const shareText=post=>post.kind==='marketplace'?[post.title,[post.listingKind,post.price].filter(Boolean).join(' · '),post.body,[post.location,post.condition].filter(Boolean).join(' · '),'Shared from Auronet2 Buy / Sell / Donate'].filter(Boolean).join('\n\n'):[post.title,[post.author,post.date].filter(Boolean).join(' · '),post.body,post.video,post.link,'Shared from Auronet2'].filter(Boolean).join('\n\n');
  function bindShare(post,button){
@@ -15,10 +15,10 @@
  const reactionPath=post=>post.kind==='chatroom'?'/api/chatroom/'+encodeURIComponent(post.id)+'/reactions'+(post.topic?'?topic='+encodeURIComponent(post.topic):''):post.kind==='comment'?'/api/posts/'+encodeURIComponent(post.postId)+'/comments/'+encodeURIComponent(post.id)+'/reactions':(post.kind==='external-news'?'/api/external-news/':'/api/posts/')+encodeURIComponent(post.id)+'/reactions';
  function markup(post){return `<section class="post-actions" aria-label="${post.kind==='chatroom'?'Message reactions':'Post reactions and sharing'}"><div><span class="post-actions-label">React</span><div class="post-reactions" role="group" aria-label="Choose your reaction"></div></div>${['comment','chatroom'].includes(post.kind)?'':'<button type="button" class="post-share-button">Share</button>'+(post.kind==='external-news'?'':'<button type="button" class="post-copy-link">Copy story link</button>')}<p class="post-reaction-status" role="status" aria-live="polite">Loading reactions…</p></section>`;}
  function openShare(post,opener){
-  const listing=post.kind==='marketplace',market=post.kind==='marketplace-page',linkOnly=market||post.linkOnly===true;
-  const subject=market?'Marketplace':listing?'listing':'post',heading=market?'Share Marketplace':'Share this '+subject;
-  const baseUrl=shareLink(post),title=market?'AuroNet2 Marketplace':listing?'Auronet2 marketplace listing':'Auronet2 community post';
-  const kind=listing?'listing':post.kind==='external-news'||market?null:'post';
+  const listing=post.kind==='marketplace',market=post.kind==='marketplace-page',event=post.kind==='event',linkOnly=market||event||post.linkOnly===true;
+  const subject=market?'Marketplace':event?'event':listing?'listing':'post',heading=market?'Share Marketplace':'Share this '+subject;
+  const baseUrl=shareLink(post),title=event?(post.title||'AuroNet2 event'):market?'AuroNet2 Marketplace':listing?'Auronet2 marketplace listing':'Auronet2 community post';
+  const kind=listing?'listing':post.kind==='external-news'||market||event?null:'post';
   // A new card URL avoids reusing previously cached generic previews in messaging apps.
   const url=kind==='post'?baseUrl+'?card=1':baseUrl;
   const dialog=document.createElement('dialog');dialog.className='post-share-dialog';dialog.setAttribute('aria-labelledby','post-share-title');
@@ -31,13 +31,13 @@
    const link=mode==='link';
    const preview=dialog.querySelector('[data-share-preview]');if(preview)preview.hidden=!link;
    field.value=link?shareURL:shareText(post);
-   const encoded=encodeURIComponent(field.value);
+   const encoded=encodeURIComponent(event?title+String.fromCharCode(10)+field.value:field.value);
    if(whatsappApp)whatsappApp.href='whatsapp://send?text='+encoded;
    whatsapp.href='https://wa.me/?text='+encoded;whatsapp.setAttribute('aria-label','Share '+subject+' '+mode+' using '+(whatsappApp?'WhatsApp Web':'WhatsApp'));
-   const telegramParams='url='+encodeURIComponent(link?shareURL:baseUrl)+'&text='+encodeURIComponent(link?'':field.value);
+   const telegramParams='url='+encodeURIComponent(link?shareURL:baseUrl)+'&text='+encodeURIComponent(event?title:link?'':field.value);
    telegramApp.href='tg://msg_url?'+telegramParams;telegramApp.setAttribute('aria-label','Share '+subject+' '+mode+' using the Telegram app');
    telegram.href='https://t.me/share/url?'+telegramParams;telegram.setAttribute('aria-label','Open the Telegram share page for this '+subject+' '+mode);
-   dialog.querySelector('[data-share-hint]').textContent=market?'An approved AuroNet2 account is required to browse Marketplace.':link?(listing?'An approved Auronet2 account is required to view this listing and its contact details.':'An approved Auronet2 account and access to this post are required to open the link.'):(listing?'Shares the title, price, description and location as text. Telegram also includes the member-only listing link.':'Shares the title and full message as text. Recipients can read it without an Auronet2 account. Telegram also includes the post link.');
+   dialog.querySelector('[data-share-hint]').textContent=event?'Share the event link. Recipients can check the latest details on AuroNet2.':market?'An approved AuroNet2 account is required to browse Marketplace.':link?(listing?'An approved Auronet2 account is required to view this listing and its contact details.':'An approved Auronet2 account and access to this post are required to open the link.'):(listing?'Shares the title, price, description and location as text. Telegram also includes the member-only listing link.':'Shares the title and full message as text. Recipients can read it without an Auronet2 account. Telegram also includes the post link.');
    copy.textContent=link?'Copy link':'Copy text';dialog.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));message.textContent='';
   };
   if(!linkOnly)dialog.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;update();});
