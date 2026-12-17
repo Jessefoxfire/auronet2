@@ -34,16 +34,16 @@ test('event chooser shares only a canonical event link and title, with no previe
  const url='https://www.auronet2.com/events/NN-example/';
  window.AuroPostActions.openShare(event);
  assert.equal(dialog.open,true);
- assert.match(dialog.innerHTML,/Share this event/);
+ assert.match(dialog.innerHTML,/Share event announcement/);
  assert.doesNotMatch(dialog.innerHTML,/data-mode|data-share-preview/);
  assert.equal(nodes.get('textarea').value,url);
- assert.equal(new URL(nodes.get('[data-whatsapp]').href).searchParams.get('text'),event.title+'\n'+url);
+ assert.equal(new URL(nodes.get('[data-whatsapp]').href).searchParams.get('text'),'Event announcement: '+event.title+'\n'+url);
  assert.equal(new URL(nodes.get('[data-telegram]').href).searchParams.get('url'),url);
- assert.equal(new URL(nodes.get('[data-telegram]').href).searchParams.get('text'),event.title);
+ assert.equal(new URL(nodes.get('[data-telegram]').href).searchParams.get('text'),'Event announcement: '+event.title);
  await nodes.get('[data-copy]').onclick();
  await nodes.get('[data-share]').onclick();
  assert.equal(copies[0],url);
  assert.equal(sent[0].url,url);
- assert.equal(sent[0].title,event.title);
+ assert.equal(sent[0].title,'Event announcement: '+event.title);
 });
 

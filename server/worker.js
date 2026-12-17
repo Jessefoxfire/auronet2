@@ -220,6 +220,8 @@ const approvedTopicPreviewAssets=new Map([
  ['/share/ptdc-maze/banner-v1.jpg','/assets/ptdc-maze-preview-v1.jpg'],
  ['/share/ptdc-maze/preview.css','/ptdc-share.css']
 ]);
+const eventSharePage=/^\/share\/event\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{43})\/(poster\.jpg)?$/;
+const eventShareApi=/^\/api\/event-share\/([A-Za-z0-9_-]{1,64})$/;
 const postSharePage=/^\/share\/post\/([a-f0-9-]{36})\/$/;
 const postShareIllustration=/^\/share\/illustrations\/(arts|power|music|general)\.jpg$/;
 const postShareImage=/^\/share\/post-image\/([a-f0-9-]{36})\.jpg$/;
@@ -298,6 +300,22 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else{await telegramReplies.receive(request,env,update);response=await telegramContactLink.receive(request,env,update);}
    }
    else if(url.pathname.startsWith('/api/auth/'))response=await nativeAuthApi(request,env,url.pathname,ctx,privateData.instantJoin);
+   else if(eventSharePage.test(url.pathname)){
+    if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
+    const [,id,token,poster]=eventSharePage.exec(url.pathname);
+    const expected=await digest(env,'event-share:v1:'+id);
+    let difference=0;for(let i=0;i<expected.length;i++)difference|=expected.charCodeAt(i)^token.charCodeAt(i);
+    if(difference!==0)throw new HttpError(404,'This event announcement is not available.');
+    const card=await eventAnnouncement(env,privateData,assets,id,expected);
+    if(!card)throw new HttpError(404,'This event announcement is not available.');
+    if(poster&&card.assetPoster)response=new Response(request.method==='HEAD'?null:unb64(card.assetPoster.body),{headers:{'content-type':card.assetPoster.type}});
+    else if(poster){
+     if(!card.posterKey)throw new HttpError(404,'Poster not found.');
+     const image=await env.BUCKET.get(card.posterKey);if(!image||image.size>1572864)throw new HttpError(404,'Poster not found.');
+     let bytes;try{bytes=carouselService.cleanJpeg(new Uint8Array(await new Response(image.body).arrayBuffer()));}catch{throw new HttpError(404,'Poster not found.');}
+     response=new Response(request.method==='HEAD'?null:bytes,{headers:{'content-type':'image/jpeg','content-length':String(bytes.byteLength)}});
+    }else response=new Response(request.method==='HEAD'?null:eventAnnouncementHtml(card),{headers:{'content-type':'text/html; charset=utf-8'}});
+   }
    else if(postSharePage.test(url.pathname)){
     if(!['GET','HEAD'].includes(request.method))throw new HttpError(405,'Use GET.');
     const id=postSharePage.exec(url.pathname)[1],card=await automaticPostCard(env,id);
@@ -356,6 +374,13 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     if(['POST','PUT'].includes(request.method))await verifyWrite(request,env,user);
     if(path==='/api/session'&&request.method==='GET')response=json(await sessionInfo(env,user,url.origin));
     else if(path==='/api/gallery/approve'&&request.method==='POST')response=await gallery.approve(request,env,user);
+    else if(eventShareApi.test(path)&&request.method==='GET'){
+     if(user.isPublic)throw new HttpError(403,'Sign in to share an event announcement.');
+     const id=eventShareApi.exec(path)[1],token=await digest(env,'event-share:v1:'+id);
+     const card=await eventAnnouncement(env,privateData,assets,id,token);
+     if(!card)throw new HttpError(404,'This event announcement is not available.');
+     response=json({url:card.url,title:card.title,imageUrl:card.imageUrl});
+    }
     else if(path==='/api/share-previews')response=await sharePreviews.api(request,env,user);
     else if(path==='/api/translate')response=await translationService.api(request,env,user);
     else if(path==='/api/external-news'||path.startsWith('/api/external-news/')){response=await externalNews.api(request,env,user,path,privateData,ctx,requestId);if(request.method==='POST'&&response.status<400&&path!=='/api/external-news/preview')env.__activityActions.push(path==='/api/external-news'?'news.add':path.includes('/comments')?'post.comment.'+(path.endsWith('/delete')?'remove':'add'):path.endsWith('/delete')?'news.remove':path.endsWith('/restore')?'news.restore':'post.react');}
@@ -562,7 +587,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||postShareImage.test(url.pathname)||postBulletinImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||eventSharePage.test(url.pathname)&&url.pathname.endsWith('/poster.jpg')||postShareImage.test(url.pathname)||postBulletinImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);
@@ -718,6 +743,30 @@ async function sharePreviewSource(env,kind,id){
 }
 // Only published community-wide records contribute to signed-out post previews.
 const postcardOrigin='https://www.auronet2.com',postcardDefault=postcardOrigin+'/assets/pwa/icon-512.png';
+async function eventAnnouncement(env,privateData,assets,id,token){
+ const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,'event').first();
+ const event=row?await decrypt(env,row.payload,'record:event:'+id):privateData.eventsSeed?.events?.find(item=>item.id===id);
+ const title=typeof event?.title==='string'?event.title.replace(/\s+/gu,' ').trim().slice(0,180):'';
+ if(event?.status!=='Published'||!title)return null;
+ const base=postcardOrigin+'/share/event/'+id+'/'+token+'/',version=row?.version||1;
+ const source=typeof event.image==='string'?event.image:'';
+ let imageUrl=postcardDefault,posterKey=null,imageType='image/png';
+ if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(source)&&env.BUCKET){
+  const image=await env.BUCKET.head(source.slice(1));
+  if(image?.size>=20&&image.size<=1572864){posterKey=source.slice(1);imageUrl=base+'poster.jpg?v='+version;imageType='image/jpeg';}
+ }else if(/^\/assets\/[A-Za-z0-9._-]+$/.test(source)&&/^image\/(?:jpeg|png|webp)$/.test(assets[source]?.type||'')){
+  const poster=assets[source];imageUrl=base+'poster.jpg?v='+version;imageType=poster.type;
+  return {title,url:base+'?v='+version,imageUrl,imageType,assetPoster:poster,detail:'/events/'+id+'/'};
+ }else if(source.startsWith('https://')){
+  const remote=new URL(source);
+  if(remote.origin==='https://aiis.auroville.org.in'&&!remote.username&&!remote.password){imageUrl=remote.href;imageType='';}
+ }
+ return {title,url:base+'?v='+version,imageUrl,imageType,posterKey,detail:'/events/'+id+'/'};
+}
+function eventAnnouncementHtml(card){
+ const title=htmlText(card.title),headline='Event announcement: '+title,url=htmlText(card.url),image=htmlText(card.imageUrl),detail=htmlText(card.detail);
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+headline+'</title><meta property="og:type" content="website"><meta property="og:site_name" content="AuroNet2"><meta property="og:title" content="'+headline+'"><meta property="og:description" content="Event announcement on AuroNet2"><meta property="og:url" content="'+url+'"><meta property="og:image" content="'+image+'"><meta property="og:image:alt" content="'+title+'">'+(card.imageType?'<meta property="og:image:type" content="'+card.imageType+'">':'')+'<meta name="twitter:card" content="summary_large_image"><link rel="stylesheet" href="/share/ptdc-maze/preview.css"></head><body><main><img'+(card.imageUrl===postcardDefault?' class="post-preview-site-logo"':'')+' src="'+image+'" alt="'+title+'"><p>Event announcement</p><h1>'+title+'</h1><p><a href="'+detail+'">Open event on AuroNet2</a></p></main></body></html>';
+}
 async function automaticPostSource(env,id){
  if(!idPattern.test(id||''))return null;
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,'content').first();

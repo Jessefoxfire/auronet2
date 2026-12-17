@@ -71,3 +71,33 @@ test('Only an active Marketplace listing can expose its headline and approved fi
  assert.equal((await h.req(pathOf(preview.url),{identity:{}})).status,404);
  assert.equal((await h.req(pathOf(preview.imageUrl),{identity:{}})).status,404);
 });
+
+test('Event announcements expose the selected poster and title only, and stop working when archived',async t=>{
+ const h=fixture(t),id=uuid,poster='/event-media/'+'e'.repeat(64)+'.jpg',route='/api/event-share/'+id;
+ const event={title:'Giving Nature a Voice & Friends',status:'Published',image:poster,description:'Private programme text',email:'organiser@example.test',phone:'+91 1234567890'};
+ const data=e=>encrypt(h.env,e,'record:event:'+id);
+ h.sqlite.prepare('INSERT INTO auronet_records VALUES (?, ?, ?, 1, ?, ?)').run(id,'event',await data(event),Date.now(),'owner-identity');
+ await h.env.BUCKET.put(poster.slice(1),new Uint8Array(readFileSync('web/assets/ptdc-maze-preview-v1.jpg')));
+ assert.equal((await h.req(route,{identity:{}})).status,401);
+ const mint=await h.req(route);assert.equal(mint.status,200,await mint.clone().text());
+ const card=await mint.json(),path=pathOf(card.url),imagePath=pathOf(card.imageUrl);
+ assert.match(path,/^\/share\/event\//);assert.match(imagePath,/\/poster\.jpg$/);
+ const anonymous=await h.req(path,{identity:{}});assert.equal(anonymous.status,200);
+ const html=await anonymous.text();
+ assert.match(html,/og:title[^>]*Event announcement: Giving Nature a Voice &amp; Friends/);
+ assert.match(html,/og:image[^>]*poster\.jpg/);
+ assert.match(html,new RegExp('/events/'+id+'/'));
+ assert.doesNotMatch(html,/Private programme text|organiser@example|1234567890|owner-identity|event-media/);
+ const img=await h.req(imagePath,{identity:{}});assert.equal(img.status,200);
+ assert.equal(img.headers.get('content-type'),'image/jpeg');
+ assert.equal(img.headers.get('cross-origin-resource-policy'),'cross-origin');
+ assert.equal((await h.req(poster,{identity:{}})).status,401);
+ assert.equal((await h.req(path.replace(/\/[^/]+\/$/,'/'+ 's'.repeat(43)+'/'),{identity:{}})).status,404);
+ assert.equal((await h.req('/events/'+id+'/',{identity:{}})).status,302);
+ h.sqlite.prepare('UPDATE auronet_records SET payload=?,version=version+1 WHERE id=?').run(await data({...event,image:''}),id);
+ const fallback=await(await h.req(route)).json();assert.match(fallback.imageUrl,/icon-512\.png$/);
+ h.sqlite.prepare('UPDATE auronet_records SET payload=?,version=version+1 WHERE id=?').run(await data({...event,status:'Archived'}),id);
+ assert.equal((await h.req(route)).status,404);
+ assert.equal((await h.req(path,{identity:{}})).status,404);
+ assert.equal((await h.req(imagePath,{identity:{}})).status,404);
+});
