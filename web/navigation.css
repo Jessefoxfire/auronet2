@@ -65,7 +65,7 @@
 .banner-editor-toolbar label{min-width:0;flex:1 1 16rem}
 .banner-editor-toolbar>span{flex:0 0 auto;color:#315d50;font-size:.9rem;font-weight:700}
 .banner-editor-list{display:grid;max-height:min(60vh,38rem);overflow:auto;border:1px solid #d6e4df;border-radius:10px}
-.banner-editor label.banner-editor-row{display:flex;gap:12px;align-items:center;padding:10px 14px;margin:0;border-bottom:1px solid #e2ede9;cursor:pointer}
+.banner-editor .banner-editor-row{display:grid;grid-template-columns:minmax(0,1fr) 10rem;gap:12px;align-items:center;padding:12px 14px;margin:0;border-bottom:1px solid #e2ede9}.banner-editor label.banner-editor-story{display:flex;align-items:center;gap:12px;margin:0;cursor:pointer}.banner-editor label.banner-editor-expiry{display:grid;gap:4px;margin:0;font-size:.8rem;color:#49695d}.banner-editor .banner-editor-expiry input{min-width:0;width:100%;padding:7px 8px;font-size:.9rem}.banner-editor-expiry input:disabled{opacity:.55}
 .banner-editor-row:last-child{border-bottom:0}
 .banner-editor-row:has(:checked){background:#edf7f1}
 .banner-editor-row input[type="checkbox"]{width:21px;height:21px;margin:0;flex:0 0 21px;accent-color:#316957}
@@ -76,3 +76,5 @@
 .banner-editor-save button{min-height:42px}
 .banner-editor-save button:disabled{opacity:.76;cursor:default}
 .banner-editor-save .management-status{flex:1 0 14rem;margin:0}
+
+@media(max-width:560px){.banner-editor .banner-editor-row{grid-template-columns:minmax(0,1fr)}.banner-editor label.banner-editor-expiry{margin-left:33px;max-width:12rem}}

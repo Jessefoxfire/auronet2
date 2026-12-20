@@ -688,11 +688,11 @@ async function memberEventsApi(request,env,user,privateData,path,requestId){
 async function siteCopy(env){const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind('site-copy','copy').first();return row?{...await decrypt(env,row.payload,'record:copy:site-copy'),version:row.version}:{...COPY_DEFAULTS,version:0};}
 const bannerRecord='news-banner',bannerLimit=20;
 const bannerEligible=p=>p.visibility==='Public'&&p.status==='Published';
-async function bannerSelection(env){
+async function bannerSelection(env,includeExpired=false){
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(bannerRecord,'copy').first();
- if(!row)return {storyIds:null,version:0};
+ if(!row)return {storyIds:null,expiresOn:{},version:0};
  const data=await decrypt(env,row.payload,'record:copy:'+bannerRecord);
- return {storyIds:data.storyIds,version:row.version};
+ const expiresOn=data.expiresOn||{},storyIds=includeExpired?data.storyIds:data.storyIds.filter(id=>!expiresOn[id]||Date.parse(expiresOn[id]+'T00:00:00+05:30')>Date.now());return {storyIds,expiresOn,version:row.version};
 }
 function defaultBannerIds(posts){
  const priority={Urgent:0,'Top story':1};
@@ -700,19 +700,21 @@ function defaultBannerIds(posts){
 }
 async function adminBanner(request,env,user,requestId){
  if(!['GET','PUT'].includes(request.method))throw new HttpError(405,'Method not allowed.');
- const [selection,posts]=await Promise.all([bannerSelection(env),records(env,'content').then(items=>items.filter(bannerEligible))]);
+ const [selection,posts]=await Promise.all([bannerSelection(env,true),records(env,'content').then(items=>items.filter(bannerEligible))]);
  const available=new Set(posts.map(p=>p.id));
  if(request.method==='GET'){
   const selectedIds=(selection.storyIds??defaultBannerIds(posts)).filter(id=>available.has(id));
-  return json({selectedIds,version:selection.version,limit:bannerLimit,stories:posts.map(({id,title,type,updatedAt})=>({id,title,type,updatedAt}))});
+  return json({selectedIds,expiresOn:selection.expiresOn,version:selection.version,limit:bannerLimit,stories:posts.map(({id,title,type,updatedAt})=>({id,title,type,updatedAt}))});
  }
- const input=await readBody(request,8000);exactFields(input,['storyIds','version']);
+ const input=await readBody(request,8000);exactFields(input,['storyIds','expiresOn','version']);
  if(!Array.isArray(input.storyIds)||input.storyIds.length>bannerLimit)throw new HttpError(400,'Choose up to '+bannerLimit+' stories.');
  if(input.storyIds.some(id=>typeof id!=='string'||!available.has(id))||new Set(input.storyIds).size!==input.storyIds.length)throw new HttpError(400,'Choose distinct published community stories. Reload if a story changed.');
  if(input.version!==selection.version)throw new HttpError(409,'The banner changed elsewhere. Reload before saving.');
- const saved=await saveRecord(env,user,'copy',bannerRecord,{storyIds:input.storyIds},input.version);
+ const supplied=input.expiresOn;if(supplied!==undefined&&(!supplied||typeof supplied!=='object'||Array.isArray(supplied)||Object.keys(supplied).some(id=>!input.storyIds.includes(id))))throw new HttpError(400,'Set removal dates only for selected banner stories.');
+ const dates=supplied??selection.expiresOn,expiresOn={};for(const id of input.storyIds){const date=dates[id];if(date===undefined||date==='')continue;if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw new HttpError(400,'Choose a valid banner removal date.');expiresOn[id]=date;}
+ const saved=await saveRecord(env,user,'copy',bannerRecord,{storyIds:input.storyIds,expiresOn},input.version);
  await audit(env,user,'banner.update','success',requestId);
- return json({storyIds:saved.storyIds,version:saved.version});
+ return json({storyIds:saved.storyIds,expiresOn:saved.expiresOn,version:saved.version});
 }
 function canReadContent(user,record){return record.status==='Published'&&(record.visibility==='Public'||user.role==='Admin'||user.id&&record.ownerId===user.id||user.groupIds.includes(record.group));}
 function canManagePost(record,user){return !user.isPublic&&(user.role==='Admin'||!!user.id&&record.ownerId===user.id);}

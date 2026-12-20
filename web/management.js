@@ -138,17 +138,18 @@
  async function bannerPage(root){
   const model=await api('/api/admin/banner');
   if(!root.isConnected)return;
-  let version=model.version,busy=false,baseline=model.selectedIds.join(' ');
+  let version=model.version,busy=false,baseline='';const expiresOn={...(model.expiresOn||{})};
   const selected=new Set(model.selectedIds),ordered=[...model.selectedIds.map(id=>model.stories.find(story=>story.id===id)).filter(Boolean),...model.stories.filter(story=>!selected.has(story.id))];
-  root.innerHTML=`<form class="local-form banner-editor"><p>Check the stories to show in the scrolling banner. Unchecking them won’t unpublish the stories.</p><div class="banner-editor-toolbar"><label>Find a story<input type="search" data-banner-search placeholder="Search title or post type"></label><span data-banner-count></span></div><div class="banner-editor-list" data-banner-stories></div><p data-banner-no-results hidden>No stories match.</p><div class="banner-editor-save"><button type="submit" class="local-action" disabled>Save banner</button><a href="/" data-external target="_blank" rel="noopener noreferrer">View homepage</a><p class="management-status" data-banner-status role="status"></p></div></form>`;
+  root.innerHTML=`<form class="local-form banner-editor"><p>Check the stories to show in the scrolling banner. Set a removal date to stop showing a story automatically at 12:00 am IST on that date. Leave the date blank to keep it until you remove it. The original story stays published.</p><div class="banner-editor-toolbar"><label>Find a story<input type="search" data-banner-search placeholder="Search title or post type"></label><span data-banner-count></span></div><div class="banner-editor-list" data-banner-stories></div><p data-banner-no-results hidden>No stories match.</p><div class="banner-editor-save"><button type="submit" class="local-action" disabled>Save banner</button><a href="/" data-external target="_blank" rel="noopener noreferrer">View homepage</a><p class="management-status" data-banner-status role="status"></p></div></form>`;
   const form=root.querySelector('form'),list=root.querySelector('[data-banner-stories]'),search=root.querySelector('[data-banner-search]'),count=root.querySelector('[data-banner-count]'),status=root.querySelector('[data-banner-status]'),empty=root.querySelector('[data-banner-no-results]'),save=form.querySelector('button[type=submit]');
-  list.innerHTML=ordered.map(story=>`<label class="banner-editor-row"><input type="checkbox" value="${esc(story.id)}" ${selected.has(story.id)?'checked':''}><span><strong>${esc(story.title)}</strong><small>${esc(story.type)} · ${esc(dateLabel(story.updatedAt))}</small></span></label>`).join('');
-  const rows=[...list.querySelectorAll('label')],normalise=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-  function update(){count.textContent=selected.size+' on banner';save.disabled=busy||selected.size>model.limit||[...selected].join(' ')===baseline;list.querySelectorAll('input').forEach(input=>input.disabled=busy);}
+  list.innerHTML=ordered.map(story=>`<div class="banner-editor-row" data-banner-row><label class="banner-editor-story"><input type="checkbox" value="${esc(story.id)}" ${selected.has(story.id)?'checked':''}><span><strong>${esc(story.title)}</strong><small>${esc(story.type)} · ${esc(dateLabel(story.updatedAt))}</small></span></label><label class="banner-editor-expiry">Remove on<input type="date" data-banner-expiry="${esc(story.id)}" aria-label="Removal date for ${esc(story.title)}" value="${esc(expiresOn[story.id]||'')}"></label></div>`).join('');
+  const rows=[...list.querySelectorAll('[data-banner-row]')],normalise=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  function snapshot(){return JSON.stringify({storyIds:[...selected],expiresOn:Object.fromEntries([...selected].filter(id=>expiresOn[id]).map(id=>[id,expiresOn[id]]))});}baseline=snapshot();
+  function update(){const expired=[...selected].filter(id=>expiresOn[id]&&expiresOn[id]<=dateKey()).length;count.textContent=(selected.size-expired)+' on banner'+(expired?' · '+expired+' expired':'');save.disabled=busy||selected.size>model.limit||snapshot()===baseline;list.querySelectorAll('input').forEach(input=>input.disabled=busy||input.type==='date'&&!selected.has(input.dataset.bannerExpiry));}
   function filter(){const q=normalise(search.value.trim());rows.forEach((row,i)=>{row.hidden=!normalise(ordered[i].title+' '+ordered[i].type).includes(q);});empty.hidden=rows.some(row=>!row.hidden);}
   search.oninput=filter;
   list.onchange=event=>{
-   const input=event.target;if(input.type!=='checkbox'||busy)return;
+   const input=event.target;if(busy)return;if(input.type==='date'){expiresOn[input.dataset.bannerExpiry]=input.value;window.AuroButtonFeedback?.clear(save);status.textContent='Unsaved changes.';update();return;}if(input.type!=='checkbox')return;
    if(input.checked&&selected.size>=model.limit){input.checked=false;status.textContent='Choose up to '+model.limit+' stories.';return;}
    if(input.checked)selected.add(input.value);else selected.delete(input.value);
    window.AuroButtonFeedback?.clear(save);status.textContent='Unsaved changes.';update();
@@ -157,8 +158,8 @@
    event.preventDefault();if(save.disabled)return;
    busy=true;update();status.textContent='Saving…';window.AuroButtonFeedback?.show(save,'pending','Saving…');
    try{
-    const result=await api('/api/admin/banner',{method:'PUT',data:{version,storyIds:[...selected]}});
-    version=result.version;baseline=result.storyIds.join(' ');
+    const result=await api('/api/admin/banner',{method:'PUT',data:{version,...JSON.parse(snapshot())}});
+    version=result.version;baseline=snapshot();
     status.textContent=result.storyIds.length?'Banner updated.':'Banner stories cleared.';
     window.AuroButtonFeedback?.show(save,'success','Saved!');
     window.dispatchEvent(new CustomEvent('auronet:banner-selection',{detail:result}));

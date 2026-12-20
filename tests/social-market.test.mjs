@@ -340,7 +340,7 @@ test('Banner editor lists published community posts and saves only the banner se
   assert.deepEqual(model.selectedIds,[urgentId,featured.id]);
   assert.deepEqual(new Set(model.stories.map(p=>p.id)),new Set([unfeatured.id,featured.id,urgentId]));
   assert.deepEqual(Object.keys(model.stories[0]).sort(),['id','title','type','updatedAt']);
-  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:null,version:0});
+  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:null,expiresOn:{},version:0});
   assert.equal((await h.request(live,{},{})).status,401);
   assert.equal((await h.request(path,{},member)).status,403);
   const put=(storyIds,version=0,csrfToken=admin.csrfToken,identity=owner)=>h.request(path,{method:'PUT',token:csrfToken,data:{storyIds,version}},identity);
@@ -348,14 +348,24 @@ test('Banner editor lists published community posts and saves only the banner se
   assert.equal((await put([unfeatured.id],0,'bad-token')).status,403);
   for(const ids of [[privatePost.id],[draftId],[featured.id,featured.id]])assert.equal((await put(ids)).status,400);
   const saved=await put([unfeatured.id]);assert.equal(saved.status,200,await saved.clone().text());
-  assert.deepEqual(await saved.json(),{storyIds:[unfeatured.id],version:1});
-  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:[unfeatured.id],version:1});
+  assert.deepEqual(await saved.json(),{storyIds:[unfeatured.id],expiresOn:{},version:1});
+  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:[unfeatured.id],expiresOn:{},version:1});
   assert.deepEqual((await(await h.request(path)).json()).selectedIds,[unfeatured.id]);
   assert.equal((await put([featured.id])).status,409);
   const feed=(await(await h.request('/api/content',{},member)).json()).posts;
   assert.equal(feed.find(p=>p.id===featured.id).priority,'Top story');assert.equal(feed.find(p=>p.id===featured.id).status,'Published');
   assert.equal(feed.find(p=>p.id===unfeatured.id).priority,'Normal');
   assert.equal((await put([],1)).status,200);
-  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:[],version:2});
+  assert.deepEqual(await(await h.request(live,{},member)).json(),{storyIds:[],expiresOn:{},version:2});
  }finally{h.close();}
+});
+
+test('Banner removal dates take effect at midnight IST without unpublishing stories, and can be cleared or extended',async()=>{
+ const original=Date.now;let now=Date.parse('2027-01-01T18:29:59.999Z');Date.now=()=>now;const h=harness();try{const admin=await session(h),user=await memberSession(h,admin),a=await post(h,admin.csrfToken,{title:'Expiring banner story'}),b=await post(h,admin.csrfToken,{title:'Permanent banner story'});const path='/api/admin/banner',live=()=>h.request('/api/news-banner',{},member),put=(expiresOn,version)=>h.request(path,{method:'PUT',token:admin.csrfToken,data:{storyIds:[a.id,b.id],expiresOn,version}});
+ let response=await put({[a.id]:'2027-01-02'},0);assert.equal(response.status,200,await response.clone().text());assert.deepEqual((await(await live()).json()).storyIds,[a.id,b.id]);now++;let selection=await(await live()).json();assert.deepEqual(selection.storyIds,[b.id]);assert.equal(selection.version,1);assert.equal(selection.expiresOn[a.id],'2027-01-02');
+ const model=await(await h.request(path)).json();assert.deepEqual(model.selectedIds,[a.id,b.id]);assert.equal(model.expiresOn[a.id],'2027-01-02');const feed=await(await h.request('/api/content',{},member)).json();assert.equal(feed.posts.find(p=>p.id===a.id).status,'Published');
+ response=await h.request(path,{method:'PUT',token:admin.csrfToken,data:{storyIds:[a.id,b.id],version:1}});assert.equal(response.status,200);assert.deepEqual((await(await live()).json()).storyIds,[b.id],'older clients preserve saved expiry dates');
+ for(const expiresOn of [{[a.id]:'2027-02-30'},{[a.id]:'2027-1-02'},{[a.id]:123},{bad:'2027-01-03'},[],null])assert.equal((await put(expiresOn,2)).status,400);
+ response=await put({[a.id]:'2027-01-03'},2);assert.equal(response.status,200);assert.deepEqual((await(await live()).json()).storyIds,[a.id,b.id]);response=await put({},3);assert.equal(response.status,200);assert.deepEqual((await(await live()).json()).expiresOn,{});assert.equal((await put({},2)).status,409);
+ }finally{h.close();Date.now=original;}
 });

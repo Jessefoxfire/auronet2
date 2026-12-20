@@ -29,3 +29,9 @@ test('Banner selection can replace important stories with any published communit
  await handlers['auronet:content']({detail:{posts}});
  assert.equal(strip.hidden,true,'clearing the banner does not restore priority-based stories');
 });
+
+test('An open banner expires a scheduled story at India midnight without another network request',async()=>{
+ let now=Date.parse('2027-01-01T18:29:59.999Z');class Clock extends Date{static now(){return now;}}const strip=new Element(),track=new Element(),pause=new Element(),bar=new Element(),fallback=new Element(),handlers={},intervals=[];strip.querySelector=s=>s==='.community-ticker-track'?track:pause;strip.closest=()=>bar;bar.querySelector=()=>fallback;let reads=0;
+ const posts=['expiring','keep'].map(id=>({id,title:id,visibility:'Public',status:'Published',priority:'Normal'})),config={storyIds:['expiring','keep'],expiresOn:{expiring:'2027-01-02'},version:1};
+ const context={Date:Clock,document:{hidden:false,querySelector:()=>strip,createElement:tag=>new Element(tag),addEventListener(){}},window:{addEventListener:(name,fn)=>handlers[name]=fn,AuroSecurity:{ready:Promise.resolve(),request:async path=>{reads++;return path==='/api/news-banner'?config:{posts};}}},matchMedia:()=>({matches:false,addEventListener(){}}),setInterval(fn,ms){intervals.push({fn,ms});}};vm.runInNewContext(fs.readFileSync('web/community-bulletin.js','utf8'),context);await new Promise(setImmediate);assert.equal(track.children[0].children.length,2);const before=reads;now++;intervals.find(t=>t.ms===30000).fn();assert.equal(track.children[0].children.length,1);assert.equal(track.children[0].children[0].href,'/posts/keep/');assert.equal(reads,before);assert.equal(posts.length,2);
+});
