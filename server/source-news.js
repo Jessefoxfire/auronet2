@@ -18,9 +18,9 @@ export function createSourceNews({postDocuments,HttpError,json,readBody,exactFie
   if(path==='/api/news-sources'&&request.method==='GET')return json({sources:await list(env)});
   requireAdmin(user);
   if(path==='/api/admin/source-news'&&request.method==='POST'){
-   await rateLimit(env,user,'publish-source-news',20,3600);const {input,file}=await postDocuments.submission(request);exactFields(input,['sourceId','title','body','image','images','video','link']);const source=await get(env,input.sourceId);
+   await rateLimit(env,user,'publish-source-news',20,3600);const {input,file}=await postDocuments.submission(request);exactFields(input,['sourceId','type','title','body','image','images','video','link']);const type=input.type??'News';if(!['News','Announcement','General','Discussion','Question','Report','Newsletter','Good news','Blog'].includes(type))throw new HttpError(400,'Choose where this story appears.');const source=await get(env,input.sourceId);
    const fields=validateDraft({title:input.title,body:input.body,type:'Article',visibility:'Public',group:'',image:input.image||'',images:input.images,video:input.video||'',link:input.link||''},[]),id=crypto.randomUUID();
-   const post=await postDocuments.save(env,user,id,null,file,undefined,null,document=>saveRecord(env,user,'content',id,{...fields,...(document?{document}:{}),type:'News',status:'Published',priority:'Normal',author:source.name,sourceId:source.id,source,ownerId:user.id},0));
+   const post=await postDocuments.save(env,user,id,null,file,undefined,null,document=>saveRecord(env,user,'content',id,{...fields,...(document?{document}:{}),type,status:'Published',priority:'Normal',author:source.name,sourceId:source.id,source,ownerId:user.id},0));
    await audit(env,user,'source-news.publish','success',requestId);const work=async()=>{try{await memberNotifications.emit(env,{id:'post:'+id,event:'news',title:post.title,path:'/posts/'+id+'/',sourceId:id});await managementBackup(env,user);}catch{console.error('News follow-up needs attention.');}};if(ctx?.waitUntil)ctx.waitUntil(work());else await work();return json({post:await publicPostWithAvatar(env,post,user)},201);
   }
   const creating=path==='/api/news-sources'&&request.method==='POST',match=path.match(/^\/api\/news-sources\/([a-f0-9-]{36})$/);

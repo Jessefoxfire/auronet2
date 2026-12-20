@@ -51,3 +51,5 @@
 .post-detail-controls{margin-inline-start:auto;justify-content:flex-end}
 .post-detail-controls .post-quick-share,.post-detail-controls .post-owner-controls{margin:0}
 @media(max-width:540px){.post-detail-controls{margin-inline-start:0;justify-content:flex-start}}
+
+.community-news-dialog [data-publisher-fields],.community-news-dialog [data-post-fields]{border:0;padding:0;margin:0;min-width:0}.community-news-dialog [data-publisher-fields]:not([hidden]),.community-news-dialog [data-post-fields]:not([hidden]){display:grid;gap:14px}.community-news-dialog [data-event-fields]{min-width:0;border:1px solid #c8ded3;border-radius:12px;padding:16px}.community-news-dialog [data-event-fields]:not([hidden]){display:grid;gap:14px}

@@ -48,3 +48,10 @@ test('News-source publishing keeps all images and uses the first as its listing 
  const h=harness();try{const {token,fields}=await prepare(h),source=(await(await h.request('/api/news-sources',{method:'POST',token,body:fields})).json()).source,images=['c','d','e'].map(value=>'/post-media/'+value.repeat(64)+'.jpg');for(const image of images)await h.env.BUCKET.put(image.slice(1),'photo');const response=await h.request('/api/admin/source-news',{method:'POST',token,body:{sourceId:source.id,title:'Gallery news',body:'Community photographs.',images}});assert.equal(response.status,201,await response.clone().text());const post=(await response.json()).post;assert.deepEqual(post.images,images);assert.equal(post.image,images[0]);assert.equal(post.author,source.name);
  }finally{h.sqlite.close();}
 });
+
+test('Source publishing respects the selected story destination and rejects event-shaped posts',async()=>{
+ const h=harness();try{const {token}=await prepare(h),source=(await(await h.request('/api/news-sources',{method:'POST',token,body:{name:'Community publisher'}})).json()).source;
+ for(const type of ['News','Announcement','General','Discussion','Question','Report','Newsletter','Good news','Blog']){const response=await h.request('/api/admin/source-news',{method:'POST',token,body:{sourceId:source.id,type,title:'Destination '+type,body:'A source-faithful community story.'}});assert.equal(response.status,201,await response.clone().text());const {post}=await response.json();assert.equal(post.type,type);assert.equal(post.author,source.name);assert.equal(post.status,'Published');const feed=await(await h.request('/api/content')).json();assert.equal(feed.posts.find(p=>p.id===post.id).type,type);}
+ for(const type of ['Event','Private','Not a section']){const response=await h.request('/api/admin/source-news',{method:'POST',token,body:{sourceId:source.id,type,title:'Invalid destination',body:'A community story.'}});assert.equal(response.status,400);assert.match(await response.text(),/where this story appears/);}
+ }finally{h.sqlite.close();}
+});
