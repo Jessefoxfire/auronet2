@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const now='2026-12-03T06:00:00Z';
 function sidebar(events){
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
- const element=()=>({children:[],classList:{add(){},toggle(){}},append(...nodes){this.children.push(...nodes);},setAttribute(name,value){this[name]=value;},replaceChildren(){this.children=[];},contains(){return false;},scrollTop:0});
+ const element=()=>({children:[],classList:{add(){},toggle(){}},append(...nodes){this.children.push(...nodes);},setAttribute(name,value){this[name]=value;},replaceChildren(){this.children=[];},contains(){return false;},querySelector(selector){return this.children.find(node=>'.'+node.className===selector)||null;},scrollTop:0});
  const tile=element(),heading={insertAdjacentElement(_,node){tile.latest=node;}};tile.querySelector=()=>heading;let reads=0;
  const context={Date:Clock,Intl,document:{querySelector:()=>tile,createElement:element,addEventListener(){}},window:{AuroSecurity:{ready:Promise.resolve(),request:async()=>{reads++;return {events};}},addEventListener(){}},setInterval(){}};
  vm.runInNewContext(fs.readFileSync('web/event-status.js','utf8'),context);vm.runInNewContext(fs.readFileSync('web/updates-events.js','utf8'),context);
@@ -21,10 +21,10 @@ test('Sidebar shows the soonest upcoming events first in both cards and previews
 test('Recurring programmes have a separate section, without resurfacing expired series or past one-offs',async()=>{
  const s=sidebar([event('ongoing','2026-12-01T09:00:00+05:30',{endsAt:'2026-12-04T18:00:00+05:30'}),event('recurring','2026-11-01T09:00:00+05:30',{repeated:true,schedule:'Sundays at 9 am'}),event('expired-series','2026-11-01T09:00:00+05:30',{repeated:true,endsAt:'2026-12-02T09:00:00+05:30'}),event('finished-today','2026-12-03T08:00:00+05:30',{endsAt:'2026-12-03T09:00:00+05:30'}),event('no-end','2026-12-03T08:00:00+05:30'),event('tomorrow','2026-12-04T08:00:00+05:30',{repeated:true}),event('upcoming','2026-12-06T08:00:00+05:30'),event('bad','invalid')]);
  await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(ids(s.rail.children),['upcoming','tomorrow','recurring']);
+ assert.deepEqual(ids(s.rail.children),['ongoing','upcoming','tomorrow','recurring']);
  const cards=s.tile.latest.children,split=cards.findIndex(n=>n.textContent==='Recurring events');
  assert.ok(split>0);
- assert.deepEqual(ids(cards.slice(0,split)),['upcoming']);
+ assert.deepEqual(ids(cards.slice(0,split)),['ongoing','upcoming']);assert.match(cards.find(n=>n.href?.includes('/ongoing/')).children.at(-1).textContent,/Ongoing.*ends/);
  assert.deepEqual(ids(cards.slice(split+1)),['tomorrow','recurring']);
  assert.match(cards.at(-1).children.at(-1).textContent,/Sundays at 9 am/);
  assert.equal(s.rail.children.at(-1).children.at(-1).textContent,'Recurring');
@@ -40,3 +40,7 @@ test('More recurring events retains the remaining series without lengthening the
 test('Past-only sidebar offers a clear empty state and no past toggle',async()=>{
  const s=sidebar([event('past','2026-11-27T18:30:00+05:30')]);await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(ids(s.rail.children),[]);assert.ok(s.tile.latest.children.some(n=>n.textContent==='No upcoming events.'));assert.equal(s.tile.children.length,1);
 });
+
+ test('Later published events remain reachable by title beneath More upcoming events',async()=>{
+  const s=sidebar([event('soon','2026-12-04T09:00:00+05:30'),event('second','2026-12-05T09:00:00+05:30'),event('third','2026-12-06T09:00:00+05:30'),event('new-event','2027-01-09T08:30:00+05:30',{title:'Love Yourself, Heal Your Life',addedAt:9999})]);await new Promise(setImmediate);const more=s.tile.latest.children.find(n=>n.className==='updates-upcoming-more');assert.equal(more.children[0].textContent,'More upcoming events (1)');assert.deepEqual(ids(more.children),['new-event']);assert.equal(more.children[1].children[1].textContent,'Love Yourself, Heal Your Life');assert.deepEqual(ids(s.rail.children),['soon','second','third','new-event']);
+ });

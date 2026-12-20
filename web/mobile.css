@@ -54,7 +54,7 @@
 .hero-message-find:hover{background:#214e44;color:#fff}
 .hero-message-link:focus-visible{outline:2px solid #214f47;outline-offset:2px}
 .updates-latest-events .updates-recurring-heading{margin-top:15px;padding-top:12px;border-top:1px solid #cfe3dc55}
-.updates-recurring-more>summary{cursor:pointer;padding:.55rem 0;color:#edf7f2;font-size:13px}
+.updates-recurring-more>summary,.updates-upcoming-more>summary{cursor:pointer;padding:.55rem 0;color:#edf7f2;font-size:13px}
 @media(min-width:1000px){
  .scope-bar .scope-inner{min-height:54px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;flex-wrap:nowrap;gap:clamp(8px,1.1vw,18px);padding-inline:clamp(12px,2vw,32px)}
  .scope-bar .scope-tabs{grid-column:1;grid-row:1;justify-self:start;align-self:stretch;padding-top:3px}
