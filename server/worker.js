@@ -665,7 +665,22 @@ async function communityGroupsApi(request,env,user,path,requestId){
 }
 async function eventUpdatedAt(env,privateData){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('news-notes-sync').first();const checked=row?JSON.parse(row.value).checkedAt:privateData.eventsSeed?.newsNotesIssue?.checkedAt;if(checked&&Number.isFinite(Date.parse(checked)))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(checked));return privateData.eventsSeed?.updatedAt||new Date().toISOString().slice(0,10);}
 function seedEventAddedAt(event,privateData){const seed=privateData.eventsSeed||{},stamp=event.id.startsWith('NN-')?seed.newsNotesIssue?.checkedAt:seed.updatedAt+'T00:00:00Z';return Date.parse(stamp)||0;}
-async function eventRecords(env,privateData){const saved=await records(env,'event'),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)).map(e=>({...e,addedAt:seedEventAddedAt(e,privateData),publishedAt:seedEventAddedAt(e,privateData)})),...saved.map(e=>({...e,addedAt:e.addedAt||e.updatedAt,publishedAt:e.publishedAt||e.addedAt||e.updatedAt}))];}
+// A post moved to Events remains one versioned record. Expose only calendar
+// fields here, never the post's documents, editorial metadata or discussion.
+function calendarEntry(post){
+ if(post?.visibility!=='Public'||post.type!=='Event'||!post.event)return null;
+ const {id,version,updatedAt,title,body,status,ownerId,event}=post;
+ return {...event,id,version,updatedAt,title,description:body,status,ownerId,postId:id};
+}
+async function eventPost(env,id){
+ const row=await env.DB.prepare("SELECT payload,version,updated_at FROM auronet_records WHERE id=? AND kind='content'").bind(id).first();
+ if(!row)return null;
+ const post=await decrypt(env,row.payload,'record:content:'+id);
+ return calendarEntry(post)?{...post,id,version:row.version,updatedAt:row.updated_at}:null;
+}
+async function eventRecords(env,privateData){
+ const [events,posts]=await Promise.all([records(env,'event'),records(env,'content')]);
+ const saved=events.concat(posts.map(calendarEntry).filter(Boolean)),ids=new Set(saved.map(r=>r.id));return [...(privateData.eventsSeed?.events||[]).filter(r=>!ids.has(r.id)).map(e=>({...e,addedAt:seedEventAddedAt(e,privateData),publishedAt:seedEventAddedAt(e,privateData)})),...saved.map(e=>({...e,addedAt:e.addedAt||e.updatedAt,publishedAt:e.publishedAt||e.addedAt||e.updatedAt}))];}
 function canManageEvent(event,user){return user.role==='Admin'||!!user.id&&event.ownerId===user.id;}
 function publicEvent(event,user){const {ownerId,...result}=event;return {...result,canEdit:canManageEvent(event,user)};}
 async function memberEventsApi(request,env,user,privateData,path,requestId){
@@ -747,10 +762,10 @@ async function sharePreviewSource(env,kind,id){
 const postcardOrigin='https://www.auronet2.com',postcardDefault=postcardOrigin+'/assets/pwa/icon-512.png';
 async function eventAnnouncement(env,privateData,assets,id,token){
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(id,'event').first();
- const event=row?await decrypt(env,row.payload,'record:event:'+id):privateData.eventsSeed?.events?.find(item=>item.id===id);
+ const event=row?await decrypt(env,row.payload,'record:event:'+id):privateData.eventsSeed?.events?.find(item=>item.id===id)||calendarEntry(await eventPost(env,id));
  const title=typeof event?.title==='string'?event.title.replace(/\s+/gu,' ').trim().slice(0,180):'';
  if(event?.status!=='Published'||!title)return null;
- const base=postcardOrigin+'/share/event/'+id+'/'+token+'/',version=row?.version||1;
+ const base=postcardOrigin+'/share/event/'+id+'/'+token+'/',version=row?.version||event.version||1;
  const source=typeof event.image==='string'?event.image:'';
  let imageUrl=postcardDefault,posterKey=null,imageType='image/png';
  if(/^\/event-media\/[a-f0-9]{64}\.jpg$/.test(source)&&env.BUCKET){
@@ -851,7 +866,7 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
  if(request.method!==(match[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');
  const row=await env.DB.prepare('SELECT payload,version FROM auronet_records WHERE id=? AND kind=?').bind(match[1],'content').first(),old=row?await decrypt(env,row.payload,'record:content:'+match[1]):null;
  if(!old||!canManagePost(old,user)||old.status!=='Published')throw new HttpError(404,'Post not found.');
- const {input,file}=match[2]?{input:await readBody(request),file:null}:await postDocuments.submission(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','images','video','link','important','type','sourceId','removeDocument',...(old.emailStory?['summary','attribution','storyDate','imageAlt','imageCredit','linkLabel']:[])]);
+ const {input,file}=match[2]?{input:await readBody(request),file:null}:await postDocuments.submission(request);exactFields(input,match[2]?['version','confirm']:['version','title','body','image','images','video','link','important','type','event','sourceId','removeDocument',...(old.emailStory?['summary','attribution','storyDate','imageAlt','imageCredit','linkLabel']:[])]);
  if(!Number.isSafeInteger(input.version)||input.version!==row.version)throw new HttpError(409,'This post changed. Reload before saving.');
  let data;if(match[2]){if(input.confirm!==true)throw new HttpError(400,'Confirm deleting this post.');data={...old,status:'Archived'};}
  else{const media=Object.fromEntries(['image','images','video','link'].map(k=>[k,input[k]===undefined?old[k]:input[k]]));if(input.images===undefined&&input.image!==undefined&&input.image!==(old.image||''))media.images=undefined;data={...old,title:textField(input.title,180,true),body:textField(input.body,20000,true)};for(const k of ['image','images','video','link'])delete data[k];Object.assign(data,validatePostMedia(media));if(input.important!==undefined){requireAdmin(user);if(typeof input.important!=='boolean')throw new HttpError(400,'Check the important-message option.');if(input.important&&old.visibility!=='Public')throw new HttpError(400,'Only public messages can be placed in the bulletin.');data.priority=input.important?'Top story':'Normal';}}
@@ -861,10 +876,22 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
    let body=data.body;for(const label of new Set([old.attribution,data.attribution].filter(Boolean))){const suffix='\n\nSource: '+label;if(body.endsWith(suffix))body=body.slice(0,-suffix.length);}data.body=textField(body+'\n\nSource: '+data.attribution,20000,true);
   }
   if(input.type!==undefined){
-   if(!['General','Discussion','Question','Announcement','Report','Newsletter','Good news','Blog','News'].includes(input.type))throw new HttpError(400,'Choose a valid section for this post.');
+   if(!['General','Discussion','Question','Announcement','Report','Newsletter','Good news','Blog','News','Event'].includes(input.type))throw new HttpError(400,'Choose a valid section for this post.');
    if(input.type==='News'){requireAdmin(user);if(old.visibility!=='Public')throw new HttpError(400,'Only public posts can appear in News.');}
    data.type=input.type;
   }
+  if(data.type==='Event'){
+   if(old.visibility!=='Public')throw new HttpError(400,'Private posts cannot appear on the public calendar.');
+   if(data.body.length>10000)throw new HttpError(400,'Shorten the event description to 10,000 characters.');
+   const schedule=input.event;
+   if(!schedule||typeof schedule!=='object'||Array.isArray(schedule))throw new HttpError(400,'Add the event start date and time.');
+   exactFields(schedule,['startsAt','endsAt','category','location','phone','email']);
+   if(!schedule.startsAt)throw new HttpError(400,'Add the event start date and time.');
+   const prior=old.event;
+   const details=validateEvent({title:data.title,description:data.body,status:'Published',repeated:prior?.repeated||false,recurrence:prior?.recurrence||'None',schedule:prior?.schedule||'',links:prior?.links||[],image:prior?.image||'',sourceUrl:prior?.sourceUrl||'',...schedule});
+   if(old.type!=='Event')await rateLimit(env,user,'event-create',10,3600);
+   data.event=calendarDetails(details,prior);
+  }else delete data.event;
   if(input.sourceId!==undefined)requireAdmin(user);
   if(input.sourceId!==undefined||data.type==='News'&&input.type!==undefined){
    const source=await sourceNewsService.get(env,input.sourceId??old.sourceId);
@@ -872,7 +899,9 @@ async function memberPostApi(request,env,user,path,requestId,ctx){
   }
  }
  const post=await postDocuments.save(env,user,match[1],null,file,input.removeDocument,old.document,document=>{delete data.document;if(document)data.document=document;return saveRecord(env,user,'content',match[1],data,input.version);});await audit(env,user,match[2]?'content.remove':'content.update','success',requestId);
- const followUp=async()=>{if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
+ const followUp=async()=>{
+  if(post.type==='Event'&&old.type!=='Event')try{await memberNotifications.emit(env,{id:'event:'+post.id,event:'events',title:post.title,path:'/events/'+post.id+'/',sourceId:post.id});}catch{console.error('Event notification queue needs attention.');}
+  if(input.important===true&&old.priority!=='Top story')try{await memberNotifications.emit(env,{id:'bulletin:'+post.id,event:'bulletins',title:post.title,path:'/posts/'+post.id+'/',sourceId:post.id});}catch{console.error('Bulletin notification queue needs attention.');}try{await managementBackup(env,user);return true;}catch{await audit(env,user,'management.backup','failed',requestId);return false;}};
  if(ctx?.waitUntil){ctx.waitUntil(followUp().catch(()=>console.error('Post follow-up needs attention.')));return json({post:await publicPostWithAvatar(env,post,user),backupPending:true});}
  return json({post:await publicPostWithAvatar(env,post,user),backupSaved:await followUp()});
 }
@@ -1129,10 +1158,25 @@ function validateContent(input,groups){
  if(!CONTENT_TYPES.includes(input.type)||!['Draft','Published','Archived'].includes(input.status))throw new HttpError(400,'Check the post type and publishing status.');
  if(data.visibility==='Private'&&!data.group)throw new HttpError(400,'Choose a group for private content.');if(input.priority!==undefined&&!['Normal','Top story','Urgent'].includes(input.priority))throw new HttpError(400,'Choose a valid story priority.');return {...data,type:input.type,status:input.status,priority:input.priority||'Normal'};
 }
+function calendarDetails(details,prior){
+ const {title,description,status,...schedule}=details,now=Date.now();
+ return {...schedule,addedAt:prior?.addedAt||now,publishedAt:prior?.publishedAt||now};
+}
+async function saveCalendarPost(env,user,id,data,version){
+ const post=await eventPost(env,id);
+ if(!post)throw new HttpError(404,'Event not found.');
+ if(!canManagePost(post,user))throw new HttpError(403,'You can only change your own events.');
+ if(post.version!==version)throw new HttpError(409,'This event changed. Reload it before saving.');
+ const {id:postId,version:previousVersion,updatedAt,...content}=post;
+ const {ownerId,postId:origin,id:eventId,version:eventVersion,updatedAt:modified,addedAt,publishedAt,...fields}=data;
+ const details=validateEvent(fields);
+ const saved=await saveRecord(env,user,'content',id,{...content,title:details.title,body:details.description,status:details.status,event:calendarDetails(details,post.event)},version);
+ return calendarEntry(saved);
+}
 async function saveRecord(env,user,kind,id,data,version){
  recordId(id);if(!Number.isSafeInteger(version)||version<0)throw new HttpError(400,'A valid version is required.');
  const now=Date.now();let result,previous;
- if(version>0){previous=await env.DB.prepare('SELECT payload,version,updated_at FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first();if(!previous)throw new HttpError(404,'Not found.');if(previous.version!==version)throw new HttpError(409,'This item changed elsewhere. Reload it before saving.');}
+ if(version>0){previous=await env.DB.prepare('SELECT payload,version,updated_at FROM auronet_records WHERE id=? AND kind=?').bind(id,kind).first();if(!previous&&kind==='event')return saveCalendarPost(env,user,id,data,version);if(!previous)throw new HttpError(404,'Not found.');if(previous.version!==version)throw new HttpError(409,'This item changed elsewhere. Reload it before saving.');}
  if(kind==='event'){const old=previous?await decrypt(env,previous.payload,`record:event:${id}`):null;data={...data,addedAt:old?.addedAt||previous?.updated_at||data.addedAt||now,publishedAt:data.status==='Published'?(old?.status==='Published'?(old.publishedAt||old.addedAt||previous.updated_at):(data.publishedAt||now)):(old?.publishedAt||data.publishedAt||0)};}
  const encrypted=await encrypt(env,data,`record:${kind}:${id}`);
  if(version===0){result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_records (id,kind,payload,version,updated_at,updated_by) SELECT ?,?,?,1,?,? WHERE (SELECT COUNT(*) FROM auronet_records)<1000').bind(id,kind,encrypted,now,user.id).run();}
@@ -1204,7 +1248,7 @@ async function managementApi(request,env,user,privateData,path,requestId,ctx){
   return json({member:publicMember(member),backupSaved,loginCreated,welcomeEmailRequested:input.sendWelcome===true,...(emailNotification?{emailNotification}:{})},method==='POST'?201:200);
  }
  if(path==='/api/admin/events'&&method==='GET')return json({events:await eventRecords(env,privateData)});
- if(path==='/api/admin/content'&&method==='GET')return json({posts:await records(env,'content')});
+ if(path==='/api/admin/content'&&method==='GET')return json({posts:(await records(env,'content')).filter(p=>p.type!=='Event')});
  if(path==='/api/admin/site-copy'&&method==='GET')return json(await siteCopy(env));
  if(path==='/api/admin/export'&&method==='GET'){const body=await managementBackup(env,user);await audit(env,user,'management.export','success',requestId);return new Response(body,{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="auronet2-management.json.enc"'}});}
  let kind,id,input,data,file;

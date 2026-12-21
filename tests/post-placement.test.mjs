@@ -83,3 +83,62 @@ test('Admin post editing replaces galleries while legacy text-only edits retain 
   response=await h.request(path,'PUT',{...data,images:[],version:record.version},admin.csrfToken);record=(await response.json()).record;assert.equal(record.images,undefined);assert.equal(record.image,undefined);
  }finally{h.sqlite.close();}
 });
+
+test('Moving a public post to Events keeps its thread and a single editable calendar entry',async()=>{
+ const h=harness();
+ try{
+  const {admin,user,stranger}=await prepare(h),post=await create(h,user.csrfToken),path='/api/content/'+post.id;
+  const schedule={category:'Workshops',startsAt:'2027-01-10T10:30:00+05:30',endsAt:'2027-01-10T12:00:00+05:30',location:'Town Hall'};
+  const edit={title:post.title,body:post.body,type:'Event',version:1,event:schedule};
+  const put=(data,token=user.csrfToken,who=member)=>h.request(path,'PUT',data,token,who);
+  const events=async()=>(await (await h.request('/api/events')).json()).events;
+  assert.equal((await put(edit,stranger.csrfToken,other)).status,404);
+  assert.equal((await put({...edit,event:undefined})).status,400);
+  assert.equal((await put({...edit,event:{...schedule,endsAt:'2026-12-01T12:00:00+05:30'}})).status,400);
+  assert.equal((await put({...edit,event:{...schedule,ownerId:'another'}})).status,400);
+  const privatePost=await create(h,user.csrfToken,member,{visibility:'Private'});
+  assert.equal((await h.request('/api/content/'+privatePost.id,'PUT',edit,admin.csrfToken)).status,400);
+  assert.deepEqual(await events(),[]);
+  const comments='/api/posts/'+post.id+'/comments';
+  await h.request(comments,'POST',{text:'Can I join?'},user.csrfToken,member);
+  const response=await put(edit,admin.csrfToken,owner);
+  assert.equal(response.status,200,await response.clone().text());
+  const moved=(await response.json()).post;
+  assert.equal(moved.id,post.id);assert.equal(moved.type,'Event');assert.equal(moved.image,post.image);
+  assert.equal((await put(edit)).status,409);
+  const list=await events();assert.equal(list.length,1);
+  const event=list[0];assert.equal(event.id,post.id);assert.equal(event.description,post.body);
+  assert.equal(event.startsAt,schedule.startsAt);assert.equal(event.location,schedule.location);
+  assert.equal(event.ownerId,undefined);assert.equal(event.author,undefined);assert.equal(event.image,'');
+  assert.equal((await h.request('/api/event-share/'+event.id)).status,200);
+  const mine=await (await h.request('/api/events/mine','GET',undefined,undefined,member)).json();
+  assert.equal(mine.events[0].canEdit,true);
+  const change={...schedule,title:'Revised workshop',status:'Published',description:'New description',repeated:false,recurrence:'None',version:2};
+  const update=await h.request('/api/events/'+event.id,'PUT',change,user.csrfToken,member);
+  assert.equal(update.status,200,await update.clone().text());
+  assert.equal((await events())[0].title,change.title);
+  const current=(await (await h.request('/api/content')).json()).posts.find(item=>item.id===post.id);
+  assert.equal(current.title,change.title);assert.equal(current.commentCount,1);assert.equal(current.version,3);
+  assert.equal((await put({...edit,type:'Report',event:undefined,version:3})).status,200);
+  assert.deepEqual(await events(),[]);
+  assert.equal((await put({...edit,version:4})).status,200);
+  assert.equal((await h.request('/api/events/'+event.id+'/delete','POST',{version:5,confirm:true},user.csrfToken,member)).status,200);
+  assert.deepEqual(await events(),[]);
+ }finally{h.sqlite.close();}
+});
+
+test('Event placement appears only for public posts and supplies start and end times in IST',async()=>{
+ const h=ui('User'),f=h.form.elements;
+ assert.match(h.editor.placementMarkup(h.post),/value="Event"[^>]*>Events</);
+ assert.doesNotMatch(h.editor.placementMarkup({...h.post,visibility:'Private'}),/value="Event"/);
+ const schedule=h.controls['[data-event-fields]']={};
+ for(const name of ['eventDate','eventTime','eventEndDate','eventEndTime','eventLocation','eventEmail','eventPhone','eventCategory'])f[name]={value:''};
+ const binding=h.editor.bindPlacement(h.form,h.post);assert.equal(schedule.disabled,true);
+ f.type.value='Event';f.type.onchange();assert.equal(schedule.hidden,false);assert.equal(schedule.disabled,false);
+ await assert.rejects(binding.values(),/start date and time/);
+ f.eventDate.value='2027-01-12';f.eventTime.value='10:30';f.eventEndDate.value='2027-01-12';
+ await assert.rejects(binding.values(),/end date and end time/);
+ f.eventEndTime.value='11:00';
+ const values=await binding.values();assert.equal(values.event.startsAt,'2027-01-12T10:30:00+05:30');assert.equal(values.event.endsAt,'2027-01-12T11:00:00+05:30');
+ f.type.value='Announcement';f.type.onchange();assert.equal(schedule.disabled,true);assert.equal((await binding.values()).event,undefined);
+});
