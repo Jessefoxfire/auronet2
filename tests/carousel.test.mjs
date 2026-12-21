@@ -26,9 +26,21 @@ test('Members can list and remove only their own submissions, including inactive
   assert.equal((await remove(last.id,'')).status,403);assert.equal((await remove(last.id,t,owner,'https://foreign.test')).status,403);
   assert.equal((await remove(last.id,otherToken,other)).status,404);assert.equal((await remove(last.id,t,{})).status,401);
   assert.equal(h.objects.size,6);
+  const frame={x:74,y:20,zoom:1.6};
+  const reframe=(update=frame,csrf=t,identity=owner)=>h.request('/api/carousel/'+last.id+'/frame',{method:'PUT',headers:{origin,'x-csrf-token':csrf,'content-type':'application/json'},body:JSON.stringify(update)},identity);
+  assert.equal((await reframe(frame,'')).status,403);
+  assert.equal((await reframe(frame,otherToken,other)).status,404);
+  for(const update of [{...frame,x:-1},{...frame,zoom:3.1},{...frame,z:50}])assert.equal((await reframe(update)).status,400);
+  const framed=await reframe();assert.equal(framed.status,200,await framed.clone().text());
+  const framedData=await framed.json();
+  assert.deepEqual(framedData.photos.at(-1).frame,frame);assert.equal(framedData.photos.at(-1).src,last.src);assert.equal(framedData.photos.at(-1).credit,last.credit);
+  assert.deepEqual(framedData.mine.find(p=>p.id===last.id).frame,frame);
+  assert.deepEqual((await (await h.request('/api/carousel')).json()).photos.at(-1).frame,frame);
+  assert.equal(h.objects.size,6,'only framing metadata changes');
   let r=await remove(last.id);assert.equal(r.status,200);let result=await r.json();
   assert.equal(result.photos.length,5);assert.ok(result.photos.some(p=>p.id===first.id));assert.equal(result.mine.length,5);
   assert.equal((await h.request(last.src)).status,404);assert.equal(h.objects.size,5);
+  assert.equal(h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get('carousel-frame:'+last.id),undefined);
   // Make the oldest remaining submission inactive again, then remove it from the owner's list.
   assert.equal((await upload(h,t)).status,201);assert.equal((await remove(first.id)).status,200);
   assert.equal((await h.request(first.src)).status,404);assert.equal((await remove(first.id)).status,404);

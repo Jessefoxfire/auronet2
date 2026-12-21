@@ -248,3 +248,12 @@
 #member-status.is-error{padding:11px 14px;border:1px solid #e4b4aa;border-radius:8px;background:#fff1ed;color:#a04435;font-size:14px;line-height:1.6}
 
 .event-share-preview{margin:0 0 12px;overflow:hidden;border:1px solid #dbe6e2;border-radius:10px;background:#f2f7f5;text-align:center}.event-share-preview[hidden]{display:none}.event-share-preview img{display:block;max-height:235px;width:100%;object-fit:contain}.event-share-preview figcaption{padding:8px 12px;text-align:left;font-weight:650}.post-share-actions a[aria-disabled="true"]{pointer-events:none;opacity:.55}
+
+.carousel-frame-preview{aspect-ratio:16/9;overflow:hidden;background:#173d35;border-radius:7px;touch-action:none;cursor:grab;position:relative}
+.carousel-frame-preview:active{cursor:grabbing}
+.carousel-frame-preview img,.carousel-frame-preview .carousel-editor-preview{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;border-radius:0}
+.carousel-frame-controls{display:flex;align-items:flex-end;gap:12px;margin-top:9px;flex-wrap:wrap}
+.carousel-frame-controls label{flex:1;min-width:90px}
+.carousel-frame-controls input[type=range]{display:block;width:100%;min-height:30px;padding:0}
+.carousel-frame-controls button,.carousel-own-actions button{min-height:42px}
+.carousel-own-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}

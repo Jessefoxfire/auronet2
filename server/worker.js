@@ -446,7 +446,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path.startsWith('/api/admin/event-assistant'))response=await eventAssistantService.api(request,env,user,path,requestId);
     else if(path==='/api/news-sources'||path.startsWith('/api/news-sources/')||path==='/api/admin/source-news')response=await sourceNewsService.api(request,env,user,path,requestId,ctx);
     else if(path==='/api/admin/marketplace-assistant'){requireAdmin(user);response=await marketplaceService.interpret(request,env,user,requestId);}
-    else if(path==='/api/admin/carousel'&&request.method==='GET'){requireAdmin(user);response=json({slides:(await carouselService.adminSlides(env)).map(({src,caption})=>({src,caption}))});}
+    else if(path==='/api/admin/carousel'&&request.method==='GET'){requireAdmin(user);response=json({slides:(await carouselService.adminSlides(env)).map(({src,caption,frame})=>({src,caption,...(frame?{frame}:{})}))});}
     else if(path==='/api/admin/carousel'&&request.method==='PUT'){requireAdmin(user);response=await carouselService.saveAdminSlides(env,user,await readBody(request),requestId);}
     else if(path==='/api/admin/carousel/photo'&&request.method==='POST'){requireAdmin(user);response=await carouselService.adminUpload(request,env,user,requestId);}
     else if(path.startsWith('/api/admin/'))response=await managementApi(request,env,user,privateData,path,requestId,ctx);
@@ -484,6 +484,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     else if(path==='/api/carousel'&&request.method==='GET')response=json({photos:await carouselService.photos(env)});
     else if(path==='/api/carousel'&&request.method==='POST')response=await carouselService.upload(request,env,user,requestId);
     else if(path==='/api/carousel/mine'&&request.method==='GET')response=json({photos:await carouselService.mine(env,user)});
+    else if(/^\/api\/carousel\/[a-f0-9-]{36}\/frame$/.test(path)&&request.method==='PUT')response=await carouselService.reframe(env,user,path.split('/')[3],await readBody(request,1000),requestId);
     else if(/^\/api\/carousel\/[a-f0-9-]{36}\/remove$/.test(path)&&request.method==='POST')response=await carouselService.remove(env,user,path.split('/')[3],requestId);
     else if(path==='/api/community-groups'||path.startsWith('/api/community-groups/'))response=await communityGroupsApi(request,env,user,path,requestId);
     else if(path==='/api/groups'&&request.method==='GET')response=json((await availableGroups(env,privateData)).filter(g=>user.role==='Admin'||user.groupIds.includes(g.value)));
@@ -1186,13 +1187,14 @@ async function saveRecord(env,user,kind,id,data,version){
 async function managementBackup(env,user){
  const members=await allMembers(env),{results:records}=await env.DB.prepare('SELECT * FROM auronet_records ORDER BY id').all();
  const {results:carousel}=await env.DB.prepare('SELECT * FROM auronet_carousel_photos ORDER BY seq DESC LIMIT 1000').all(),{results:carouselSettings}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'carousel-default:%'").all(),{results:reviews}=await env.DB.prepare('SELECT * FROM auronet_join_reviews').all();
+ const {results:carouselFrames}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'carousel-frame:%'").all();
  const carouselDefaults=carouselSettings.map(row=>JSON.parse(row.value)).sort((a,b)=>a.slot-b.slot);
  const {results:groups}=await env.DB.prepare('SELECT * FROM auronet_groups ORDER BY created_at LIMIT 100').all();
  const date=new Date().toISOString().slice(0,10),context=`management:${user.id}:${date}`;
  const newsSources=await sourceNewsService.list(env);
  const {results:groupArchives}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'groups-reset:%'").all();
  const {results:joinSurveys}=await env.DB.prepare("SELECT key,value FROM auronet_settings WHERE key LIKE 'join-survey:%'").all();
- const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,carouselDefaults,reviews,groups,newsSources,joinSurveys,groupArchives},context)});
+ const body=JSON.stringify({format:'auronet2-management-backup-v1',date,context,encrypted:await encrypt(env,{members,records,carousel,carouselDefaults,carouselFrames,reviews,groups,newsSources,joinSurveys,groupArchives},context)});
  await env.BUCKET.put(`management-backups/${user.actor}/${date}.json.enc`,body,{httpMetadata:{contentType:'application/octet-stream'}});const previous=await env.BUCKET.list({prefix:`management-backups/${user.actor}/`,limit:1000}),cutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);for(const entry of previous.objects)if(entry.key.split('/').pop().slice(0,10)<cutoff)await env.BUCKET.delete(entry.key);return body;
 }
 async function managementApi(request,env,user,privateData,path,requestId,ctx){
