@@ -142,3 +142,46 @@ test('Event placement appears only for public posts and supplies start and end t
  const values=await binding.values();assert.equal(values.event.startsAt,'2027-01-12T10:30:00+05:30');assert.equal(values.event.endsAt,'2027-01-12T11:00:00+05:30');
  f.type.value='Announcement';f.type.onchange();assert.equal(schedule.disabled,true);assert.equal((await binding.values()).event,undefined);
 });
+
+function articleEditor({body='',storyDate='',event}={}){
+ const h=ui('User'),f=h.form.elements;
+ h.controls['[data-event-fields]']={};h.controls['[data-schedule-source]']={};
+ for(const key of ['title','body','summary','storyDate','eventDate','eventTime','eventEndDate','eventEndTime','eventCategory','eventLocation','eventEmail','eventPhone']){
+  f[key]={value:'',addEventListener(name,fn){this[name]=fn;}};
+ }
+ f.body.value=body;f.storyDate.value=storyDate;f.eventCategory.value='Events';
+ const binding=h.editor.bindPlacement(h.form,{...h.post,event});
+ function set(key,value){f[key].value=value;f[key].input?.();}
+ function choose(type){f.type.value=type;f.type.onchange();}
+ choose('Event');
+ return {f,choose,binding,set,note:h.controls['[data-schedule-source]']};
+}
+test('Story date fills the required event date, follows corrections and respects manual overrides',async()=>{
+ const {f,choose,binding,set,note}=articleEditor({storyDate:'2026-12-26',body:'Gathering at 4 pm.'});
+ assert.equal(f.eventDate.value,'2026-12-26');assert.match(note.textContent,/Story date/);
+ assert.equal((await binding.values()).event.startsAt,'2026-12-26T16:00:00+05:30');
+ set('storyDate','2026-12-27');assert.equal(f.eventDate.value,'2026-12-27');
+ set('eventDate','2026-12-28');set('eventTime','14:30');
+ set('storyDate','2026-12-29');set('body','On 30 December 2026 at 10 am.');
+ choose('Report');choose('Event');assert.equal((await binding.values()).event.startsAt,'2026-12-28T14:30:00+05:30');
+ assert.equal(f.storyDate.value,'2026-12-29');
+});
+test('Clear notice dates and times take priority over the story date, including after paste',async()=>{
+ const {f,set,binding}=articleEditor({storyDate:'2026-12-21'});
+ set('body','Workshop on Saturday, 9 January from 3–5 pm.');
+ assert.equal((await binding.values()).event.startsAt,'2027-01-09T15:00:00+05:30');
+ assert.equal((await binding.values()).event.endsAt,'2027-01-09T17:00:00+05:30');
+ set('body','January 10, 2027 at 9:30 a.m.');
+ assert.equal(f.eventDate.value,'2027-01-10');assert.equal(f.eventTime.value,'09:30');assert.equal(f.eventEndDate.value,'');
+ set('body','Date: 11/01/2027\nTime: 17:45');assert.equal(f.eventDate.value,'2027-01-11');assert.equal(f.eventTime.value,'17:45');
+ set('body','2027-01-12');assert.equal(f.eventDate.value,'2027-01-12');assert.equal(f.eventTime.value,'');
+ await assert.rejects(binding.values(),/start date and time/);
+ set('eventTime','10:00');set('eventEndTime','11:30');assert.equal((await binding.values()).event.endsAt,'2027-01-12T11:30:00+05:30');
+});
+test('Saved event dates are preserved and absent, invalid or ambiguous dates are not guessed',()=>{
+ const {f,set}=articleEditor({event:{startsAt:'2027-02-01T04:00:00Z',endsAt:'2027-02-01T05:00:00Z'},storyDate:'2026-12-21'});
+ set('body','2 January 2027 at 6 pm');assert.equal(f.eventDate.value,'2027-02-01');assert.equal(f.eventTime.value,'09:30');assert.equal(f.eventEndTime.value,'10:30');
+ const blank=articleEditor();assert.equal(blank.f.eventDate.value,'');
+ blank.set('body','31 Feb 2027');assert.equal(blank.f.eventDate.value,'');
+ blank.set('body','12 January 2027 and 14 January 2027');assert.equal(blank.f.eventDate.value,'');
+});

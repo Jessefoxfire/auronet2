@@ -86,7 +86,74 @@
  }
  function importantMarkup(post){return window.AuroSecurity?.session?.role==='Admin'&&post.visibility==='Public'?`<div class="composer-bulletin-tools"><label class="inline-check"><input type="checkbox" name="important" ${post.priority==='Top story'?'checked':''}> Mark as important</label><small>Show this public post in the Community bulletin.</small></div>`:'';}
  function eventScheduleMarkup(){
-  return `<div class="form-row"><label>Start date<input type="date" name="eventDate" required></label><label>Start time<input type="time" name="eventTime" required></label></div><p class="form-help">All times are in Auroville (IST).</p><div class="form-row"><label>End date (optional)<input type="date" name="eventEndDate"></label><label>End time (optional)<input type="time" name="eventEndTime"></label></div><label>Category<select name="eventCategory"><option>Events</option><option>Classes</option><option>Courses</option><option>Workshops</option><option>Cultural</option><option>Yoga Classes</option><option>Cinema</option></select></label><label>Location<input name="eventLocation" maxlength="240"></label><div class="form-row"><label>Contact email<input type="email" name="eventEmail" maxlength="254"></label><label>Contact phone<input name="eventPhone" maxlength="60"></label></div>`;
+  return `<div class="form-row"><label>Start date<input type="date" name="eventDate" required></label><label>Start time<input type="time" name="eventTime" required></label></div><p class="form-help">All times are in Auroville (IST).</p><small data-schedule-source role="status" hidden></small><div class="form-row"><label>End date (optional)<input type="date" name="eventEndDate"></label><label>End time (optional)<input type="time" name="eventEndTime"></label></div><label>Category<select name="eventCategory"><option>Events</option><option>Classes</option><option>Courses</option><option>Workshops</option><option>Cultural</option><option>Yoga Classes</option><option>Cinema</option></select></label><label>Location<input name="eventLocation" maxlength="240"></label><div class="form-row"><label>Contact email<input type="email" name="eventEmail" maxlength="254"></label><label>Contact phone<input name="eventPhone" maxlength="60"></label></div>`;
+ }
+ // Use dates in the notice before its publication date. Never infer midnight
+ // or an end time from a date alone.
+ const monthNames=['january','february','march','april','may','june','july','august','september','october','november','december'];
+ const monthPattern=monthNames.map(name=>name.slice(0,3)+'(?:'+name.slice(3)+')?').join('|');
+ const writtenDate=new RegExp('\\b(?:(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:[–—-]|to)\\s*\\d{1,2})?\\s+('+monthPattern+')|('+monthPattern+')\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:[–—-]|to)\\s*\\d{1,2})?)(?:,?\\s+(\\d{4}))?\\b','gi');
+ function articleSchedule(text,reference){
+  // Expand "3–5 pm" so the end of the range isn't mistaken for its start.
+  text=text.replace(/\b(\d{1,2})(:\d{2})?\s*(?:[–—-]|to)\s*(\d{1,2})(:\d{2})?\s*([ap])\.?m\b/gi,
+   (all,start,minutes,end,endMinutes,period)=>Number(start)%12<Number(end)%12&&Number(start)>0&&Number(start)<=12&&Number(end)<=12?start+(minutes||'')+period+'m to '+end+(endMinutes||'')+period+'m':' ');
+  const dates=new Set(),pad=n=>String(n).padStart(2,'0');
+  function addDate(year,month,day){
+   const value=year+'-'+pad(month)+'-'+pad(day),stamp=Date.parse(value+'T00:00:00Z');
+   if(Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===value)dates.add(value);
+  }
+  for(const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})(?=\b|T)/g))addDate(m[1],m[2],m[3]);
+  for(const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g))addDate(m[3],m[2],m[1]);
+  for(const m of text.matchAll(writtenDate)){
+   const day=m[1]||m[4],month=monthNames.findIndex(name=>name.startsWith((m[2]||m[3]).toLowerCase()))+1;
+   let year=m[5];
+   if(!year){
+    // For notices near New Year, use the occurrence closest to the story date.
+    const delta=month-Number(reference.slice(5,7));
+    year=Number(reference.slice(0,4))+(delta < -6?1:delta > 6?-1:0);
+   }
+   addDate(year,month,day);
+  }
+  const clocks=[];
+  for(const m of text.matchAll(/(?:\b|T)(\d{1,2})(?::(\d{2}))?(?:[ \t]*([ap])\.?m\b\.?)?(?![\w:])/gi)){
+   if(!m[2]&&!m[3]||Number(m[2])>59)continue;
+   let hour=Number(m[1]);
+   if(m[3]){
+    if(hour<1||hour>12)continue;
+    hour=hour%12+(m[3].toLowerCase()==='p'?12:0);
+   }else if(hour>23)continue;
+   clocks.push({time:pad(hour)+':'+(m[2]||'00'),start:m.index,end:m.index+m[0].length});
+  }
+  const range=clocks.length===2&&/^\s*(?:[-–—]|to|until)\s*$/i.test(text.slice(clocks[0].end,clocks[1].start));
+  const date=dates.size===1?[...dates][0]:'';
+  const time=dates.size<=1&&(range||clocks.length===1)?clocks[0].time:'';
+  return {date,time,endTime:time&&range&&clocks[1].time>time?clocks[1].time:''};
+ }
+ function bindArticleSchedule(form,post={}){
+  const f=form.elements,note=form.querySelector('[data-schedule-source]');
+  if(!f.eventDate||post.event)return ()=>{};
+  const manual=new Set(),fields=['eventDate','eventTime','eventEndDate','eventEndTime'];
+  for(const key of fields){
+   if(f[key].value)manual.add(key);
+   f[key].addEventListener?.('input',()=>{manual.add(key);update();});
+  }
+  function update(){
+   if(f.type.value!=='Event')return;
+   const storyDate=f.storyDate?.value??post.storyDate??'';
+   const reference=storyDate||new Date(Date.now()+19800000).toISOString().slice(0,10);
+   const text=[f.title?.value,f.body?.value,f.summary?.value].filter(Boolean).join('\n');
+   const {date,time,endTime}=articleSchedule(text,reference);
+   if(!manual.has('eventDate'))f.eventDate.value=date||storyDate;
+   if(!manual.has('eventTime'))f.eventTime.value=time;
+   if(!manual.has('eventEndTime'))f.eventEndTime.value=endTime;
+   if(!manual.has('eventEndDate'))f.eventEndDate.value=f.eventEndTime.value?f.eventDate.value:'';
+   if(note){
+    note.textContent=manual.has('eventDate')?'':date?'Start date from the article. Check the schedule before saving.':storyDate?'Using the Story date. Check that it’s the event date.':'';
+    note.hidden=!note.textContent;
+   }
+  }
+  for(const input of [f.storyDate,f.title,f.body,f.summary])input?.addEventListener?.('input',update);
+  return update;
  }
  function eventScheduleValues(f){
   const endDate=f.eventEndDate.value,endTime=f.eventEndTime.value;
@@ -119,9 +186,10 @@
   function loadSources(force=false){if(loading||loaded&&!force)return;status.textContent='Loading sources…';loading=(async()=>{try{const result=await window.AuroSecurity.request('/api/news-sources');if(!form.isConnected)return;sources=result.sources;sourceOptions(sourceSelect.value||post.sourceId);loaded=true;failure='';status.textContent='';}catch(error){failure=error.message;status.textContent=failure;}finally{loading=null;}})();}
   const schedule=form.querySelector('[data-event-fields]');
   if(schedule&&post.event)fillEventSchedule(form.elements,post.event);
+  const suggestSchedule=bindArticleSchedule(form,post);
   function update(){
    const news=select.value==='News',event=select.value==='Event';
-   if(schedule){schedule.hidden=!event;schedule.disabled=!event;}
+   if(schedule){schedule.hidden=!event;schedule.disabled=!event;if(event)suggestSchedule();}
    if(form.elements.body)form.elements.body.maxLength=event?10000:20000;
    const submit=form.querySelector('[type=submit]');if(submit)submit.textContent=event?'Save event':'Save changes';
    hint.textContent=post.visibility==='Private'?'Appears in the current private feed. Access stays restricted to the current group or audience.':placementHint(select.value);slot.hidden=!admin;sourceSelect.disabled=!admin;sourceSelect.required=news&&admin;if(sourceSelect.options?.[0])sourceSelect.options[0].textContent=news?'Choose a source':'Keep current author';if(admin)loadSources();}
@@ -134,5 +202,5 @@
  function openEditor(post){const suffix='\n\nSource: '+post.attribution,editorBody=post.emailStory&&post.body.endsWith(suffix)?post.body.slice(0,-suffix.length):post.body;const dialog=document.createElement('dialog');dialog.className='post-edit-dialog';dialog.setAttribute('aria-labelledby','post-edit-title');dialog.innerHTML=`<form class="local-form"><header><h2 id="post-edit-title">Edit your post</h2><button type="button" data-close>Close</button></header>${placementMarkup(post)}<label>Title<input name="title" value="${esc(post.title)}" maxlength="180" required></label><label>Your post<textarea name="body" rows="8" maxlength="20000" required>${esc(editorBody)}</textarea></label>${editorialMarkup(post)}${fieldsMarkup(post)}${importantMarkup(post)}<p role="status" data-save-status></p><footer><button type="button" data-close>Cancel</button><button class="local-action" type="submit">Save changes</button></footer></form>`;document.body.append(dialog);const form=dialog.querySelector('form'),media=bindFields(form),placement=bindPlacement(form,post),status=dialog.querySelector('[data-save-status]');let busy=false;dialog.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!busy)dialog.close();});dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});form.onsubmit=async event=>{event.preventDefault();if(busy)return;busy=true;const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';status.textContent='';try{const fields=await media.values();const result=await documentRequest('/api/content/'+post.id,form,{method:'PUT',data:{title:form.elements.title.value.trim(),body:form.elements.body.value.trim(),version:post.version,...fields,...await placement.values(),...(post.emailStory?Object.fromEntries(['summary','attribution','storyDate','imageAlt','imageCredit','linkLabel'].map(key=>[key,form.elements[key].value.trim()])):{}),...(form.elements.important?{important:form.elements.important.checked}:{})}});dialog.close();window.applyManagedPost?.(result.post);
  if(post.type==='Event'||result.post.type==='Event')window.dispatchEvent(new Event('auronet:events'));
  if(result.post.type==='Event')window.AuroNetNavigation?.go('/events/'+result.post.id+'/');}catch(error){status.textContent=error.message;}finally{busy=false;button.disabled=false;button.textContent=form.elements.type.value==='Event'?'Save event':'Save changes';}};dialog.showModal();}
- window.AuroPostEditor={eventScheduleMarkup,eventScheduleValues,internalHref,textMarkup,bindStoryLinks,readClipboardImage,bindClipboard,prepare,imagesOf,imageFieldsMarkup,imageUploadMarkup,fieldsMarkup,documentFields,selectedDocument,documentRequest,documentLink,bindFields,imageMarkup,mediaMarkup,controlsMarkup,bindPost,embedUrl,emojiMarkup,bindEmoji,insertEmoji,importantMarkup,placementMarkup,bindPlacement,emojiGroups,openCamera};
+ window.AuroPostEditor={bindArticleSchedule,eventScheduleMarkup,eventScheduleValues,internalHref,textMarkup,bindStoryLinks,readClipboardImage,bindClipboard,prepare,imagesOf,imageFieldsMarkup,imageUploadMarkup,fieldsMarkup,documentFields,selectedDocument,documentRequest,documentLink,bindFields,imageMarkup,mediaMarkup,controlsMarkup,bindPost,embedUrl,emojiMarkup,bindEmoji,insertEmoji,importantMarkup,placementMarkup,bindPlacement,emojiGroups,openCamera};
 })();
