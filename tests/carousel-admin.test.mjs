@@ -19,7 +19,7 @@ test('An admin can upload, save and reopen a replacement carousel photo using th
   const {src}=await uploaded.json();
   // An uploaded image is not publicly readable until the carousel is saved.
   assert.equal((await request(src,{},{})).status,404);
-  data.slides[0]={...data.slides[0],src,caption:'Newly uploaded community photo',frame:{x:72,y:29,zoom:1.45}};
+  data.slides[0]={...data.slides[0],src,caption:'Newly uploaded community photo',frame:{x:72,y:29,zoom:.12}};
   const saved=await request('/api/admin/carousel',{method:'PUT',headers:{origin,'x-csrf-token':csrfToken,'content-type':'application/json'},body:JSON.stringify({slides:data.slides})});
   assert.equal(saved.status,200,await saved.clone().text());
   assert.equal((await saved.json()).photos[0].src,src);
@@ -28,7 +28,7 @@ test('An admin can upload, save and reopen a replacement carousel photo using th
   const publicPhotos=await (await request('/api/carousel',{},{})).json();
   assert.equal(publicPhotos.photos[0].src,src);
   assert.equal(publicPhotos.photos[0].caption,'Newly uploaded community photo');
-  assert.deepEqual(publicPhotos.photos[0].frame,{x:72,y:29,zoom:1.45});
+  assert.deepEqual(publicPhotos.photos[0].frame,{x:72,y:29,zoom:.12});
   const image=await request(src,{},{});
   assert.equal(image.status,200);
   assert.equal(image.headers.get('content-type'),'image/jpeg');

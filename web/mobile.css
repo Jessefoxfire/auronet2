@@ -257,3 +257,6 @@
 .carousel-frame-controls input[type=range]{display:block;width:100%;min-height:30px;padding:0}
 .carousel-frame-controls button,.carousel-own-actions button{min-height:42px}
 .carousel-own-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+
+.community-slide,.carousel-frame-preview{background:#173d35;overflow:hidden}
+.community-slide img.carousel-framed-image,.carousel-frame-preview img.carousel-framed-image{position:absolute;max-width:none;max-height:none;object-fit:fill}

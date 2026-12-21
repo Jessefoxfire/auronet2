@@ -3,7 +3,7 @@ export function createCarousel({HttpError,json,rateLimit,audit,textField,managem
  const seeds=[['together','Together in Auroville'],['garden','Growing together'],['hands','Connected in community'],['ladies','Community moments'],['gathering','Gathering together']].map(([id,caption])=>({id:'seed-'+id,src:'/assets/community-'+id+'.jpg',caption,credit:''}));
  const frameKey=id=>'carousel-frame:'+id;
  function safeFrame(frame){
-  if(!frame||typeof frame!=='object'||Array.isArray(frame)||Object.keys(frame).length!==3||!['x','y','zoom'].every(key=>Object.hasOwn(frame,key)&&Number.isFinite(frame[key]))||frame.x<0||frame.x>100||frame.y<0||frame.y>100||frame.zoom<1||frame.zoom>3)return null;
+  if(!frame||typeof frame!=='object'||Array.isArray(frame)||Object.keys(frame).length!==3||!['x','y','zoom'].every(key=>Object.hasOwn(frame,key)&&Number.isFinite(frame[key]))||frame.x<0||frame.x>100||frame.y<0||frame.y>100||frame.zoom<0||frame.zoom>3)return null;
   return {x:frame.x,y:frame.y,zoom:frame.zoom};
  }
  function frameData(frame){const valid=safeFrame(frame);return valid?{frame:valid}:{};}

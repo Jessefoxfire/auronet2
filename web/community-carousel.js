@@ -9,12 +9,27 @@
  function show(next,manual=true){if(!slides.length)return;index=(next+slides.length)%slides.length;slides.forEach((slide,i)=>{slide.classList.toggle('is-active',i===index);slide.setAttribute('aria-hidden',String(i!==index));dots[i].classList.toggle('is-active',i===index);dots[i].setAttribute('aria-pressed',String(i===index));});caption.textContent=slides[index].dataset.caption;credit.textContent=slides[index].dataset.credit||'';credit.hidden=!credit.textContent;if(manual)status.textContent=`Photo ${index+1} of ${slides.length}: ${caption.textContent}`;schedule();}
  const centre=()=>({x:50,y:50,zoom:1});
  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+ function frameGeometry(w,h,iw,ih,frame){
+  const fit=Math.min(w/iw,h/ih),cover=Math.max(w/iw,h/ih),zoom=clamp(frame.zoom,0,3);
+  const scale=zoom<1?fit+(cover-fit)*zoom:cover*zoom;
+  const width=iw*scale,height=ih*scale;
+  return {width,height,left:(w-width)*(width<=w?0.5:clamp(frame.x,0,100)/100),top:(h-height)*(height<=h?0.5:clamp(frame.y,0,100)/100)};
+ }
+ const frames=new WeakMap();
+ function paintFrame(image){
+  const box=image.parentElement,frame=frames.get(image),iw=image.naturalWidth,ih=image.naturalHeight;
+  if(!box||!frame||!iw||!ih||!box.clientWidth||!box.clientHeight)return;
+  const layout=frameGeometry(box.clientWidth,box.clientHeight,iw,ih,frame);
+  image.classList.add('carousel-framed-image');
+  for(const [name,value] of Object.entries(layout))image.style[name]=value+'px';
+ }
  function applyFrame(image,frame){
   if(!frame)return;
-  const pos=clamp(frame.x,0,100)+'% '+clamp(frame.y,0,100)+'%';
-  image.style.objectPosition=pos;image.style.transformOrigin=pos;
-  image.style.transform='scale('+clamp(frame.zoom,1,3)+')';
+  if(!frames.has(image))image.addEventListener('load',()=>paintFrame(image));
+  frames.set(image,frame);paintFrame(image);
  }
+ const frameResize=new ResizeObserver(entries=>{for(const {target} of entries){for(const image of target.querySelectorAll('.community-slide img,.carousel-frame-preview img'))paintFrame(image);}});
+ frameResize.observe(carousel.querySelector('.community-slides'));
  function framingControl(image,frame,label){
   const wrap=document.createElement('div');wrap.className='carousel-framing';
   const preview=document.createElement('div');preview.className='carousel-frame-preview';
@@ -24,20 +39,22 @@
   image.draggable=false;preview.append(image);
   const controls=document.createElement('div');controls.className='carousel-frame-controls';
   const zoomLabel=document.createElement('label');zoomLabel.textContent='Zoom';
-  const zoom=document.createElement('input');zoom.type='range';zoom.min='1';zoom.max='3';zoom.step='.01';zoom.setAttribute('aria-label','Zoom '+label);
+  const zoom=document.createElement('input');zoom.type='range';zoom.min='0';zoom.max='3';zoom.step='.01';zoom.setAttribute('aria-label','Zoom '+label);
   const reset=document.createElement('button');reset.type='button';reset.textContent='Reset frame';
-  zoomLabel.append(zoom);controls.append(zoomLabel,reset);wrap.append(preview,controls);
-  function update(){zoom.value=String(frame.zoom);applyFrame(image,frame);}
+  const fit=document.createElement('button');fit.type='button';fit.textContent='Fit whole photo';
+  zoomLabel.append(zoom);controls.append(zoomLabel,fit,reset);wrap.append(preview,controls);
+  function update(){zoom.value=String(frame.zoom);zoom.setAttribute('aria-valuetext',frame.zoom===0?'Fit whole photo':frame.zoom===1?'Fill frame':frame.zoom<1?'Between fit and fill':Math.round(frame.zoom*100)+'%');applyFrame(image,frame);}
   let drag;
-  preview.onpointerdown=e=>{if(!e.isPrimary||e.button!==0||!image.naturalWidth||!image.naturalHeight)return;const {clientWidth:w,clientHeight:h}=preview;if(!w||!h)return;const cover=Math.max(w/image.naturalWidth,h/image.naturalHeight)*frame.zoom;drag={id:e.pointerId,x:e.clientX,y:e.clientY,fx:frame.x,fy:frame.y,dx:image.naturalWidth*cover-w,dy:image.naturalHeight*cover-h};preview.setPointerCapture(e.pointerId);};
+  preview.onpointerdown=e=>{if(!e.isPrimary||e.button!==0||!image.naturalWidth||!image.naturalHeight)return;const {clientWidth:w,clientHeight:h}=preview;if(!w||!h)return;const layout=frameGeometry(w,h,image.naturalWidth,image.naturalHeight,frame);drag={id:e.pointerId,x:e.clientX,y:e.clientY,fx:frame.x,fy:frame.y,dx:layout.width-w,dy:layout.height-h};preview.setPointerCapture(e.pointerId);};
   preview.onpointermove=e=>{if(drag?.id!==e.pointerId)return;if(drag.dx>.01)frame.x=clamp(drag.fx-(e.clientX-drag.x)*100/drag.dx,0,100);if(drag.dy>.01)frame.y=clamp(drag.fy-(e.clientY-drag.y)*100/drag.dy,0,100);update();};
   preview.onpointerup=preview.onpointercancel=preview.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null;};
   preview.onkeydown=e=>{const move={ArrowLeft:['x',5],ArrowRight:['x',-5],ArrowUp:['y',5],ArrowDown:['y',-5]}[e.key];if(!move)return;e.preventDefault();frame[move[0]]=clamp(frame[move[0]]+move[1],0,100);update();};
   zoom.oninput=()=>{frame.zoom=Number(zoom.value);drag=null;update();};
+  fit.onclick=()=>{frame.zoom=0;drag=null;update();};
   reset.onclick=()=>{Object.assign(frame,centre());drag=null;update();};
   update();return {wrap,reset:update,zoom,preview};
  }
- function render(photos,latest=false){if(!Array.isArray(photos)||photos.length!==5)return;const container=carousel.querySelector('.community-slides'),dotContainer=carousel.querySelector('.community-dots');container.replaceChildren();dotContainer.replaceChildren();for(const [i,p] of photos.entries()){const slide=document.createElement('div');slide.className='community-slide';slide.dataset.caption=p.caption;slide.dataset.credit=p.credit||'';slide.setAttribute('role','group');slide.setAttribute('aria-roledescription','slide');slide.setAttribute('aria-label',`${i+1} of 5`);const image=document.createElement('img');image.src=p.src;image.alt=p.caption;image.width=474;image.height=316;applyFrame(image,p.frame);slide.append(image);container.append(slide);const dot=document.createElement('button');dot.type='button';dot.className='community-dot';dot.dataset.photo=String(i);dot.setAttribute('aria-label',`Show community photo ${i+1}`);dot.append(document.createElement('span'));dotContainer.append(dot);}slides=[...container.children];dots=[...dotContainer.children];show(latest?4:0,false);}
+ function render(photos,latest=false){if(!Array.isArray(photos)||photos.length!==5)return;const container=carousel.querySelector('.community-slides'),dotContainer=carousel.querySelector('.community-dots');container.replaceChildren();dotContainer.replaceChildren();for(const [i,p] of photos.entries()){const slide=document.createElement('div');slide.className='community-slide';slide.dataset.caption=p.caption;slide.dataset.credit=p.credit||'';slide.setAttribute('role','group');slide.setAttribute('aria-roledescription','slide');slide.setAttribute('aria-label',`${i+1} of 5`);const image=document.createElement('img');image.src=p.src;image.alt=p.caption;image.width=474;image.height=316;applyFrame(image,p.frame);slide.append(image);container.append(slide);paintFrame(image);const dot=document.createElement('button');dot.type='button';dot.className='community-dot';dot.dataset.photo=String(i);dot.setAttribute('aria-label',`Show community photo ${i+1}`);dot.append(document.createElement('span'));dotContainer.append(dot);}slides=[...container.children];dots=[...dotContainer.children];show(latest?4:0,false);}
  function updatePlayback(){playback.textContent=paused?'Play':'Pause';playback.setAttribute('aria-label',paused?'Play photo carousel':'Pause photo carousel');schedule();}
  carousel.querySelector('[data-photo-prev]').addEventListener('click',()=>show(index-1));carousel.querySelector('[data-photo-next]').addEventListener('click',()=>show(index+1));
  carousel.querySelector('.community-dots').addEventListener('click',e=>{const dot=e.target.closest('[data-photo]');if(dot)show(Number(dot.dataset.photo));});playback.addEventListener('click',()=>{paused=!paused;updatePlayback();});
@@ -46,7 +63,7 @@
  window.AuroSecurity.ready.then(()=>window.AuroSecurity.request('/api/carousel')).then(data=>render(data.photos)).catch(()=>{});
  const manageButton=document.createElement('button');manageButton.type='button';manageButton.className='community-photo-submit community-photo-manage';manageButton.textContent='My submitted photos';manageButton.hidden=true;document.querySelector('.community-photo-slot').append(manageButton);
  const editorButton=document.createElement('button');editorButton.type='button';editorButton.className='community-photo-submit community-photo-manage carousel-edit-button';editorButton.textContent='Edit carousel';editorButton.hidden=true;document.querySelector('.community-photo-slot').append(editorButton);
- const editorDialog=document.createElement('dialog');editorDialog.className='photo-submit-dialog carousel-editor-dialog';editorDialog.setAttribute('aria-labelledby','carousel-editor-title');editorDialog.innerHTML='<header><h2 id="carousel-editor-title">Edit community carousel</h2><button type="button" data-close aria-label="Close carousel editor">Close</button></header><p>Drag each default photo to position it and use Zoom to adjust the framing. Member photos can be edited from My submitted photos.</p><form><div class="carousel-editor-slides"></div><p class="photo-form-status" role="status" aria-live="polite"></p><button type="submit">Save carousel</button></form>';document.body.append(editorDialog);
+ const editorDialog=document.createElement('dialog');editorDialog.className='photo-submit-dialog carousel-editor-dialog';editorDialog.setAttribute('aria-labelledby','carousel-editor-title');editorDialog.innerHTML='<header><h2 id="carousel-editor-title">Edit community carousel</h2><button type="button" data-close aria-label="Close carousel editor">Close</button></header><p>Drag each default photo to position it and use Zoom to adjust the framing. Member photos can be edited from My submitted photos.</p><form><div class="carousel-editor-slides"></div><p class="photo-form-status" role="status" aria-live="polite"></p><button type="submit">Save carousel</button></form>';document.body.append(editorDialog);frameResize.observe(editorDialog);
  const editorForm=editorDialog.querySelector('form'),editorList=editorDialog.querySelector('.carousel-editor-slides'),editorMessage=editorDialog.querySelector('[role=status]'),editorSave=editorForm.querySelector('[type=submit]');let editorBusy=false,editorSlides=[],editorFiles=[];
  editorDialog.querySelector('[data-close]').onclick=()=>{if(!editorBusy)editorDialog.close();};editorDialog.addEventListener('cancel',event=>{if(editorBusy)event.preventDefault();});editorDialog.addEventListener('close',()=>{editorFiles=[];});
  window.AuroSecurity.ready.then(s=>{editorButton.hidden=s.role!=='Admin';}).catch(()=>{});
@@ -58,7 +75,7 @@
  const ownList=manageDialog.querySelector('.submitted-photo-list'),ownMessage=manageDialog.querySelector('[role=status]');let removing=false;
  manageDialog.querySelector('[data-close]').onclick=()=>{if(!removing)manageDialog.close();};manageDialog.addEventListener('cancel',e=>{if(removing)e.preventDefault();});
  window.AuroSecurity.ready.then(s=>{manageButton.hidden=!['Admin','Moderator','User'].includes(s.role);}).catch(()=>{});
- const frameDialog=document.createElement('dialog');frameDialog.className='photo-submit-dialog carousel-editor-dialog';frameDialog.setAttribute('aria-labelledby','carousel-frame-title');frameDialog.innerHTML='<header><h2 id="carousel-frame-title">Edit photo framing</h2><button type="button" data-close>Cancel</button></header><p>Drag the photo to position it, then adjust Zoom.</p><form><div data-frame-editor></div><p class="photo-form-status" role="status"></p><button type="submit">Save frame</button></form>';document.body.append(frameDialog);
+ const frameDialog=document.createElement('dialog');frameDialog.className='photo-submit-dialog carousel-editor-dialog';frameDialog.setAttribute('aria-labelledby','carousel-frame-title');frameDialog.innerHTML='<header><h2 id="carousel-frame-title">Edit photo framing</h2><button type="button" data-close>Cancel</button></header><p>Drag the photo to position it, then adjust Zoom.</p><form><div data-frame-editor></div><p class="photo-form-status" role="status"></p><button type="submit">Save frame</button></form>';document.body.append(frameDialog);frameResize.observe(frameDialog);
  const frameForm=frameDialog.querySelector('form'),frameSave=frameForm.querySelector('[type=submit]'),frameStatus=frameForm.querySelector('[role=status]');let draftFrame,framePhoto;
  frameDialog.querySelector('[data-close]').onclick=()=>{if(!frameSave.disabled)frameDialog.close();};
  frameDialog.addEventListener('cancel',event=>{if(frameSave.disabled)event.preventDefault();});
@@ -66,7 +83,7 @@
   draftFrame={...centre(),...photo.frame};framePhoto=photo;frameStatus.textContent='';
   const image=document.createElement('img');image.src=photo.src;image.alt=photo.caption;
   frameForm.querySelector('[data-frame-editor]').replaceChildren(framingControl(image,draftFrame,'your photo').wrap);
-  frameDialog.showModal();
+  frameDialog.showModal();paintFrame(image);
  }
  frameForm.onsubmit=async event=>{
   event.preventDefault();if(frameSave.disabled||!framePhoto)return;
