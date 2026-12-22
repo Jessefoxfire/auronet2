@@ -178,15 +178,16 @@ function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{
  input.value='';
  const filters=['all','people','units','services','posts','marketplace'].map(value=>Object.assign(make(),{dataset:{searchFilter:value}}));
  const nodes={'#global-search':form,'#global-query':input,'[data-search-status]':status,'[data-search-results]':results,'[data-search-filters]':group};
- const dialog={querySelector:key=>nodes[key],querySelectorAll:()=>filters};
+ const dialog={open:false,querySelector:key=>nodes[key],querySelectorAll:()=>filters};
+ const documentEvents={};
  const session={role},timers=new Map();
  let nextId=0;
- const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request},AuroMemberContact:{openByMember},AuroPostActions:{openShare}},document:{createElement:make},URL,URLSearchParams,encodeURIComponent,
+ const sandbox={window:{AuroSecurity:{ready:Promise.resolve(session),request},AuroMemberContact:{openByMember},AuroPostActions:{openShare}},document:{createElement:make,addEventListener:(type,fn)=>{documentEvents[type]=fn;}},URL,URLSearchParams,encodeURIComponent,
   setTimeout(cb,delay){const id=++nextId;timers.set(id,{cb,delay});return id;},clearTimeout:id=>timers.delete(id)};
 
  runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
  const setMode=sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
- return {form,input,status,results,filters,group,window:sandbox.window,timers,setMode,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
+ return {form,input,status,results,filters,group,dialog,emitDocument:type=>documentEvents[type]?.(),window:sandbox.window,timers,setMode,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
 }
 
 test('Search Posts uses only the existing post search and keeps older titles searchable',async()=>{
@@ -438,4 +439,23 @@ test('Directory search opens the person editor without a query for approved memb
  assert.equal(create.textContent,'Add to directory');
  create.click();
  assert.equal(opened,1);
+});
+
+
+test('Saving a second contact refreshes the open search and invalidates results when closed',async()=>{
+ let entries=[{id:'p-1',name:'First plumber'}];
+ const ui=searchUI(async path=>path.includes('kind=people')?{entries:[...entries]}:{});
+ ui.dialog.open=true;
+ ui.input.value='Plumber';ui.input.emit('input');ui.runTypingTimer();
+ await new Promise(setImmediate);
+ assert.equal(ui.results.children[0].children[1].children.length,1);
+ entries.push({id:'p-2',name:'Second plumber'});
+ ui.emitDocument('auronet:directory-saved');
+ await new Promise(setImmediate);
+ assert.equal(ui.results.children[0].children[1].children.length,2);
+ ui.dialog.open=false;entries.push({id:'p-3',name:'Third plumber'});
+ ui.emitDocument('auronet:directory-saved');
+ ui.setMode();
+ await new Promise(setImmediate);
+ assert.equal(ui.results.children[0].children[1].children.length,3);
 });

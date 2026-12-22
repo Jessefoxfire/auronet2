@@ -204,7 +204,11 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
    const value=compact(name);
    return Math.min(score,value===needle?0:value.startsWith(needle)?1:2);
   },2);
-  return {query,nameRank,match:r=>!query||r._search.includes(query)||(useAlias&&nameRank(r)<2)};
+  // Match the common trade and occupation forms as well as the literal
+  // text. Do not manufacture an occupation for an unlabelled contact.
+  const plumbing=/^(?:plumber|plumbers|plumbing)$/.test(query);
+  const plumberTerms=/(?:^|[^\p{L}\p{N}])(?:plumbers?|plumbing)(?=$|[^\p{L}\p{N}])/u;
+  return {query,nameRank,match:r=>!query||r._search.includes(query)||(plumbing&&plumberTerms.test(r._search))||(useAlias&&nameRank(r)<2)};
  }
  // Unified search needs only clickable summaries and optional site-hosted thumbnails.
  async function searchSummaries(env,kind,q,listing){

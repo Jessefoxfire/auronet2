@@ -96,7 +96,7 @@
  }
  function bind(dialog,providers){
   const form=dialog.querySelector('#global-search'),input=dialog.querySelector('#global-query'),status=dialog.querySelector('[data-search-status]'),results=dialog.querySelector('[data-search-results]'),filters=[...dialog.querySelectorAll('[data-search-filter]')],group=dialog.querySelector('[data-search-filters]');
-  let run=0,filter='all',typingTimer=null,composing=false,inFlight=null,launcherScope='';
+  let run=0,filter='all',typingTimer=null,composing=false,inFlight=null,launcherScope='',directoryDirty=false;
   const add=(element,text,tag)=>{
    const node=document.createElement(tag);
    if(text!==null)node.textContent=text;element.append(node);return node;
@@ -234,10 +234,17 @@
   input.addEventListener('compositionstart',()=>{composing=true;cancelTyping();run++;clear();});
   input.addEventListener('compositionend',()=>{composing=false;queueSearch();});
   input.addEventListener('input',event=>{if(!composing&&!event.isComposing)queueSearch();});
+  document.addEventListener('auronet:directory-saved',()=>{
+   directoryDirty=true;
+   if(filter!=='all'&&filter!=='people'&&filter!=='units'&&filter!=='services')return;
+   cancelTyping();run++;clear();
+   if(dialog.open&&input.value.trim().length>=2&&!composing){directoryDirty=false;void search();}
+  });
   return mode=>{
    const scope=mode==='people'||mode==='posts'?mode:'';
    const next=scope||(launcherScope?'all':filter);launcherScope=scope;
-   if(next===filter)return;
+   if(next===filter&&!directoryDirty)return;
+   directoryDirty=false;
    setFilter(next);
    if(input.value.trim().length>=2)void search();
   };

@@ -10,10 +10,10 @@
   return /^\+?\d{7,17}$/.test(phone)?phone:'';
  }
  function bind(root){
-  const link=root.querySelector('.home-gas-booking');
+  const link=root.querySelector('.home-gas-booking'),plumber=root.querySelector('.home-plumber');
   if(!link)return;
   let enabled=false,pending=false;
-  const update=()=>{link.hidden=!enabled;};
+  const update=()=>{link.hidden=!enabled;if(plumber)plumber.hidden=!enabled;};
   async function refresh(){
    if(!enabled||pending)return;
    pending=true;
@@ -22,7 +22,7 @@
    catch{link.href=directoryUrl;link.title='Find the gas booking contact in the directory';}
    finally{pending=false;update();}
   }
-  window.AuroSecurity.ready.then(session=>{enabled=session.role!=='Visitor';update();if(enabled)refresh();}).catch(()=>{enabled=false;update();});
+  window.AuroSecurity.ready.then(session=>{enabled=['Admin','Moderator','User'].includes(session.role);update();if(enabled)refresh();}).catch(()=>{enabled=false;update();});
   window.addEventListener('focus',refresh);
   document.addEventListener('auronet:directory-saved',refresh);
  }

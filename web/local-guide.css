@@ -19,3 +19,5 @@
 .home-quick-services>.home-gas-booking{color:#295544;background:#edf6ec;border:1px solid #c7dccc;border-radius:8px}
 .home-quick-services>.home-gas-booking svg{width:21px;height:21px}
 .home-quick-services>.home-gas-booking{transform:none}
+
+.home-quick-services>.home-plumber{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:7px 13px;text-decoration:none;color:#295544;background:#edf6ec;border:1px solid #c7dccc;border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap;box-sizing:border-box}.home-quick-services>.home-plumber[hidden]{display:none!important}.home-quick-services>.home-plumber svg{width:21px;height:21px;flex:none}.home-quick-services>.home-plumber:hover{background:#eaf2ec;color:#28513e}.home-quick-services>.home-plumber:focus-visible{outline:2px solid #93accd;outline-offset:2px}

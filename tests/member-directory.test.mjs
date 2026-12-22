@@ -343,3 +343,27 @@ test('Services have one editable private rating per member and a shared average'
   assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM auronet_service_ratings').get().n,1);
  }finally{h.sqlite.close();}
 });
+
+
+test('Both independently saved plumbers appear in full directory and quick search, including plumbing labels',async()=>{
+ const h=await harness();
+ try{
+  const {user}=await sessions(h);
+  const base={listingFor:'other',subtitle:'',aliasOrType:'',address:'',email:'',phone:'',photo:''};
+  const add=async fields=>{
+   const response=await h.request('/api/directory/people',{method:'POST',token:user.csrfToken,data:{...base,...fields}},member);
+   assert.equal(response.status,201,await response.clone().text());return (await response.json()).entry;
+  };
+  const first=await add({name:'First Plumber'});
+  const second=await add({name:'Second contact',contacts:[{kind:'phone',label:'Plumbing',value:'9876543210'}]});
+  await add({name:'Unrelated contact'});
+  for(const q of ['Plumber','plumbers','plumbing']){
+   for(const view of ['','&view=search']){
+    const result=await(await h.request('/api/directory?kind=people&q='+q+view,{},member)).json();
+    assert.deepEqual(new Set(result.entries.map(entry=>entry.id)),new Set([first.id,second.id]));
+    if(view)assert.ok(result.entries.every(entry=>!entry.phone&&!entry.contacts));
+   }
+  }
+  assert.equal((await h.request('/api/directory?kind=people&q=plumber&view=search',{},{})).status,401);
+ }finally{h.sqlite.close();}
+});
