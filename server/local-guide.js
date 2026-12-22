@@ -1,4 +1,4 @@
-export function createLocalGuide({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos,listContent}){
+export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos,listContent}){
  const ids=/^[a-f0-9-]{36}$/,imagePattern=/^\/guide-media\/[a-f0-9]{64}\.jpg$/;
  const allowed=u=>{if(u.isPublic||!['Admin','Moderator','User'].includes(u.role))throw new HttpError(403,'An approved account is required.');};
  const generated=r=>r.source_key!==r.id;
@@ -37,7 +37,14 @@ export function createLocalGuide({HttpError,json,readBody,exactFields,textField,
   }
   if(path==='/api/local-guide'&&request.method==='GET'){
    const scope=url.searchParams.get('scope')||'published';if(!['published','mine','review','removed'].includes(scope))throw new HttpError(400,'Choose a guide view.');if(['review','removed'].includes(scope)&&!admin)throw new HttpError(403,'Administrator access is required.');
-   const stmt=env.DB.prepare('SELECT * FROM auronet_guide WHERE '+(scope==='review'?"status='Pending' AND source_key<>id":scope==='removed'?"status='Removed'":scope==='mine'?'owner_actor=?':"status='Published'")+' ORDER BY '+(scope==='published'?'published_at':'created_at')+' DESC,id DESC LIMIT 2000');const {results}=await(scope==='mine'?stmt.bind(u.actor):stmt).all();let entries=await Promise.all(results.map(r=>output(env,r,u)));const q=(url.searchParams.get('q')||'').slice(0,200).trim().toLocaleLowerCase();if(q)entries=entries.filter(p=>[p.title,p.description,p.provider,p.location,p.kind].join(' ').toLocaleLowerCase().includes(q));return json({entries,canReview:admin});
+   const stmt=env.DB.prepare('SELECT * FROM auronet_guide WHERE '+(scope==='review'?"status='Pending' AND source_key<>id":scope==='removed'?"status='Removed'":scope==='mine'?'owner_actor=?':"status='Published'")+' ORDER BY '+(scope==='published'?'published_at':'created_at')+' DESC,id DESC LIMIT 2000');const {results}=await(scope==='mine'?stmt.bind(u.actor):stmt).all();let entries=await Promise.all(results.map(r=>output(env,r,u)));const q=(url.searchParams.get('q')||'').slice(0,200).trim().toLocaleLowerCase();if(q)entries=entries.filter(p=>[p.title,p.description,p.provider,p.location,p.kind].join(' ').toLocaleLowerCase().includes(q));await serviceRatings.load(env,u,'guide',entries.filter(p=>p.status==='Published'&&p.kind==='Service'));
+   return json({entries,canReview:admin});
+  }
+  const rate=path.match(/^\/api\/local-guide\/([a-f0-9-]{36})\/rating$/);
+  if(rate){
+   const row=await env.DB.prepare("SELECT * FROM auronet_guide WHERE id=? AND status='Published'").bind(rate[1]).first();
+   if(!row||(await output(env,row,u)).kind!=='Service')throw new HttpError(404,'Service not found.');
+   return serviceRatings.save(request,env,u,'guide',row.id);
   }
   const m=path.match(/^\/api\/local-guide\/([a-f0-9-]{36})(?:\/(approve|remove|restore))?$/),creating=path==='/api/local-guide'&&request.method==='POST';if(!creating&&(!m||!ids.test(m[1])))throw new HttpError(404,'Guide entry not found.');
   if(!creating&&request.method!==(m[2]?'POST':'PUT'))throw new HttpError(405,'Method not allowed.');

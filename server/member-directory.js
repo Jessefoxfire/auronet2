@@ -1,4 +1,4 @@
-export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos}){
+export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos}){
  let cachedKey,cachedPayload,task;
  const clean=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
  async function state(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('directory:current').first();return row?JSON.parse(row.value):null;}
@@ -229,6 +229,12 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
  async function api(request,env,user,path=new URL(request.url).pathname,requestId){
   allowed(user);
   if(path==='/api/directory/autofill')return autofill(request,env,user,requestId);
+  const rate=path.match(/^\/api\/directory\/units\/([A-Za-z0-9_-]{1,128})\/rating$/);
+  if(rate){
+   const record=(await load(env)).units.find(r=>r.id===rate[1]);
+   if(!record||listingType(unitVisible(record,(await edits(env,'units')).get(record.id),user))!=='service')throw new HttpError(404,'Service not found.');
+   return serviceRatings.save(request,env,user,'directory',record.id);
+  }
   if(path.startsWith('/api/directory/units/'))return unitApi(request,env,user,path,requestId);if(path==='/api/directory/people')return createEntry(request,env,user,requestId);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
   if(request.method!=='GET')throw new HttpError(405,'The copied directory is read-only.');
   const url=new URL(request.url),kind=url.searchParams.get('kind')||'people',rawPage=url.searchParams.get('page')||'1',q=(url.searchParams.get('q')||'').slice(0,200).trim(),category=(url.searchParams.get('category')||'').slice(0,200),address=(url.searchParams.get('address')||'').slice(0,200),listing=url.searchParams.get('listing')||'';
@@ -237,7 +243,11 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
    if(!['people','units'].includes(kind)||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new HttpError(404,'Directory entry not found.');
    const overrides=await edits(env),data=await directoryData(env,overrides),record=data[kind].find(r=>r.id===id);
    if(!record)throw new HttpError(404,'Directory entry not found.');
-   if(kind==='units')return json({entry:unitVisible(record,(await edits(env,'units')).get(id),user)});
+   if(kind==='units'){
+    const entry=unitVisible(record,(await edits(env,'units')).get(id),user);
+    if(listingType(entry)==='service')await serviceRatings.load(env,user,'directory',[entry]);
+    return json({entry});
+   }
    return json({entry:visible(record,overrides.get(id),user,await identity(env,user,data,overrides),await sourcePhotos(env))});
   }
   if(!['people','units','all'].includes(kind)||(listing&&(kind!=='units'||!['unit','service'].includes(listing)))||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
@@ -246,7 +256,9 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   const {query,nameRank,match}=queryMatcher(q,listing),matches=all.filter(r=>match(r)&&(!category||categoryOf(r)===category)&&(!address||r.address===address));
   if(listing&&query)matches.sort((a,b)=>nameRank(a)-nameRank(b));
   const pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
-  return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries:matches.slice(start,start+30).map(({_search,...record})=>record),categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
+  const entries=matches.slice(start,start+30).map(({_search,...record})=>record);
+  await serviceRatings.load(env,user,'directory',entries.filter(r=>r.entryKind==='units'&&listingType(r)==='service'));
+  return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries,categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
  }
  async function importApi(request,env,user,requestId){
   if(user.isPublic||user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');

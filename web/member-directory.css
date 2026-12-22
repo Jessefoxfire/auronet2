@@ -94,3 +94,16 @@
 .directory-card-footer [data-share-listing]::before{content:"";width:20px;height:20px;border-radius:5px;background:url("/assets/directory-listing.png") center/cover}
 .directory-share-feedback{color:#35735e;font-size:13px}
 .directory-share-feedback input{width:100%;box-sizing:border-box}
+
+.service-rating{border-top:1px solid #e0ebe6;margin-top:16px;padding-top:14px;color:#526e63;font-size:13px;line-height:1.5}
+.service-rating>div{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.service-rating strong{font-size:14px;color:#2f5549}
+.service-rating [data-average]{font-variant-numeric:tabular-nums}
+.service-rating .service-stars{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:0;margin:3px 0;max-width:360px}
+.service-rating button[data-score],.service-rating button[data-clear-score]{display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:5px;padding:0;min-width:0;min-height:0;height:40px;cursor:pointer;box-shadow:none;color:#486a60}
+.service-rating button[data-score] svg{width:min(90%,26px);height:auto;stroke:#869f96;stroke-width:1.25;stroke-linejoin:round;fill:transparent}
+.service-rating button[data-score].lit svg{stroke:#c58718;fill:#ffc34a}
+.service-rating button[data-clear-score]{height:30px;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.service-rating button[hidden]{display:none}
+.service-rating button:focus-visible{outline:2px solid #3454a2;outline-offset:1px}
+.service-rating[aria-busy] button{opacity:.6;cursor:wait}

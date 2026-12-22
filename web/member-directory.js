@@ -36,11 +36,55 @@
   const list=items=>'<ul>'+items.map(item=>'<li><a href="/buy-sell-donate/?listing='+item.id+'">'+esc(item.title)+'</a><small>'+esc(item.kind==='Donate'||item.pricePaise===0?'Free':Number.isFinite(item.pricePaise)&&item.pricePaise>0?price.format(item.pricePaise/100):'Contact for price')+'</small></li>').join('')+'</ul>';
   return '<section class="directory-marketplace" aria-label="Marketplace listings"><h3>Marketplace listings</h3>'+list(offers.slice(0,4))+(offers.length>4?'<details><summary>Show '+(offers.length-4)+' more</summary>'+list(offers.slice(4))+'</details>':'')+'</section>';
  }
+ function ratingMarkup(record){
+  if(!record.rating)return '';
+  const stars=Array.from({length:10},(_,i)=>'<button type="button" data-score="'+(i+1)+'" aria-label="'+(i+1)+' out of 10 stars" title="'+(i+1)+' / 10"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 .9-5.1 4.9 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.2l7-.9Z"/></svg></button>').join('');
+  return '<section class="service-rating" data-rating-id="'+esc(record.id)+'" aria-label="Rate '+esc(record.title||record.name)+'">'+
+   '<div><strong>Service rating</strong><span data-average></span></div>'+
+   '<div class="service-stars" role="group" aria-label="Rate this service from 1 to 10">'+stars+'</div>'+
+   '<div><span role="status" data-rating-status></span><button type="button" data-clear-score>Remove rating</button></div></section>';
+ }
+ function bindRatings(root,records,base){
+  const byId=new Map(records.map(r=>[r.id,r]));
+  root.querySelectorAll('[data-rating-id]').forEach(box=>{
+   const record=byId.get(box.dataset.ratingId),stars=[...box.querySelectorAll('[data-score]')];
+   const average=box.querySelector('[data-average]'),status=box.querySelector('[data-rating-status]'),clear=box.querySelector('[data-clear-score]');
+   let pending=false;
+   function paint(score){
+    stars.forEach((star,i)=>star.classList.toggle('lit',i<score));
+   }
+   function render(){
+    const {mine,average:mean,count}=record.rating;
+    average.textContent=count?mean.toFixed(1)+' / 10 · '+count+(count===1?' rating':' ratings'):'No ratings yet';
+    status.textContent=mine?'Your rating · '+mine+' / 10':'Choose 1–10 stars';
+    clear.hidden=!mine;
+    stars.forEach((star,i)=>star.setAttribute('aria-pressed',String(i+1===mine)));
+    paint(mine||0);
+   }
+   async function save(score){
+    if(pending)return;
+    pending=true;box.setAttribute('aria-busy','true');status.textContent='Saving…';
+    try{
+     const data=await window.AuroSecurity.request(base+encodeURIComponent(record.id)+'/rating',{method:'PUT',data:{score}});
+     record.rating=data.rating;render();
+     if(!score)status.textContent='Rating removed';
+    }catch(error){render();status.textContent=error.message||'Could not save your rating.';}
+    finally{pending=false;box.removeAttribute('aria-busy');}
+   }
+   stars.forEach((star,i)=>{
+    star.onclick=()=>save(i+1);
+    star.onpointerenter=()=>{if(!pending)paint(i+1);};
+   });
+   box.querySelector('.service-stars').onpointerleave=()=>paint(record.rating.mine||0);
+   clear.onclick=()=>save(null);
+   render();
+  });
+ }
  function card(record,kind,member,myTelegram,marketplaceListings){
   const initials=record.name.split(/\s+/).filter(Boolean).slice(0,2).map(s=>s[0]).join(''),person=kind==='people';
   const avatar=record.photo?'<img class="directory-avatar" src="'+esc(record.photo)+'" alt="" loading="lazy">':'<span class="directory-initials" aria-hidden="true">'+esc(initials)+'</span>';
   const photoSource=person&&/^https:\/\/aiis\.auroville\.org\.in\/(?:private\/)?files\//.test(record.photoSourceUrl||'')&&!/auroville\.png/.test(record.photoSourceUrl)&&/\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(record.photoSourceUrl);
-  return `<article class="directory-card"><div class="directory-card-heading">${avatar}<div><h2>${esc(record.name)}</h2>${present(record.subtitle)?'<span class="directory-category">'+esc(record.subtitle)+'</span>':''}</div></div><div class="directory-card-body">${person&&present(record.aliasOrType)?'<p class="directory-alias">Known as <strong>'+esc(record.aliasOrType)+'</strong></p>':''}${present(record.address)?'<p class="directory-address"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>'+esc(record.address)+'</p>':''}${!person&&present(record.category)?'<p class="directory-unit-category">'+esc((present(record.aliasOrType)?record.aliasOrType+' · ':'')+record.category)+'</p>':''}${!person&&present(record.scope)?'<p class="directory-scope">'+esc(record.scope)+'</p>':''}${contacts(record)}${!person&&present(record.website)&&/^https?:\/\//i.test(record.website)?'<p class="directory-website"><a href="'+esc(record.website)+'" target="_blank" rel="noopener noreferrer" data-external>Website ↗</a></p>':''}</div>${member?'<div class="directory-contact-actions"><button class="local-action" type="button" data-message-member>Message '+esc(member.name)+'</button></div>':''}${contactActions(record,member,myTelegram)}${person?marketplaceOffers(marketplaceListings):''}${!person&&record.executives?.length?'<details class="directory-executives"><summary>Executive / manager information ('+record.executives.length+')</summary>'+record.executives.map(p=>'<div><strong>'+esc(p.name)+'</strong><p>'+esc(p.details.startsWith(p.name+'\n')?p.details.slice(p.name.length+1):p.details)+'</p></div>').join('')+'</details>':''}<footer class="directory-card-footer"><div>${record.createdByMember?'<span class="directory-original">Added by a community member</span>':record.sourceUrl?'<a class="directory-original" href="'+esc(record.sourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external>AIIS record</a>':member?'<span class="directory-original">AuroNet2 member</span>':''}${photoSource?' <a class="directory-original" href="'+esc(record.photoSourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external>Original photo</a>':''}</div><div><button type="button" class="directory-edit" data-share-listing>Share</button>${record.canEdit?'<button type="button" class="directory-edit" data-edit-entry="'+esc(record.id)+'" data-edit-kind="'+(person?'people':'units')+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14Z"/></svg>Edit listing</button>':''}</div></footer><div class="directory-share-feedback" role="status" hidden></div></article>`;
+  return `<article class="directory-card"><div class="directory-card-heading">${avatar}<div><h2>${esc(record.name)}</h2>${present(record.subtitle)?'<span class="directory-category">'+esc(record.subtitle)+'</span>':''}</div></div><div class="directory-card-body">${person&&present(record.aliasOrType)?'<p class="directory-alias">Known as <strong>'+esc(record.aliasOrType)+'</strong></p>':''}${present(record.address)?'<p class="directory-address"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>'+esc(record.address)+'</p>':''}${!person&&present(record.category)?'<p class="directory-unit-category">'+esc((present(record.aliasOrType)?record.aliasOrType+' · ':'')+record.category)+'</p>':''}${!person&&present(record.scope)?'<p class="directory-scope">'+esc(record.scope)+'</p>':''}${contacts(record)}${!person&&present(record.website)&&/^https?:\/\//i.test(record.website)?'<p class="directory-website"><a href="'+esc(record.website)+'" target="_blank" rel="noopener noreferrer" data-external>Website ↗</a></p>':''}</div>${member?'<div class="directory-contact-actions"><button class="local-action" type="button" data-message-member>Message '+esc(member.name)+'</button></div>':''}${contactActions(record,member,myTelegram)}${person?marketplaceOffers(marketplaceListings):''}${!person&&record.executives?.length?'<details class="directory-executives"><summary>Executive / manager information ('+record.executives.length+')</summary>'+record.executives.map(p=>'<div><strong>'+esc(p.name)+'</strong><p>'+esc(p.details.startsWith(p.name+'\n')?p.details.slice(p.name.length+1):p.details)+'</p></div>').join('')+'</details>':''}${person?'':ratingMarkup(record)}<footer class="directory-card-footer"><div>${record.createdByMember?'<span class="directory-original">Added by a community member</span>':record.sourceUrl?'<a class="directory-original" href="'+esc(record.sourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external>AIIS record</a>':member?'<span class="directory-original">AuroNet2 member</span>':''}${photoSource?' <a class="directory-original" href="'+esc(record.photoSourceUrl)+'" target="_blank" rel="noopener noreferrer" data-external>Original photo</a>':''}</div><div><button type="button" class="directory-edit" data-share-listing>Share</button>${record.canEdit?'<button type="button" class="directory-edit" data-edit-entry="'+esc(record.id)+'" data-edit-kind="'+(person?'people':'units')+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14Z"/></svg>Edit listing</button>':''}</div></footer><div class="directory-share-feedback" role="status" hidden></div></article>`;
  }
  const showNewEntry=entry=>window.AuroNetNavigation.go('/directory/?kind=people&entry='+encodeURIComponent(entry.id));
  function addPerson(){openEditor(null,showNewEntry,'other');}
@@ -50,6 +94,7 @@
   if(add)add.onclick=addPerson;
   let kind=['all','units'].includes(params.get('kind'))?params.get('kind'):'people',page=1,revision=0,optionsKind='',query=(params.get('q')||'').slice(0,200).trim();let listing=kind==='units'&&['unit','service'].includes(params.get('listing'))?params.get('listing'):'';const memberId=params.get('member'),entryId=params.get('entry');
   function bindEditors(refresh,records){
+   bindRatings(results,records,'/api/directory/units/');
    results.querySelectorAll('[data-share-listing]').forEach((button,index)=>{
     const record=records[index],params=memberId?{member:memberId}:{kind:record.entryKind||kind,entry:record.id};
     const href='/directory/?'+new URLSearchParams(params);
@@ -187,5 +232,5 @@
   remove.onclick=()=>{if(busy)return;sequence++;preparing=false;release();blob=null;photo='';preview.removeAttribute('src');preview.hidden=true;remove.hidden=true;status.textContent='Photo removed. Save changes to confirm.';};
   form.onsubmit=async event=>{event.preventDefault();if(busy||autofilling())return;if(preparing){status.textContent='Please wait for your photo to finish preparing.';return;}busy=true;form.querySelectorAll('button,input,textarea').forEach(el=>el.disabled=true);status.textContent='Saving listing…';try{const fields=Object.fromEntries(['name','subtitle','aliasOrType','address','email','phone',...(unit?['category','scope','website']:[])].map(key=>[key,form.elements[key].value.trim()])),wasCreating=creating;fields.contacts=readContacts();if(creating){entry=(await window.AuroSecurity.request('/api/directory/people',{method:'POST',data:{...fields,listingFor,photo:''}})).entry;creating=false;dialog.querySelector('#directory-edit-title').textContent='Edit directory listing';form.querySelector('button[type="submit"]').textContent='Save changes';}if(blob){const upload=new FormData();upload.set('photo',blob,'directory-photo.jpg');photo=(await window.AuroSecurity.request('/api/directory/'+(unit?'units':'people')+'/'+encodeURIComponent(entry.id)+'/photo',{method:'POST',form:upload})).photo;blob=null;}if(!wasCreating||photo!==(entry.photo||''))await window.AuroSecurity.request('/api/directory/'+(unit?'units':'people')+'/'+encodeURIComponent(entry.id),{method:'PUT',data:{...fields,version:entry.version,photo}});busy=false;dialog.close();document.dispatchEvent(new CustomEvent('auronet:directory-saved'));await onSaved(entry);}catch(error){status.textContent=error.message;busy=false;form.querySelectorAll('button,input,textarea').forEach(el=>el.disabled=false);}};
  }
- window.AuroMemberDirectory={markup,bind,bindAutofill,openEditor,addPerson,contactActions,contacts,emergencyContacts};
+ window.AuroMemberDirectory={markup,bind,ratingMarkup,bindRatings,bindAutofill,openEditor,addPerson,contactActions,contacts,emergencyContacts};
 })();

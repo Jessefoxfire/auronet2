@@ -317,3 +317,29 @@ test('One paste fills empty fields, keeps edits and labelled contacts separate, 
  assert.equal(stopped,true);assert.equal(requests,2);assert.equal(added.length,1);
  assert.equal(elements.phone.value,'0413 2000000');
 });
+
+test('Services have one editable private rating per member and a shared average',async()=>{
+ const h=await harness();
+ try{
+  const {user,admin}=await sessions(h);
+  const edit=(await(await h.request('/api/directory/units/unit1')).json()).entry;
+  const rate=(score,viewer=member,token=user.csrfToken)=>h.request('/api/directory/units/unit1/rating',{method:'PUT',data:{score},token},viewer);
+  assert.equal((await rate(8)).status,404);
+  const changed=await h.request('/api/directory/units/unit1',{method:'PUT',token:admin.csrfToken,data:{...editFields(edit),aliasOrType:'Service',category:edit.category,website:'',scope:edit.scope}});
+  assert.equal(changed.status,200,await changed.clone().text());
+  const read=async viewer=>(await(await h.request('/api/directory?kind=units&entry=unit1',{},viewer)).json()).entry;
+  assert.deepEqual((await read(member)).rating,{count:0,average:null,mine:null});
+  for(const v of [0,11,1.2,'7',false])assert.equal((await rate(v)).status,400);
+  assert.equal((await rate(3,member,'')).status,403);
+  assert.equal((await rate(2,{},'')).status,401);
+  assert.deepEqual((await(await rate(1)).json()).rating,{count:1,average:1,mine:1});
+  assert.deepEqual((await(await rate(10,owner,admin.csrfToken)).json()).rating,{count:2,average:5.5,mine:10});
+  assert.deepEqual((await(await rate(8)).json()).rating,{count:2,average:9,mine:8});
+  assert.deepEqual((await read(owner)).rating,{count:2,average:9,mine:10});
+  const all=(await(await h.request('/api/directory?kind=all&q=Workshop',{},member)).json()).entries;
+  assert.deepEqual(all.find(r=>r.id==='unit1').rating,{count:2,average:9,mine:8});
+  assert.equal((await(await h.request('/api/directory?kind=people&entry=31',{},member)).json()).entry.rating,undefined);
+  assert.deepEqual((await(await rate(null)).json()).rating,{count:1,average:10,mine:null});
+  assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM auronet_service_ratings').get().n,1);
+ }finally{h.sqlite.close();}
+});

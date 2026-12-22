@@ -198,8 +198,36 @@ const chatroom=createChatroom({HttpError,json,readBody,exactFields,encrypt,decry
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit,photos:carouselService});
 const externalNews=createExternalNews({postDocuments,commentPhotoUpload,validateCommentImages,reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
-const memberDirectory=createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
-const localGuide=createLocalGuide({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
+// Fetch one aggregate per service. A member can see only their own individual score.
+const serviceRatings={
+ async load(env,user,source,entries){
+  if(!entries.length)return;
+  const voter=await digest(env,'rating:'+source+':'+user.memberId);
+  const {results}=await env.DB.prepare(
+   'SELECT service_id,COUNT(*) AS votes,ROUND(AVG(score),1) AS average,MAX(CASE WHEN voter=? THEN score END) AS mine '+
+   'FROM auronet_service_ratings WHERE source=? AND service_id IN (SELECT value FROM json_each(?)) GROUP BY service_id'
+  ).bind(voter,source,JSON.stringify(entries.map(e=>e.id))).all();
+  const byId=new Map(results.map(r=>[r.service_id,r]));
+  for(const entry of entries){
+   const row=byId.get(entry.id);
+   entry.rating={count:row?.votes||0,average:row?.average??null,mine:row?.mine??null};
+  }
+ },
+ async save(request,env,user,source,id){
+  if(request.method!=='PUT')throw new HttpError(405,'Use PUT.');
+  const input=await readBody(request,128);exactFields(input,['score']);
+  const {score}=input;
+  if(score!==null&&(!Number.isInteger(score)||score<1||score>10))throw new HttpError(400,'Choose 1 to 10 stars.');
+  await rateLimit(env,user,'service-rating',60,3600);
+  const voter=await digest(env,'rating:'+source+':'+user.memberId);
+  if(score===null)await env.DB.prepare('DELETE FROM auronet_service_ratings WHERE source=? AND service_id=? AND voter=?').bind(source,id,voter).run();
+  else await env.DB.prepare('INSERT INTO auronet_service_ratings (source,service_id,voter,score) VALUES (?,?,?,?) ON CONFLICT(source,service_id,voter) DO UPDATE SET score=excluded.score').bind(source,id,voter,score).run();
+  const entry={id};await this.load(env,user,source,[entry]);
+  return json({rating:entry.rating});
+ }
+};
+const memberDirectory=createMemberDirectory({serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
+const localGuide=createLocalGuide({serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const newsBulletinCards=createNewsCard(newsCardFont);
 const newsBulletinTasks=new Map();
