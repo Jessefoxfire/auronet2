@@ -107,3 +107,23 @@
 .service-rating button[hidden]{display:none}
 .service-rating button:focus-visible{outline:2px solid #3454a2;outline-offset:1px}
 .service-rating[aria-busy] button{opacity:.6;cursor:wait}
+
+.service-reviews{margin-top:8px;border-top:1px solid #e4ede9;padding-top:8px}
+.service-reviews .review-tools,.service-reviews article>div{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.service-reviews .review-tools button,.service-reviews article button,.service-reviews [data-more-reviews]{font:inherit;font-weight:600;color:#346b58;border:0;background:transparent;padding:6px 0;min-height:34px;cursor:pointer}
+.service-reviews .review-tools button:disabled{opacity:.7;cursor:default}
+.service-reviews button[data-write-review]{border:1px solid #c6ded2;border-radius:8px;padding:6px 11px;background:#f1f8f4}
+.service-reviews [data-read-reviews]:enabled{text-decoration:underline;text-underline-offset:3px}
+.service-reviews [data-read-reviews]:enabled:after{content:" ▾"}
+.service-reviews [data-read-reviews][aria-expanded=true]:after{content:" ▴"}
+.service-reviews [data-review-editor]{margin-top:12px;padding:12px;background:#f5f9f7;border-radius:10px}
+.service-reviews label{font-weight:600}
+.service-reviews textarea{display:block;width:100%;box-sizing:border-box;margin:6px 0;resize:vertical;border:1px solid #c1d8cd;border-radius:8px;background:white;color:#27455b;padding:10px;font-family:inherit;font-size:16px;font-weight:400;line-height:1.5}
+.service-reviews small{display:block;font-size:12px;margin-bottom:10px}
+.service-reviews button[data-post-review]{padding:7px 12px;background:#35735e;color:white;border-radius:8px}
+.service-reviews [data-review-status]:not(:empty){margin-top:8px;color:#335d4e}
+.service-reviews article{margin-top:12px;padding-top:12px;border-top:1px solid #e4ede9;color:#56726a;font-size:12px}
+.service-reviews article strong{color:#98610f}
+.service-reviews [data-review-list] article p{font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;color:#304f62}
+.service-reviews article button{color:#984d40;font-weight:500}
+.service-reviews [hidden]{display:none}

@@ -42,3 +42,31 @@ test('Only published local services can be rated by other approved members',asyn
   assert.equal((await rate(service.id)).status,404);
  }finally{h.sqlite.close();}
 });
+
+test('Guide reviews are only available for published services and keep each member’s review separate',async()=>{
+ const h=harness();
+ try{
+  const {admin,user}=await sessions(h),service=await create(h,user),product=await create(h,user,{...data,kind:'Product',publish:true});
+  const url='/api/local-guide/'+service.id;
+  const put=(suffix,data,session,viewer)=>h.request(url+suffix,{method:'PUT',token:session.csrfToken,data},viewer);
+  assert.equal((await h.request('/api/local-guide/'+product.id+'/reviews')).status,404);
+  assert.equal((await h.request(url+'/reviews')).status,404);
+  const live=(await(await action(h,service,user,'approve',member)).json()).entry;
+  for(const [session,viewer,score,review] of [[user,member,8,'Helpful'],[admin,owner,9,'Fast']]){
+   assert.equal((await put('/rating',{score},session,viewer)).status,200);
+   assert.equal((await put('/reviews',{review},session,viewer)).status,200);
+  }
+  const read=await(await h.request(url+'/reviews',{},member)).json();
+  assert.deepEqual(read.reviews.map(r=>[r.text,r.mine,r.score]),[['Helpful',true,8],['Fast',false,9]]);
+  assert.equal(read.more,false);
+  const entry=(await(await h.request('/api/local-guide',{},member)).json()).entries.find(x=>x.id===service.id);
+  assert.equal(entry.reviewCount,2);
+  assert.equal(entry.hasReview,true);
+  const remaining=await(await put('/reviews',{review:null},user,member)).json();
+  assert.equal(remaining.reviews[0].text,'Fast');
+  assert.equal(remaining.reviewCount,1);
+  assert.equal(remaining.rating.count,2);
+  assert.equal((await action(h,live,admin,'remove')).status,200);
+  assert.equal((await h.request(url+'/reviews')).status,404);
+ }finally{h.sqlite.close();}
+});

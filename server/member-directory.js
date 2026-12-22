@@ -233,11 +233,11 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
  async function api(request,env,user,path=new URL(request.url).pathname,requestId){
   allowed(user);
   if(path==='/api/directory/autofill')return autofill(request,env,user,requestId);
-  const rate=path.match(/^\/api\/directory\/units\/([A-Za-z0-9_-]{1,128})\/rating$/);
+  const rate=path.match(/^\/api\/directory\/units\/([A-Za-z0-9_-]{1,128})\/(rating|reviews)$/);
   if(rate){
    const record=(await load(env)).units.find(r=>r.id===rate[1]);
    if(!record||listingType(unitVisible(record,(await edits(env,'units')).get(record.id),user))!=='service')throw new HttpError(404,'Service not found.');
-   return serviceRatings.save(request,env,user,'directory',record.id);
+   return serviceRatings[rate[2]==='reviews'?'reviews':'save'](request,env,user,'directory',record.id);
   }
   if(path.startsWith('/api/directory/units/'))return unitApi(request,env,user,path,requestId);if(path==='/api/directory/people')return createEntry(request,env,user,requestId);if(path!=='/api/directory')return entryApi(request,env,user,path,requestId);
   if(request.method!=='GET')throw new HttpError(405,'The copied directory is read-only.');

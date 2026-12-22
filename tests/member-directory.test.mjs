@@ -367,3 +367,46 @@ test('Both independently saved plumbers appear in full directory and quick searc
   assert.equal((await h.request('/api/directory?kind=people&q=plumber&view=search',{},{})).status,401);
  }finally{h.sqlite.close();}
 });
+
+test('Directory reviews belong to the signed-in rater and share only the written review, score and date',async()=>{
+ const h=await harness();
+ try{
+  const {user,admin}=await sessions(h),path='/api/directory/units/unit1';
+  const edit=(await(await h.request(path)).json()).entry;
+  const put=(data,token=user.csrfToken,viewer=member)=>h.request(path+'/reviews',{method:'PUT',data,token},viewer);
+  const rate=score=>h.request(path+'/rating',{method:'PUT',data:{score},token:user.csrfToken},member);
+  const read=async(viewer=owner)=>(await(await h.request(path+'/reviews',{},viewer)).json());
+  assert.equal((await h.request(path+'/reviews')).status,404);
+  const changed=await h.request(path,{method:'PUT',token:admin.csrfToken,data:{...editFields(edit),aliasOrType:'Service',category:edit.category,website:'',scope:edit.scope}});
+  assert.equal(changed.status,200);
+  assert.equal((await h.request(path+'/reviews',{},{})).status,401);
+  assert.equal((await put({review:'Good'},'')).status,403);
+  assert.equal((await put({review:'Good'})).status,409);
+  assert.equal((await rate(8)).status,200);
+  for(const data of [{review:' '},{review:'x'.repeat(1001)},{review:false},{review:'Good',score:9},{review:'Good',voter:'someone'}])
+   assert.equal((await put(data)).status,400);
+  assert.deepEqual((await read()).reviews,[]);
+  const saved=await put({review:'Very helpful staff.'});
+  assert.equal(saved.status,200,await saved.clone().text());
+  assert.ok((await saved.json()).hasReview);
+  assert.ok(!h.sqlite.prepare('SELECT review FROM auronet_service_ratings').get().review.includes('Very helpful staff.'));
+  const other=await read();
+  assert.equal(other.hasReview,false);
+  assert.equal(other.reviewCount,1);
+  assert.deepEqual(other.reviews,[{score:8,text:'Very helpful staff.',mine:false,updatedAt:other.reviews[0].updatedAt}]);
+  assert.ok(other.reviews[0].updatedAt>0);
+  assert.equal((await put({review:null},admin.csrfToken,owner)).status,409);
+  assert.equal((await rate(9)).status,200);
+  assert.equal((await read()).reviews[0].score,9);
+  const updated=await(await put({review:'Quick repair.'})).json();
+  assert.equal(updated.reviews.length,1);
+  assert.equal(updated.reviews[0].text,'Quick repair.');
+  assert.equal(updated.reviews[0].mine,true);
+  const removed=await(await put({review:null})).json();
+  assert.equal(removed.rating.mine,9);
+  assert.equal(removed.reviewCount,0);
+  assert.equal((await put({review:'Quick repair.'})).status,200);
+  assert.equal((await rate(null)).status,200);
+  assert.deepEqual((await read()).reviews,[]);
+ }finally{h.sqlite.close();}
+});

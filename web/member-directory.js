@@ -36,13 +36,22 @@
   const list=items=>'<ul>'+items.map(item=>'<li><a href="/buy-sell-donate/?listing='+item.id+'">'+esc(item.title)+'</a><small>'+esc(item.kind==='Donate'||item.pricePaise===0?'Free':Number.isFinite(item.pricePaise)&&item.pricePaise>0?price.format(item.pricePaise/100):'Contact for price')+'</small></li>').join('')+'</ul>';
   return '<section class="directory-marketplace" aria-label="Marketplace listings"><h3>Marketplace listings</h3>'+list(offers.slice(0,4))+(offers.length>4?'<details><summary>Show '+(offers.length-4)+' more</summary>'+list(offers.slice(4))+'</details>':'')+'</section>';
  }
+ function reviewMarkup(){
+  return '<section class="service-reviews" aria-label="Service reviews">'+
+   '<div class="review-tools"><button type="button" data-read-reviews aria-expanded="false"></button><button type="button" data-write-review aria-expanded="false">Write a review</button></div>'+
+   '<div data-review-editor hidden><label>Your review<textarea rows="3" maxlength="1000" placeholder="What was your experience with this service?"></textarea></label>'+
+   '<small>Approved members will see your review and star rating without your name.</small>'+
+   '<div class="review-tools"><button type="button" data-cancel-review>Cancel</button><button type="button" data-post-review>Post review</button></div></div>'+
+   '<div role="status" data-review-status></div><div data-review-list hidden></div>'+
+   '<button type="button" data-more-reviews hidden>Show more reviews</button></section>';
+ }
  function ratingMarkup(record){
   if(!record.rating)return '';
   const stars=Array.from({length:10},(_,i)=>'<button type="button" data-score="'+(i+1)+'" aria-label="'+(i+1)+' out of 10 stars" title="'+(i+1)+' / 10"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 .9-5.1 4.9 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.2l7-.9Z"/></svg></button>').join('');
   return '<section class="service-rating" data-rating-id="'+esc(record.id)+'" aria-label="Rate '+esc(record.title||record.name)+'">'+
    '<div><strong>Service rating</strong><span data-average></span></div>'+
    '<div class="service-stars" role="group" aria-label="Rate this service from 1 to 10">'+stars+'</div>'+
-   '<div><span role="status" data-rating-status></span><button type="button" data-clear-score>Remove rating</button></div></section>';
+   '<div><span role="status" data-rating-status></span><button type="button" data-clear-score>Remove rating</button></div>'+reviewMarkup()+'</section>';
  }
  function bindRatings(root,records,base){
   const byId=new Map(records.map(r=>[r.id,r]));
@@ -50,6 +59,92 @@
    const record=byId.get(box.dataset.ratingId),stars=[...box.querySelectorAll('[data-score]')];
    const average=box.querySelector('[data-average]'),status=box.querySelector('[data-rating-status]'),clear=box.querySelector('[data-clear-score]');
    let pending=false;
+   const url=base+encodeURIComponent(record.id),find=selector=>box.querySelector(selector);
+   const read=find('[data-read-reviews]'),write=find('[data-write-review]'),editor=find('[data-review-editor]');
+   const input=editor.querySelector('textarea'),post=find('[data-post-review]'),list=find('[data-review-list]');
+   const feedback=find('[data-review-status]'),more=find('[data-more-reviews]');
+   let reviews=[],hasMore=false,page=0;
+   function setBusy(busy){
+    pending=busy;
+    if(busy)box.setAttribute('aria-busy','true');
+    else box.removeAttribute('aria-busy');
+    for(const button of box.querySelectorAll('button'))button.disabled=busy;
+    reviewControls();
+   }
+   function showEditor(open){
+    editor.hidden=!open;write.setAttribute('aria-expanded',String(open));
+    if(open){
+     input.value=reviews.find(review=>review.mine)?.text||'';
+     input.focus();
+    }
+   }
+   function showReviews(open){
+    list.hidden=!open;read.setAttribute('aria-expanded',String(open));more.hidden=!open||!hasMore;
+   }
+   function reviewControls(){
+    const n=record.reviewCount||0;
+    read.textContent=n===1?'1 review':n+' reviews';
+    read.disabled=pending||!n;
+    write.textContent=record.hasReview?'Edit review':'Write a review';
+    post.textContent=record.hasReview?'Save changes':'Post review';
+    post.disabled=pending||!record.rating.mine;
+    editor.querySelector('small').textContent=record.rating.mine?
+     'Approved members will see your review and star rating without your name.':'Choose a star rating above before posting.';
+    if(!n)showReviews(false);
+   }
+   function showEntries(){
+    list.replaceChildren();
+    for(const item of reviews){
+     const article=document.createElement('article'),head=document.createElement('div'),score=document.createElement('strong');
+     score.textContent='★ '+item.score+' / 10';
+     const date=new Date(item.updatedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'});
+     head.append(score,(item.mine?'Your review · ':'')+date);
+     const text=document.createElement('p');text.textContent=item.text;
+     article.append(head,text);
+     if(item.mine){
+      const remove=document.createElement('button');remove.type='button';remove.textContent='Remove review';
+      remove.onclick=()=>{if(!pending&&confirm('Remove your written review and keep your star rating?'))loadReviews(1,null);};
+      article.append(remove);
+     }
+     list.append(article);
+    }
+   }
+   function update(data){
+    record.rating=data.rating;record.hasReview=data.hasReview;record.reviewCount=data.reviewCount;
+    render();
+   }
+   async function loadReviews(next=1,review,editing=false){
+    if(pending)return;
+    const saving=review!==undefined;
+    setBusy(true);feedback.textContent=saving?'Saving review…':'Loading reviews…';
+    if(saving)input.readOnly=true;
+    try{
+     const data=await window.AuroSecurity.request(url+'/reviews'+(saving?'':'?page='+next),saving?{method:'PUT',data:{review}}:{});
+     reviews=next===1?data.reviews:reviews.concat(data.reviews);
+     page=data.page;hasMore=data.more;
+     update(data);showEntries();showReviews(data.reviewCount>0);
+     feedback.textContent='';
+     if(saving){
+      input.value='';showEditor(false);
+      feedback.textContent=review===null?'Review removed. Your rating was kept.':'Review saved.';
+     }else if(editing)showEditor(true);
+    }catch(error){feedback.textContent=error.message||'Could not load reviews. Try again.';}
+    finally{input.readOnly=false;setBusy(false);}
+   }
+   read.onclick=()=>{if(!pending){if(list.hidden)loadReviews();else showReviews(false);}};
+   write.onclick=()=>{
+    if(pending)return;
+    feedback.textContent='';
+    if(!editor.hidden){input.focus();return;}
+    if(record.hasReview)return loadReviews(1,undefined,true);
+    showEditor(true);
+   };
+   find('[data-cancel-review]').onclick=()=>{if(!pending){showEditor(false);feedback.textContent='';write.focus();}};
+   post.onclick=()=>{
+    if(!input.value.trim()){feedback.textContent='Write your review before posting.';input.focus();return;}
+    return loadReviews(1,input.value.trim());
+   };
+   more.onclick=()=>loadReviews(page+1);
    function paint(score){
     stars.forEach((star,i)=>star.classList.toggle('lit',i<score));
    }
@@ -59,17 +154,21 @@
     status.textContent=mine?'Your rating · '+mine+' / 10':'Choose 1–10 stars';
     clear.hidden=!mine;
     stars.forEach((star,i)=>star.setAttribute('aria-pressed',String(i+1===mine)));
-    paint(mine||0);
+    paint(mine||0);reviewControls();
    }
    async function save(score){
     if(pending)return;
-    pending=true;box.setAttribute('aria-busy','true');status.textContent='Saving…';
+    if(score===null&&record.hasReview&&!confirm('Remove both your star rating and your written review?'))return;
+    setBusy(true);status.textContent='Saving…';
     try{
-     const data=await window.AuroSecurity.request(base+encodeURIComponent(record.id)+'/rating',{method:'PUT',data:{score}});
-     record.rating=data.rating;render();
-     if(!score)status.textContent='Rating removed';
+     const data=await window.AuroSecurity.request(url+'/rating',{method:'PUT',data:{score}});
+     update(data);feedback.textContent='';
+     if(!score){
+      status.textContent='Rating removed';reviews=reviews.filter(item=>!item.mine);showEditor(false);
+     }else for(const item of reviews)if(item.mine)item.score=score;
+     showEntries();
     }catch(error){render();status.textContent=error.message||'Could not save your rating.';}
-    finally{pending=false;box.removeAttribute('aria-busy');}
+    finally{setBusy(false);}
    }
    stars.forEach((star,i)=>{
     star.onclick=()=>save(i+1);

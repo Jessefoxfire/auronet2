@@ -198,20 +198,53 @@ const chatroom=createChatroom({HttpError,json,readBody,exactFields,encrypt,decry
 const eventAssistantService=createEventAssistant({HttpError,json,readBody,exactFields,textField,requireAdmin,rateLimit,audit,photos:carouselService});
 const externalNews=createExternalNews({postDocuments,commentPhotoUpload,validateCommentImages,reactionEmojis,HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit});
 const profileService=createProfile({HttpError,json,readBody,exactFields,encrypt,decrypt,rateLimit,audit,photos:carouselService});
-// Fetch one aggregate per service. A member can see only their own individual score.
+// Only scores with an explicit written review are shared individually.
+const reviewContext=(source,id,voter)=>'service-review:'+source+':'+id+':'+voter;
 const serviceRatings={
  async load(env,user,source,entries){
   if(!entries.length)return;
   const voter=await digest(env,'rating:'+source+':'+user.memberId);
   const {results}=await env.DB.prepare(
-   'SELECT service_id,COUNT(*) AS votes,ROUND(AVG(score),1) AS average,MAX(CASE WHEN voter=? THEN score END) AS mine '+
+   'SELECT service_id,COUNT(*) AS votes,COUNT(review) AS reviews,MAX(CASE WHEN voter=? AND review IS NOT NULL THEN 1 ELSE 0 END) AS reviewed,ROUND(AVG(score),1) AS average,MAX(CASE WHEN voter=? THEN score END) AS mine '+
    'FROM auronet_service_ratings WHERE source=? AND service_id IN (SELECT value FROM json_each(?)) GROUP BY service_id'
-  ).bind(voter,source,JSON.stringify(entries.map(e=>e.id))).all();
+  ).bind(voter,voter,source,JSON.stringify(entries.map(e=>e.id))).all();
   const byId=new Map(results.map(r=>[r.service_id,r]));
   for(const entry of entries){
    const row=byId.get(entry.id);
+   entry.reviewCount=row?.reviews||0;
+   entry.hasReview=!!row?.reviewed;
    entry.rating={count:row?.votes||0,average:row?.average??null,mine:row?.mine??null};
   }
+ },
+ async reviews(request,env,user,source,id){
+  const voter=await digest(env,'rating:'+source+':'+user.memberId);
+  if(request.method==='PUT'){
+   const input=await readBody(request,8192);exactFields(input,['review']);
+   if(input.review!==null&&(typeof input.review!=='string'||!input.review.trim()||input.review.length>1000))
+    throw new HttpError(400,'Write a review of up to 1,000 characters.');
+   const text=input.review===null?null:textField(input.review,1000,true);
+   await rateLimit(env,user,'service-review',20,3600);
+   const encrypted=text===null?null:await encrypt(env,text,reviewContext(source,id,voter));
+   const result=await env.DB.prepare(
+    'UPDATE auronet_service_ratings SET review=?,reviewed_at=? WHERE source=? AND service_id=? AND voter=?'
+   ).bind(encrypted,text===null?null:Date.now(),source,id,voter).run();
+   if(!result.meta.changes)throw new HttpError(409,'Choose a star rating before posting a review.');
+  }else if(request.method!=='GET')throw new HttpError(405,'Use GET or PUT.');
+  const raw=request.method==='GET'?new URL(request.url).searchParams.get('page')||'1':'1';
+  if(!/^[1-9]\d{0,5}$/.test(raw))throw new HttpError(400,'Choose a valid review page.');
+  const page=Number(raw),limit=5,entry={id};
+  const [{results}]=await Promise.all([
+   env.DB.prepare('SELECT voter,score,review,reviewed_at FROM auronet_service_ratings '+
+    'WHERE source=? AND service_id=? AND review IS NOT NULL '+
+    'ORDER BY (voter=?) DESC,reviewed_at DESC,voter LIMIT ? OFFSET ?')
+    .bind(source,id,voter,limit,(page-1)*limit).all(),
+   this.load(env,user,source,[entry])
+  ]);
+  const reviews=await Promise.all(results.map(async row=>({
+   score:row.score,mine:row.voter===voter,updatedAt:row.reviewed_at,
+   text:await decrypt(env,row.review,reviewContext(source,id,row.voter))
+  })));
+  return json({...entry,reviews,page,more:page*limit<entry.reviewCount});
  },
  async save(request,env,user,source,id){
   if(request.method!=='PUT')throw new HttpError(405,'Use PUT.');
@@ -223,7 +256,7 @@ const serviceRatings={
   if(score===null)await env.DB.prepare('DELETE FROM auronet_service_ratings WHERE source=? AND service_id=? AND voter=?').bind(source,id,voter).run();
   else await env.DB.prepare('INSERT INTO auronet_service_ratings (source,service_id,voter,score) VALUES (?,?,?,?) ON CONFLICT(source,service_id,voter) DO UPDATE SET score=excluded.score').bind(source,id,voter,score).run();
   const entry={id};await this.load(env,user,source,[entry]);
-  return json({rating:entry.rating});
+  return json({rating:entry.rating,reviewCount:entry.reviewCount,hasReview:entry.hasReview});
  }
 };
 const memberDirectory=createMemberDirectory({serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
