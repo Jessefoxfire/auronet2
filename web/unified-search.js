@@ -103,7 +103,15 @@
   };
   const request=(path,options)=>window.AuroSecurity.request(path,options);
   const approved=session=>['Admin','Moderator','User'].includes(session?.role);
-  window.AuroSecurity.ready.then(session=>{group.hidden=!approved(session);}).catch(()=>{group.hidden=true;});
+  window.AuroSecurity.ready.then(session=>{
+   group.hidden=!approved(session);
+   if(group.hidden)return;
+   const actions=add(group,null,'div');actions.className='directory-search-actions';
+   const browse=add(actions,'People directory','a');browse.href='/directory/?kind=people';
+   const create=add(actions,'Add to directory','button');create.type='button';
+   create.setAttribute('aria-haspopup','dialog');
+   create.onclick=()=>window.AuroMemberDirectory.addPerson();
+  }).catch(()=>{group.hidden=true;});
   const setFilter=value=>{filter=value;filters.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.searchFilter===value)));};
   const clear=()=>{results.replaceChildren();results.setAttribute('aria-busy','false');status.textContent='';};
   function renderGroup(section,found,rev){

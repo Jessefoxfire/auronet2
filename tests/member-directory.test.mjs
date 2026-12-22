@@ -199,3 +199,63 @@ test('Contact details join active offers by verified Marketplace owner, independ
   assert.equal((await h.request(searchEntry)).status,404);
  }finally{h.sqlite.close();}
 });
+
+test('Approved members can add other people without changing account links or their own listing',async()=>{
+ const h=await harness();
+ try{
+  const {admin,user}=await sessions(h);
+  const other={'oai-authenticated-user-id':'another-person','oai-authenticated-user-email':'another@example.test'};
+  await h.request('/api/admin/users',{method:'POST',token:admin.csrfToken,data:{name:'Another member',email:'another@example.test',role:'User',status:'Approved',groups:[]}});
+  const stranger=await(await h.request('/api/session',{},other)).json();
+  const fields={listingFor:'other',name:'Community neighbour',subtitle:'',aliasOrType:'',address:'',email:'another@example.test',phone:'',photo:'',contacts:[{kind:'phone',label:'Office',value:'9876543210'}]};
+  const add=(data,token=user.csrfToken,who=member)=>h.request('/api/directory/people',{method:'POST',token,data},who);
+  assert.equal((await add(fields,'',{})).status,401);
+  assert.equal((await add(fields,'')).status,403);
+  assert.equal((await add({...fields,listingFor:'invalid'})).status,400);
+  assert.equal((await add({...fields,editorMemberId:'owner'})).status,400);
+  const created=await add(fields);assert.equal(created.status,201,await created.clone().text());
+  const {entry}=await created.json(),path='/api/directory/people/'+entry.id;
+  assert.equal(entry.canEdit,true);assert.equal(entry.editorMemberId,undefined);
+  const second=(await(await add({...fields,name:'Second neighbour'})).json()).entry;
+  assert.notEqual(second.id,entry.id);
+  const listing=async who=>(await(await h.request('/api/directory?kind=people&q=Community%20neighbour',{},who)).json());
+  assert.equal((await listing(member)).ownEntryId,'31');
+  assert.equal((await listing(other)).ownEntryId,null);
+  assert.equal((await listing(other)).entries[0].canEdit,false);
+  const detail=await(await h.request('/api/directory?kind=people&entry='+entry.id,{},other)).json();
+  for(const key of ['messageMember','marketplaceListings','myTelegram'])assert.equal(detail[key],undefined);
+  assert.equal(detail.entry.editorMemberId,undefined);
+  const summary=await(await h.request('/api/directory?kind=people&view=search&q=Community%20neighbour',{},other)).json();
+  assert.equal(summary.entries[0].id,entry.id);
+  const edit={...editFields(entry),address:'A new location'};
+  assert.equal((await h.request(path,{method:'PUT',token:stranger.csrfToken,data:edit},other)).status,403);
+  assert.equal((await h.request(path,{method:'PUT',token:admin.csrfToken,data:edit})).status,200);
+  const photo=new FormData();photo.set('photo',new Blob([fs.readFileSync('web/assets/community-together.jpg')],{type:'image/jpeg'}),'listing.jpg');
+  const uploaded=await h.request(path+'/photo',{method:'POST',form:photo,token:user.csrfToken},member);
+  assert.equal(uploaded.status,201);
+  const image=(await uploaded.json()).photo;
+  assert.equal((await h.request(path,{method:'PUT',token:user.csrfToken,data:{...edit,version:2,photo:image}},member)).status,200);
+  assert.equal((await h.request(image,{},other)).status,200);
+  assert.equal((await h.request(image,{},{})).status,401);
+  const current=await listing(member);
+  assert.equal(current.ownEntryId,'31');assert.equal(current.entries[0].canEdit,true);
+  assert.deepEqual(current.entries[0].contacts,fields.contacts);
+  const directory=createMemberDirectory({decrypt}),viewer={role:'User',memberId:'reader'};
+  assert.equal(await directory.linkedAccountId(h.env,viewer,entry.id),null);
+  assert.ok(!h.sqlite.prepare('SELECT value FROM auronet_settings WHERE key=?').get('directory:entry:people:'+entry.id).value.includes(fields.name));
+ }finally{h.sqlite.close();}
+});
+
+test('Adding another person first leaves the personal listing available',async()=>{
+ const h=await harness();
+ try{
+  const {admin}=await sessions(h);
+  const add=(listingFor,name)=>h.request('/api/directory/people',{method:'POST',token:admin.csrfToken,data:{listingFor,name,subtitle:'',aliasOrType:'',address:'',email:'',phone:'',photo:''}});
+  assert.equal((await add('other','Neighbour')).status,201);
+  assert.equal((await(await h.request('/api/directory')).json()).ownEntryId,null);
+  const mine=await(await add('self','My profile')).json();
+  assert.equal((await(await h.request('/api/directory')).json()).ownEntryId,mine.entry.id);
+  assert.equal((await add('other','Another neighbour')).status,201);
+  assert.equal((await add('self','Duplicate profile')).status,409);
+ }finally{h.sqlite.close();}
+});

@@ -36,12 +36,25 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
 
  async function createEntry(request,env,user,requestId){
   if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');await rateLimit(env,user,'directory-create',5,3600);
-  const overrides=await edits(env),data=await directoryData(env,overrides),who=await identity(env,user,data,overrides);
-  if(data.people.some(record=>who.owns(record)))throw new HttpError(409,'You already have a directory listing. Use Edit my listing.');
-  const input=await readBody(request,12000);exactFields(input,['name','subtitle','aliasOrType','address','email','phone','photo','contacts']);const fields=details(input);if(fields.photo)throw new HttpError(400,'Save your listing before adding a photo.');
-  const id='member-'+user.actor,key=entryKey(id),next={created:true,fields,version:1,ownerMemberId:user.memberId,updatedAt:Date.now()},value=await encrypt(env,next,key);
-  const result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();if(!result.meta.changes)throw new HttpError(409,'You already have a directory listing. Use Edit my listing.');
-  await audit(env,user,'directory.entry.create','success',requestId);return json({entry:visible({id,sourceUrl:'',createdByMember:true},next,user,{owns:()=>true})},201);
+  const input=await readBody(request,12000);
+  exactFields(input,['listingFor','name','subtitle','aliasOrType','address','email','phone','photo','contacts']);
+  const {listingFor='self'}=input;
+  if(!['self','other'].includes(listingFor))throw new HttpError(400,'Choose who the listing is for.');
+  const personal=listingFor==='self';
+  if(personal){
+   const overrides=await edits(env),data=await directoryData(env,overrides),who=await identity(env,user,data,overrides);
+   if(data.people.some(record=>who.owns(record)))throw new HttpError(409,'You already have a directory listing. Use Edit my listing.');
+  }
+  const fields=details(input);if(fields.photo)throw new HttpError(400,'Save the listing before adding a photo.');
+  // Editing a contributed card must never link it to the contributor's identity,
+  // messages or marketplace listings. Only a personal card belongs to an account.
+  const id=personal?'member-'+user.actor:'person-'+crypto.randomUUID(),key=entryKey(id);
+  const access=personal?{ownerMemberId:user.memberId}:{editorMemberId:user.memberId};
+  const next={created:true,fields,version:1,...access,updatedAt:Date.now()},value=await encrypt(env,next,key);
+  const result=await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();
+  if(!result.meta.changes)throw new HttpError(409,personal?'You already have a directory listing. Use Edit my listing.':'Could not add this listing. Please try again.');
+  await audit(env,user,'directory.entry.create','success',requestId);
+  return json({entry:visible({id,sourceUrl:'',createdByMember:true},next,user,{owns:()=>personal})},201);
  }
  function ownership(memberId,email,data,overrides){
   // Match the original import, never editable contact fields or a similar name.
@@ -83,13 +96,13 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
  }
  const sourcePhotosKey='directory:source-photos';
  async function sourcePhotos(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(sourcePhotosKey).first();return row?await decrypt(env,row.value,sourcePhotosKey):{};}
- function visible(record,edit,user,who,importedPhotos={}){const {_search,...original}=record;return {...original,photo:importedPhotos[record.id]||'',...(edit?.fields||{}),version:edit?.version||0,canEdit:user.role==='Admin'||who.owns(record),updatedAt:edit?.updatedAt||null};}
+ function visible(record,edit,user,who,importedPhotos={}){const {_search,...original}=record;return {...original,photo:importedPhotos[record.id]||'',...(edit?.fields||{}),version:edit?.version||0,canEdit:user.role==='Admin'||who.owns(record)||!!user.memberId&&edit?.editorMemberId===user.memberId,updatedAt:edit?.updatedAt||null};}
  function field(value,max,required=false){if(typeof value!=='string'||value.length>max||required&&!value.trim())throw new HttpError(400,'Check the name and directory details.');return value.trim();}
  async function entryApi(request,env,user,path,requestId){
   const match=path.match(/^\/api\/directory\/people\/([A-Za-z0-9_-]{1,128})(\/photo)?$/);if(!match)throw new HttpError(404,'Directory entry not found.');
   const overrides=await edits(env),data=await directoryData(env,overrides),record=data.people.find(r=>r.id===match[1]);if(!record)throw new HttpError(404,'Directory entry not found.');
   const who=await identity(env,user,data,overrides),prior=overrides.get(record.id),entry=visible(record,prior,user,who,await sourcePhotos(env));
-  if(!entry.canEdit)throw new HttpError(403,'You can only edit your own directory listing. An administrator can help if your sign-in email differs from the directory.');
+  if(!entry.canEdit)throw new HttpError(403,'You can only edit your own listing or one you added. An administrator can help with other listings.');
   if(match[2]){
    if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
    await rateLimit(env,user,'directory-photo',10,3600);const form=await photos.readForm(request),file=form.get('photo');
@@ -105,7 +118,8 @@ export function createMemberDirectory({HttpError,json,encrypt,decrypt,readBody,e
   if(fields.photo&&fields.photo!==entry.photo&&(!fields.photo.startsWith(photoPrefix)||!new RegExp('^'+photoPrefix+'[a-f0-9-]{36}\\.jpg$').test(fields.photo)||!await env.BUCKET.head(fields.photo.slice(1).replace('directory-media/','directory-photos/'))))throw new HttpError(400,'Upload a photo for this listing first.');
   const key=entryKey(record.id),row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind(key).first();
   if(row&&(await decrypt(env,row.value,key)).version!==entry.version||!row&&entry.version!==0)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
-  const next={...(prior?.created?{created:true}:{}),fields,version:entry.version+1,ownerMemberId:prior?.ownerMemberId||(who.owns(record)?user.memberId:null),updatedAt:Date.now()},value=await encrypt(env,next,key);
+  const access=prior?.editorMemberId?{editorMemberId:prior.editorMemberId}:{ownerMemberId:prior?.ownerMemberId||(who.owns(record)?user.memberId:null)};
+  const next={...(prior?.created?{created:true}:{}),fields,version:entry.version+1,...access,updatedAt:Date.now()},value=await encrypt(env,next,key);
   const result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,key,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,value).run();
   if(!result.meta.changes)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
   if(entry.photo?.startsWith('/directory-media/')&&entry.photo!==fields.photo){try{await env.BUCKET.delete(entry.photo.slice(1).replace('directory-media/','directory-photos/'));}catch{}}

@@ -185,7 +185,7 @@ function searchUI(request,providers={posts:()=>[],references:()=>({pages:{}})},{
 
  runInNewContext(readFileSync('web/unified-search.js','utf8'),sandbox);
  const setMode=sandbox.window.AuroUnifiedSearch.bind(dialog,providers);
- return {form,input,status,results,filters,timers,setMode,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
+ return {form,input,status,results,filters,group,window:sandbox.window,timers,setMode,runTypingTimer(){for(const [id,{cb}] of timers){timers.delete(id);cb();}}};
 }
 
 test('Search Posts uses only the existing post search and keeps older titles searchable',async()=>{
@@ -423,4 +423,18 @@ test('Unified search shows optional local thumbnails while preserving action but
  assert.equal(copy.children[0].textContent,'Pottery table lamp');
  assert.equal(pictured.children[1].textContent,'Share');
  assert.equal(plain.children[0].children[0].textContent,'Unpictured lamp');
+});
+
+test('Directory search opens the person editor without a query for approved members only',async()=>{
+ const member=searchUI(()=>assert.fail('Adding a person should not require a search'));
+ let opened=0;
+ member.window.AuroMemberDirectory={addPerson:()=>opened++};
+ const guest=searchUI(()=>{},undefined,{role:'Guest'});
+ await new Promise(setImmediate);
+ assert.equal(guest.group.children.length,0);
+ const [browse,create]=member.group.children[0].children;
+ assert.equal(browse.href,'/directory/?kind=people');
+ assert.equal(create.textContent,'Add to directory');
+ create.click();
+ assert.equal(opened,1);
 });
