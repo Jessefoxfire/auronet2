@@ -88,7 +88,7 @@
   if(url.origin!==origin)return null;
   // Share the link only, not search text, names, phone numbers or account details.
   if(typeof device.share==='function'){
-   try{await device.share({title:'AuroNet2 result',url:url.href});return {message:'Link shared.'};}
+   try{await device.share({title:url.pathname==='/directory/'?'Auronet2 Directory Listing':'AuroNet2 result',url:url.href});return {message:'Link shared.'};}
    catch(error){if(error.name==='AbortError')return null;}
   }
   try{await device.clipboard.writeText(url.href);return {message:'Link copied.'};}

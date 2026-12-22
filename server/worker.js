@@ -259,7 +259,25 @@ async function approvedChatCard(env,url,assets){
   .replace('href="/chatroom/?topic=ptdc-maze"','href="/sign-in/?return_to='+encodeURIComponent(returnTo)+'"');
  return html;
 }
-const pwaAssets=new Set(['/install.html','/push-worker.js','/aurosocial/install.html','/aurosocial/install.css','/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
+const directoryIcon='/assets/directory-listing.png';
+function directoryListing(url){
+ if(url.pathname!=='/directory/')return false;
+ const params=url.searchParams;
+ if(params.has('member'))return /^(?:owner|[a-f0-9-]{36})$/.test(params.get('member'));
+ if(params.has('guideEntry'))return /^[a-f0-9-]{36}$/.test(params.get('guideEntry'));
+ return ['people','units'].includes(params.get('kind'))&&/^[a-zA-Z0-9_-]{1,128}$/.test(params.get('entry')||'');
+}
+// Link crawlers always get the same static card. Do not look up, confirm or expose a record.
+function directoryCardHtml(html){
+ const title='Auronet2 Directory Listing',image='https://www.auronet2.com'+directoryIcon;
+ const tags='<title>'+title+'</title><meta property="og:type" content="website"><meta property="og:site_name" content="Auronet2">'+
+  '<meta property="og:title" content="'+title+'"><meta property="og:description" content="Sign in to Auronet2 to view this community directory listing.">'+
+  '<meta property="og:image" content="'+image+'"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="640"><meta property="og:image:height" content="640">'+
+  '<meta property="og:image:alt" content="Auronet2 address book"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="'+title+'"><meta name="twitter:image" content="'+image+'">';
+ return html.replace(/<meta property="og:[^"]+" content="[^"]*">/g,'').replace(/<title>[^<]*<\/title>/,tags)
+  .replace('Opening your post…','Opening directory listing…').replace('>Open post</a>','>Open listing</a>');
+}
+const pwaAssets=new Set([directoryIcon,'/install.html','/push-worker.js','/aurosocial/install.html','/aurosocial/install.css','/aurosocial/manifest.webmanifest','/aurosocial/sw.js','/aurosocial/offline.html','/aurosocial/offline.css','/aurosocial/offline.js','/social/manifest.webmanifest','/social/sw.js','/social/offline.html','/social/offline.css','/social/offline.js','/assets/pwa/social-192.png','/assets/pwa/social-512.png','/assets/pwa/social-maskable-512.png','/assets/pwa/social-apple-touch.png','/assets/pwa/social-icon.svg','/manifest.webmanifest','/sw.js','/pwa.js','/pwa.css','/offline.html','/offline.css','/offline.js','/assets/pwa/icon-192.png','/assets/pwa/icon-512.png','/assets/pwa/maskable-512.png','/assets/pwa/apple-touch-icon.png']);
 function socialAppContext(url){if(/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(url.pathname))return true;try{const target=new URL(url.searchParams.get('return_to')||'/',url.origin);return target.origin===url.origin&&/^\/(?:aurosocial|social|blogs)(?:\/|$)/.test(target.pathname);}catch{return false;}}
 function appShellHtml(html,url){if(!socialAppContext(url))return html;return html.replace('href="/manifest.webmanifest"','href="/aurosocial/manifest.webmanifest"').replace('href="/assets/pwa/apple-touch-icon.png"','href="/assets/pwa/social-apple-touch.png"').replace('name="apple-mobile-web-app-title" content="Auronet2"','name="apple-mobile-web-app-title" content="AuroSocial"').replace('name="theme-color" content="#425dd3"','name="theme-color" content="#ffffff"').replace('<title>Home | Auronet2</title>','<title>AuroSocial</title>').replace('</head>','<meta name="auronet-app" content="social"></head>');}
 function publicResource(request,assets,routes){
@@ -562,6 +580,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
      nonce=b64(crypto.getRandomValues(new Uint8Array(18)));
      let html=appShellHtml(decoder.decode(bytes),url);
      if(target==='/index.html')html=dailyQuoteHtml(html);
+     if(target==='/index.html'&&directoryListing(url))html=directoryCardHtml(html);
      if(target==='/index.html'&&!user.isPublic){bootstrapped=true;const [session,posts]=await Promise.all([sessionInfo(env,user,url.origin),(/^\/(?:$|front(?:\/|$)|posts\/|aurosocial(?:\/|$)|social(?:\/|$)|blogs(?:\/|$)|good-news(?:\/|$))/.test(path)?records(env,'content').then(async items=>withPostActivity(env,await publicPosts(env,items.filter(p=>canReadContent(user,p)),user))):Promise.resolve(null))]);if(['Admin','Moderator','User'].includes(session.role)&&/^\/(?:front\/?)?$/.test(path)){html=html.replace(/(<(?:div|button)\b[^>]*(?:data-messaging-shortcuts|class="publish-button")[^>]*?) hidden(?=>)/g,'$1');}const state=JSON.stringify({session,...(posts?{posts}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));html=html.replace('</head>','<script type="application/json" id="auronet-bootstrap">'+state+'</script></head>');}
      bytes=encoder.encode(html.replace(/<script\b/g,`<script nonce="${nonce}"`));
     }
@@ -573,22 +592,22 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
    const status=quota?409:error instanceof HttpError?error.status:503;
    if(user&&!user.isPublic&&status>=400){try{await audit(env,user,'request.reject',String(status),requestId);}catch{}}
    if(status>=500)console.error(JSON.stringify({event:'auronet.security.failure',requestId,status}));
-   // Signed-out links get the reconnect shell. Only current community-wide posts add preview metadata.
-   const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&['GET','HEAD'].includes(request.method)&&/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname)&&assets['/session-resume.html'];
+   // Signed-out links get the reconnect shell. Directory listing previews never contain personal data.
+   const sharedNavigation=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&['GET','HEAD'].includes(request.method)&&(directoryListing(url)||/^\/(?:posts|news)\/[a-f0-9-]{36}\/$/.test(url.pathname))&&assets['/session-resume.html'];
    const sharedChat=!publicAccess&&status===401&&error.code!=='SESSION_IDLE_TIMEOUT'&&['GET','HEAD'].includes(request.method)?await approvedChatCard(env,url,assets):null;
    if(sharedChat)response=new Response(sharedChat,{headers:{'content-type':'text/html; charset=utf-8'}});
    else if(sharedNavigation){
     const shell=unb64(assets['/session-resume.html'].body);
     const postMatch=/^\/posts\/([a-f0-9-]{36})\/$/.exec(url.pathname);
     const card=postMatch?await automaticPostCard(env,postMatch[1]).catch(()=>null):null;
-    response=new Response(card?postCardHtml(decoder.decode(shell),card):shell,{headers:{'content-type':'text/html; charset=utf-8'}});
+    response=new Response(directoryListing(url)?directoryCardHtml(decoder.decode(shell)):card?postCardHtml(decoder.decode(shell),card):shell,{headers:{'content-type':'text/html; charset=utf-8'}});
    }
    else if(!publicAccess&&(status===401||status===403&&user?.isPublic)&&['GET','HEAD'].includes(request.method)&&!url.pathname.startsWith('/api/')&&!/\.[a-z0-9]+$/i.test(url.pathname))response=new Response(null,{status:302,headers:{Location:(user?.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(url.pathname+url.search)+(error.code==='SESSION_IDLE_TIMEOUT'?'&reason=idle':'')}});
    else response=json({error:quota?'The account draft limit has been reached.':error instanceof HttpError?error.message:'The request could not be completed safely.',requestId,...(error.code==='SESSION_IDLE_TIMEOUT'?{code:error.code}:{})},status,status===429?{'retry-after':'60'}:{});
 
   }
   for(const [key,value] of Object.entries(headers(nonce)))response.headers.set(key,value);
-  if((emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||eventSharePage.test(url.pathname)&&url.pathname.endsWith('/poster.jpg')||postShareImage.test(url.pathname)||postBulletinImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  if((url.pathname===directoryIcon||emailBrandAssets.has(url.pathname)||url.pathname==='/assets/pwa/icon-512.png'||url.pathname==='/share/ptdc-maze/banner-v1.jpg'||eventSharePage.test(url.pathname)&&url.pathname.endsWith('/poster.jpg')||postShareImage.test(url.pathname)||postBulletinImage.test(url.pathname)||postShareIllustration.test(url.pathname)||publicSharePreview.test(url.pathname)&&url.pathname.endsWith('/image.jpg'))&&response.status===200)response.headers.set('Cross-Origin-Resource-Policy','cross-origin');
   if(response.status===200&&['/sw.js','/social/sw.js','/aurosocial/sw.js'].includes(url.pathname))response.headers.set('Service-Worker-Allowed',url.pathname==='/social/sw.js'?'/social/':url.pathname==='/aurosocial/sw.js'?'/aurosocial/':'/');
   if(user?.nativeCookie)response.headers[url.pathname.startsWith('/api/profile/telegram/')?'append':'set']('Set-Cookie',user.nativeCookie);
   response.headers.set('X-Request-Id',requestId);

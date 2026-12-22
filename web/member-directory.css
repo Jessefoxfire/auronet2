@@ -78,3 +78,19 @@
 .directory-marketplace a{color:#295f54;overflow-wrap:anywhere;text-decoration:underline}
 .directory-marketplace small{color:#49635a}
 .directory-marketplace summary{margin-top:.55rem;color:#295f54;cursor:pointer}
+
+.directory-autofill{margin-top:18px;padding:15px;border:1px dashed #9bbdb0;border-radius:12px;background:#f6fbf8}
+.directory-autofill:focus-within{border-color:#35735e}
+.directory-autofill>div{display:flex;flex-wrap:wrap;gap:8px}
+.directory-autofill button,.directory-autofill .directory-upload-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;font-size:14px;font-weight:600}
+.directory-autofill small,.directory-autofill p{display:block;font-size:13px;line-height:1.5;margin:9px 0 0;color:#506d60}
+.directory-autofill p{font-weight:600;color:#245b49}
+.directory-autofill p:empty{display:none}
+.directory-autofill+.directory-photo-editor{margin-top:12px}
+@media(max-width:520px){.directory-autofill>div>*{flex:1 1 100%}}
+.directory-card-footer{flex-wrap:wrap}
+.directory-card-footer>div:last-child{margin-left:auto}
+.directory-card-footer .directory-edit[data-share-listing]{min-height:38px;gap:5px}
+.directory-card-footer [data-share-listing]::before{content:"";width:20px;height:20px;border-radius:5px;background:url("/assets/directory-listing.png") center/cover}
+.directory-share-feedback{color:#35735e;font-size:13px}
+.directory-share-feedback input{width:100%;box-sizing:border-box}

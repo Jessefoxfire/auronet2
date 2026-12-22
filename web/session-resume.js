@@ -4,7 +4,7 @@
  async function resume(){retry.hidden=true;open.hidden=true;message.textContent='Reconnecting with your existing Auronet2 session.';
   try{const response=await fetch('/api/session',{credentials:'same-origin',mode:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});if(!response.ok)throw Error('Connection unavailable');const session=await response.json();
    if(session.authenticated&&['Admin','Moderator','User'].includes(session.role)){
-    if(history.state?.auronetSessionResumeAttempted){message.textContent='Your session is active. Open the post to continue.';open.href=location.pathname+location.search+location.hash;open.hidden=false;return;}
+    if(history.state?.auronetSessionResumeAttempted){message.textContent='Your session is active. Open the link to continue.';open.href=location.pathname+location.search+location.hash;open.hidden=false;return;}
     history.replaceState({...history.state,auronetSessionResumeAttempted:true},'',location.href);location.reload();return;
    }
    location.replace((session.authenticated?'/account/?return_to=':'/sign-in/?return_to=')+encodeURIComponent(returnTo)+(session.idleTimedOut?'&reason=idle':''));

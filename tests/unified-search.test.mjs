@@ -75,6 +75,7 @@ test('Share uses the current origin and sends only the direct URL, with safe cli
  let result=await window.AuroUnifiedSearch.shareResult(path,origin,{share:async payload=>seen.push(payload)});
  assert.equal(result.message,'Link shared.');
  assert.equal(seen[0].url,origin+path);
+ assert.equal(seen[0].title,'Auronet2 Directory Listing');
  assert.equal(seen[0].text,undefined);
  assert.equal(await window.AuroUnifiedSearch.shareResult('//other.example/x',origin,{}),null);
  result=await window.AuroUnifiedSearch.shareResult(path,origin,{clipboard:{writeText:async value=>seen.push(value)}});

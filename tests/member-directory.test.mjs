@@ -259,3 +259,61 @@ test('Adding another person first leaves the personal listing available',async()
   assert.equal((await add('self','Duplicate profile')).status,409);
  }finally{h.sqlite.close();}
 });
+
+test('Directory image autofill accepts an approved member image only and cannot save a listing',async()=>{
+ const h=await harness();
+ try{
+  const {user}=await sessions(h),form=new FormData(),path='/api/directory/autofill',calls=[];
+  form.set('image',new Blob([fs.readFileSync('web/assets/community-together.jpg')],{type:'image/jpeg'}),'contact.jpg');
+  const send=(body=form,token=user.csrfToken)=>h.request(path,{method:'POST',token,form:body},member);
+  const suggestion={name:'Sample Contact',aliasOrType:'Sam',subtitle:'',address:'Test Avenue',contacts:[{kind:'phone',value:'0413 2000000',label:'Office'},{kind:'email',value:'sample@example.test',label:''}]};
+  h.env.OPENAI_API_KEY='local-only-synthetic-test-credential';
+  h.env.OPENAI_FETCH=async(url,opts)=>{
+   calls.push(JSON.parse(opts.body));
+   return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(suggestion)}]}]});
+  };
+  assert.equal((await send(form,'')).status,403);
+  const bad=new FormData();bad.set('image',new Blob(['invalid'],{type:'image/jpeg'}),'bad.jpg');
+  assert.equal((await send(bad)).status,400);
+  assert.equal(calls.length,0);
+  const response=await send();assert.equal(response.status,200,await response.clone().text());
+  assert.deepEqual((await response.json()).suggestion,suggestion);
+  assert.equal(calls[0].store,false);
+  assert.match(calls[0].input[0].content[1].image_url,/^data:image\/jpeg;base64,/);
+  assert.equal(calls[0].text.format.name,'directory_contact');
+  assert.ok(!JSON.stringify(calls[0]).includes('member@example.test'));
+  assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM auronet_settings WHERE key LIKE 'directory:entry:%'").get().n,0);
+  suggestion.contacts[0].value='not a number';assert.equal((await send()).status,422);
+  h.env.OPENAI_FETCH=async()=>Response.json({error:{code:'insufficient_quota'}},{status:429});
+  assert.match((await(await send()).json()).error,/credit/);
+ }finally{h.sqlite.close();}
+});
+
+test('One paste fills empty fields, keeps edits and labelled contacts separate, and never attaches the card',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const paste={},file={},feedback={},submit={},handlers={},added=[];
+ const box={querySelector:q=>q.includes('paste')?paste:q.includes('file')?file:feedback,addEventListener:(key,fn)=>handlers[key]=fn};
+ const elements=Object.fromEntries(['name','aliasOrType','subtitle','address','phone','email'].map(k=>[k,{value:'',maxLength:500}]));
+ elements.name.value='Existing name';elements.email.value='Me@example.test';
+ const form={isConnected:true,elements,querySelector:key=>key.includes('submit')?submit:box};
+ const image=new Blob(['sample'],{type:'image/jpeg'});let reads=0,requests=0;
+ const window={AuroPostEditor:{readClipboardImage:async()=>{reads++;return image;},prepare:async f=>f},
+  AuroSecurity:{request:async(path,options)=>{
+   requests++;assert.equal(path,'/api/directory/autofill');assert.deepEqual([...options.form.keys()],['image']);
+   assert.equal(submit.disabled,true);elements.address.value='Typed during read';
+   return {suggestion:{name:'Test',aliasOrType:'Sam',subtitle:'',address:'Other',contacts:[
+    {kind:'email',value:'me@example.test',label:''},{kind:'phone',value:'0413 2000000',label:''},
+    {kind:'phone',value:'0413 3000000',label:'Bookings'}]}};
+  }}};
+ runInNewContext(fs.readFileSync('web/member-directory.js','utf8'),{window,FormData});
+ window.AuroMemberDirectory.bindAutofill(form,()=>added,(_,c)=>added.push(c));
+ await paste.onclick();
+ assert.equal(reads,1);assert.equal(requests,1);assert.equal(submit.disabled,false);
+ assert.equal(elements.name.value,'Existing name');assert.equal(elements.address.value,'Typed during read');
+ assert.equal(elements.aliasOrType.value,'Sam');assert.equal(elements.email.value,'Me@example.test');
+ assert.equal(elements.phone.value,'0413 2000000');assert.equal(added[0].label,'Bookings');
+ let stopped=false;
+ await handlers.paste({clipboardData:{files:[image]},stopPropagation(){stopped=true;},preventDefault(){}});
+ assert.equal(stopped,true);assert.equal(requests,2);assert.equal(added.length,1);
+ assert.equal(elements.phone.value,'0413 2000000');
+});
