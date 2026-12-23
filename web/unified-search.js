@@ -82,17 +82,26 @@
   }));
   return {...current,alternatives:alternatives.filter(Boolean)};
  }
- async function shareResult(href,origin,device){
+ async function shareResult(href,origin,device,listingName){
   if(!acceptedPath(href))return null;
   const url=new URL(href,origin);
   if(url.origin!==origin)return null;
-  // Share the link only, not search text, names, phone numbers or account details.
+  // Public-facing domains should not depend on the host that opened the app.
+  if(['www.auronet2.com','auronet2.com','auronet2-private.vercel.app','auronet-community-recreation.indispirit.chatgpt.site'].includes(url.hostname)){
+   url.hostname='www.auronet2.com';url.protocol='https:';url.port='';
+  }
+  // Only explicitly shared unit/service names are included in the user's
+  // message. Never expose a private person or listing to an unauthenticated crawler.
+  const name=url.pathname==='/directory/'&&url.searchParams.get('kind')==='units'&&url.searchParams.has('entry')&&typeof listingName==='string'
+   ?listingName.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160):'';
+  const title=name||(url.pathname==='/directory/'?'Auronet2 Directory Listing':'AuroNet2 result');
+  const text=name?name+'\n'+url.href:url.href;
   if(typeof device.share==='function'){
-   try{await device.share({title:url.pathname==='/directory/'?'Auronet2 Directory Listing':'AuroNet2 result',url:url.href});return {message:'Link shared.'};}
+   try{await device.share({title,...(name?{text:name}:{}),url:url.href});return {message:'Link shared.'};}
    catch(error){if(error.name==='AbortError')return null;}
   }
-  try{await device.clipboard.writeText(url.href);return {message:'Link copied.'};}
-  catch{return {message:'Copy this link:',url:url.href};}
+  try{await device.clipboard.writeText(text);return {message:'Link copied.'};}
+  catch{return {message:'Copy this link:',url:text};}
  }
  function bind(dialog,providers){
   const form=dialog.querySelector('#global-search'),input=dialog.querySelector('#global-query'),status=dialog.querySelector('[data-search-status]'),results=dialog.querySelector('[data-search-results]'),filters=[...dialog.querySelectorAll('[data-search-filter]')],group=dialog.querySelector('[data-search-filters]');
@@ -148,7 +157,7 @@
      const feedbackAPI=window.AuroButtonFeedback;
      if(share.getAttribute?.('aria-busy')==='true')return;
      feedbackAPI?.show(share,'pending',typeof navigator.share==='function'?'Sharing…':'Copying…');
-     const out=await shareResult(item.href,location.origin,navigator);
+     const out=await shareResult(item.href,location.origin,navigator,item.title);
      if(!out||rev!==run){feedbackAPI?.clear(share);return;}
      if(out.url)feedbackAPI?.show(share,'error','Copy manually');
      else feedbackAPI?.show(share,'success',out.message==='Link shared.'?'Shared!':'Copied!');

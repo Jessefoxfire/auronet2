@@ -459,3 +459,16 @@ test('Saving a second contact refreshes the open search and invalidates results 
  await new Promise(setImmediate);
  assert.equal(ui.results.children[0].children[1].children.length,3);
 });
+
+test('Unit sharing includes the unit name and canonical domain; people remain generic',async()=>{
+ const old='https://auronet2-private.vercel.app';
+ const path='/directory/?kind=units&entry=242a98d263dab64f1316c88f',url='https://www.auronet2.com'+path,seen=[];
+ await window.AuroUnifiedSearch.shareResult(path,old,{share:async payload=>seen.push(payload)},'Pour Tous Water');
+ assert.equal(seen[0].title,'Pour Tous Water');assert.equal(seen[0].text,'Pour Tous Water');assert.equal(seen[0].url,url);
+ await window.AuroUnifiedSearch.shareResult(path,old,{clipboard:{writeText:async text=>seen.push(text)}},'Pour Tous Water');
+ assert.equal(seen[1],'Pour Tous Water\n'+url);
+ const person='/directory/?kind=people&entry=private-person';
+ await window.AuroUnifiedSearch.shareResult(person,old,{share:async payload=>seen.push(payload)},'Private Person');
+ assert.equal(seen[2].title,'Auronet2 Directory Listing');assert.equal(seen[2].text,undefined);
+ assert.equal(seen[2].url,'https://www.auronet2.com'+person);
+});

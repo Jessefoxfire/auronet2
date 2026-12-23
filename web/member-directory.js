@@ -203,7 +203,7 @@
     const feedback=button.closest('article').querySelector('.directory-share-feedback');
     button.onclick=async()=>{
      feedback.hidden=true;
-     const result=await window.AuroUnifiedSearch.shareResult(href,location.origin,navigator);
+     const result=await window.AuroUnifiedSearch.shareResult(href,location.origin,navigator,record.name);
      if(!result)return;
      feedback.textContent=result.message;
      if(result.url){
