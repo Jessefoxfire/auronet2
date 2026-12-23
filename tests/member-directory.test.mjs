@@ -410,3 +410,51 @@ test('Directory reviews belong to the signed-in rater and share only the written
   assert.deepEqual((await read()).reviews,[]);
  }finally{h.sqlite.close();}
 });
+
+test('Community-added service contacts show ratings in People, All and direct links without rating personal profiles',async()=>{
+ const h=await harness();
+ try{
+  const {user,admin}=await sessions(h);
+  const id='person-'+crypto.randomUUID(),key='directory:entry:people:'+id;
+  const fields={name:'Shankar Plumber',subtitle:'',aliasOrType:'',address:'',email:'',phone:'',photo:'',contacts:[{kind:'phone',label:'mobile',value:'9876543210'}]};
+  // Reproduce a contributed listing that predates the contact type field.
+  const value=await encrypt(h.env,{created:true,fields,editorMemberId:'contributor',version:1},key);
+  h.sqlite.prepare('INSERT INTO auronet_settings (key,value) VALUES (?,?)').run(key,value);
+  const path='/api/directory/people/'+id;
+  const read=async()=>(await(await h.request('/api/directory?kind=people&entry='+id,{},member)).json()).entry;
+  const send=(url,data,token=user.csrfToken,viewer=member)=>h.request(url,{method:'PUT',data,token},viewer);
+  const before=await read();
+  assert.deepEqual(before.rating,{count:0,mine:null,average:null});
+  assert.equal(before.canEdit,false);
+  assert.equal((await send(path+'/rating',{score:8})).status,200);
+  const written=await send(path+'/reviews',{review:'Helpful and on time.'});
+  assert.equal(written.status,200,await written.clone().text());
+  assert.equal((await read()).hasReview,true);
+  for(const kind of ['people','all']){
+   const result=await(await h.request('/api/directory?kind='+kind+'&q=Plumber')).json();
+   const listing=result.entries.find(e=>e.id===id);
+   assert.deepEqual(listing.rating,{count:1,average:8,mine:null});
+   assert.equal(listing.reviewCount,1);
+  }
+  const review=(await(await h.request(path+'/reviews')).json()).reviews[0];
+  assert.equal(review.text,'Helpful and on time.');
+  assert.equal(review.mine,false);
+  assert.equal((await h.request(path+'/reviews',{},{})).status,401);
+  const change=(version,contactType)=>send(path,{...fields,version,contactType},admin.csrfToken,owner);
+  assert.equal((await change(1,'person')).status,200);
+  assert.equal((await read()).rating,undefined);
+  assert.equal((await send(path+'/rating',{score:4})).status,404);
+  assert.equal((await h.request(path+'/reviews')).status,404);
+  assert.equal((await change(2,'service')).status,200);
+  assert.equal((await read()).reviewCount,1);
+  const personal=(await(await h.request('/api/directory/people/31',{},member)).json()).entry;
+  assert.equal((await send('/api/directory/people/31',{...editFields(personal),contactType:'service'})).status,400);
+  assert.equal((await send('/api/directory/people/31/rating',{score:7})).status,404);
+  for(const [extra,eligible] of [[{},false],[{contactType:'service'},true],[{contacts:[{kind:'phone',label:'Plumbing',value:'9876543210'}]},true]]){
+   const response=await h.request('/api/directory/people',{method:'POST',token:user.csrfToken,data:{...fields,listingFor:'other',name:'New contact',...extra}},member);
+   const added=(await response.json()).entry;
+   const detail=await(await h.request('/api/directory?kind=people&entry='+added.id,{},member)).json();
+   assert.equal(!!detail.entry.rating,eligible);
+  }
+ }finally{h.sqlite.close();}
+});
