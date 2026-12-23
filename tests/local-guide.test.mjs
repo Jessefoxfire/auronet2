@@ -237,3 +237,36 @@ test('Directory service photos follow published, unambiguous guide matches and s
   assert.equal((await read()).some(r=>r.servicePhoto),false);
  }finally{h.sqlite.close();}
 });
+
+test('Places limits cover all members and reserve complete photo batches before external calls',async()=>{
+ const h=harness();
+ try{
+  const {admin,user}=await sessions(h);
+  const item=await create(h,user,{...data,publish:true,mapUrl:'https://www.google.com/maps/search/?query_place_id=ChIJWorkshop'});
+  const open=(session,actor)=>h.request('/api/local-guide/'+item.id+'/gallery',{method:'POST',token:session.csrfToken,data:{}},actor);
+  let lookups=0,photos=0;
+  h.env.GOOGLE_PLACES_API_KEY='test-only';
+  h.env.GUIDE_FETCH=async url=>{
+   if(url.includes('/media?')){
+    photos++;
+    return Response.json({photoUri:'https://lh3.googleusercontent.com/p/picture'});
+   }
+   lookups++;
+   return Response.json({photos:[{name:'places/ChIJWorkshop/photos/a'},{name:'places/ChIJWorkshop/photos/b'}]});
+  };
+  assert.equal((await open(user,member)).status,200);
+  const update=h.sqlite.prepare("UPDATE auronet_rate_limits SET count=? WHERE bucket LIKE ?");
+  assert.equal(update.run(958,'guide:places:photo:%').changes,1);
+  const attempts=await Promise.all([open(user,member),open(admin,owner)]);
+  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,429]);
+  assert.equal(photos,4);
+  assert.equal(lookups,3);
+  assert.equal(update.run(960,'guide:places:lookup:%').changes,1);
+  assert.equal((await open(admin,owner)).status,429);
+  assert.equal(lookups,3);
+  assert.equal(photos,4);
+  h.sqlite.prepare("UPDATE auronet_rate_limits SET bucket=bucket||'-previous' WHERE bucket LIKE 'guide:places:%'").run();
+  assert.equal((await open(user,member)).status,200);
+  assert.equal(photos,6);
+ }finally{h.sqlite.close();}
+});

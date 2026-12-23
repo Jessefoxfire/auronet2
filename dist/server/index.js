@@ -2533,6 +2533,17 @@ function createLocalGuide({directory,serviceRatings,HttpError,json,readBody,exac
   const link=mapLink(data.mapUrl);
   return data.kind==='Service'&&link&&googlePlace(link)?link:null;
  }
+ // Reserve the full batch atomically before making billable requests. Include
+ // failed attempts and share the cap across all users and Worker instances.
+ const billingMonth=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit'});
+ async function reservePlaces(env,kind,count){
+  const key='guide:places:'+kind+':'+billingMonth.format(Date.now());
+  const reserved=await env.DB.prepare(
+   'INSERT INTO auronet_rate_limits (bucket,count,expires_at) VALUES (?,?,?) '+
+   'ON CONFLICT(bucket) DO UPDATE SET count=count+excluded.count WHERE count+excluded.count<=960 RETURNING count'
+  ).bind(key,count,Math.floor(Date.now()/1000)+35*86400).first();
+  if(!reserved)throw new HttpError(429,'This month’s gallery limit has been reached. Open Google Maps to see more photos.');
+ }
  async function gallery(request,env,u,id){
   if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
   exactFields(await readBody(request),[]);
@@ -2543,6 +2554,7 @@ function createLocalGuide({directory,serviceRatings,HttpError,json,readBody,exac
   await rateLimit(env,u,'guide-gallery',12,3600);
   const get=env.GUIDE_FETCH||fetch,signal=AbortSignal.timeout(12000);
   async function places(path,mask,body){
+   if(mask)await reservePlaces(env,'lookup',1);
    const headers={'X-Goog-Api-Key':env.GOOGLE_PLACES_API_KEY};
    if(mask)headers['X-Goog-FieldMask']=mask;
    if(body)headers['Content-Type']='application/json';
@@ -2589,6 +2601,8 @@ function createLocalGuide({directory,serviceRatings,HttpError,json,readBody,exac
     place=exact[0];
    }
    const refs=(place.photos||[]).filter(p=>/^places\/[\w-]+\/photos\/[\w-]+$/.test(p.name)).slice(0,6);
+   if(!refs.length)return empty();
+   await reservePlaces(env,'photo',refs.length);
    const photos=await Promise.all(refs.map(async ref=>{
     try{
      const {photoUri}=await places(ref.name+'/media?maxWidthPx=960&maxHeightPx=960&skipHttpRedirect=true');
@@ -2601,7 +2615,10 @@ function createLocalGuide({directory,serviceRatings,HttpError,json,readBody,exac
    }));
    if(refs.length&&!photos.some(Boolean))throw Error('Media unavailable');
    return json({photos:photos.filter(Boolean)});
-  }catch{throw new HttpError(502,'Photos are temporarily unavailable. Open Google Maps or try again later.');}
+  }catch(error){
+   if(error instanceof HttpError)throw error;
+   throw new HttpError(502,'Photos are temporarily unavailable. Open Google Maps or try again later.');
+  }
  }
  async function importListing(request,env,u){
   const input=await readBody(request,16000);exactFields(input,['text']);
