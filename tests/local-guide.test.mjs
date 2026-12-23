@@ -70,3 +70,55 @@ test('Guide reviews are only available for published services and keep each memb
   assert.equal((await h.request(url+'/reviews')).status,404);
  }finally{h.sqlite.close();}
 });
+
+test('Pasted Google Maps previews supply address, link and a photo without publishing',async()=>{
+ const h=harness();
+ try{
+  const {user}=await sessions(h),calls=[],jpeg=fs.readFileSync('web/assets/community-together.jpg');
+  const short='https://maps.app.goo.gl/Example123',full='https://www.google.com/maps/place/Cycle+Shop',photo='https://lh3.googleusercontent.com/p/example';
+  h.env.GUIDE_FETCH=async(url,options)=>{
+   calls.push(url);assert.equal(options.headers?.cookie,undefined);
+   if(url===short)return Response.redirect(full,302);
+   if(url===full)return new Response('<head><meta content="Cycles &amp; Co · 7 Main Road, Auroville 605101" property="og:title"><meta property="og:image" content="'+photo+'"></head>');
+   assert.equal(url,photo);return new Response(jpeg,{headers:{'content-type':'image/jpeg'}});
+  };
+  const read=(text,token=user.csrfToken,who=member)=>h.request('/api/local-guide/import',{method:'POST',token,data:{text}},who);
+  assert.equal((await read(short,'',{})).status,401);
+  assert.equal((await read(short,'')).status,403);
+  assert.equal((await read('https://example.com/maps/place/Bad')).status,400);
+  assert.deepEqual(calls,[]);
+  const result=await(await read(short)).json();
+  assert.deepEqual(calls,[short,full,photo]);
+  assert.equal(result.suggestion.provider,'Cycles & Co');
+  assert.equal(result.suggestion.mapUrl,short);
+  assert.equal(result.suggestion.location,'7 Main Road, Auroville 605101');
+  assert.equal(result.suggestion.photo,'data:image/jpeg;base64,'+jpeg.toString('base64'));
+  assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM auronet_guide').get().n,0);
+  h.env.GUIDE_FETCH=async url=>{calls.push(url);return Response.redirect('https://example.com/',302);};
+  const fallback=await(await read('Shop\nAddress: 21 Main Road, Auroville 605101\n'+short)).json();
+  assert.equal(fallback.suggestion.location,'21 Main Road, Auroville 605101');
+  assert.equal(fallback.suggestion.mapUrl,short);
+  assert.deepEqual(calls.slice(3),[short]);
+  assert.equal((await(await read(full)).json()).suggestion.location,'Cycle Shop');
+  const old=await create(h,user,{...data,location:'Dryfall forestcarpentryRajeshwari College Rd, Auroville 605101maps.app.goo.gl',mapUrl:''});
+  assert.equal(old.location,'Dryfall forestcarpentry, Rajeshwari College Rd, Auroville 605101');
+ }finally{h.sqlite.close();}
+});
+
+test('Maps screenshots separate address and link, accept only bounded crops and fall back to a map search',async()=>{
+ const h=harness();
+ try{
+  const {user}=await sessions(h);
+  h.env.OPENAI_API_KEY='synthetic-preview-only-key';
+  const info={title:'Cycle repairs',description:'Repairs',kind:'Service',price:'',location:'Main Road, Auroville 605101maps.app.goo.gl',condition:'',sellerName:'Cycle shop',phone:'',email:'',notes:'',photoBounds:'10,100,440,400;500,100,920,400;0,0,1500,200',mapUrl:'https://maps.app.goo.gl/Example123'};
+  h.env.OPENAI_FETCH=async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(info)}]}]});
+  const image='data:image/jpeg;base64,'+fs.readFileSync('web/assets/community-together.jpg').toString('base64');
+  const read=async()=> (await(await h.request('/api/local-guide/assist',{method:'POST',token:user.csrfToken,data:{image}},member)).json()).suggestion;
+  const first=await read();
+  assert.equal(first.location,'Main Road, Auroville 605101');
+  assert.equal(first.mapUrl,info.mapUrl);
+  assert.deepEqual(first.photoBounds,[[10,100,440,400],[500,100,920,400]]);
+  info.mapUrl='https://example.org/missing';
+  assert.equal((await read()).mapUrl,'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(first.location));
+ }finally{h.sqlite.close();}
+});
