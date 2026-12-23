@@ -4,13 +4,13 @@
  // The workshop's public portfolio belongs to the business, not to a member profile.
  function workshopGallery(p){
   if(p.kind!=='Service'||p.provider?.trim().toLowerCase()!=='mani'||!/^dry\s*fall\s+forest\s*carpentry\b/i.test(p.location?.trim()||''))return '';
-  return `<details class="guide-portfolio">
+  return `<details class="guide-portfolio" open>
    <summary>
     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-5 4 4 4-6 5 6"/></svg>
     <span><strong><span class="guide-gallery-open">View gallery</span><span class="guide-gallery-close">Hide gallery</span></strong><small>Dry Fall Forest Carpentry · Instagram</small></span>
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 6 5 5 5-5"/></svg>
    </summary>
-   <div class="guide-gallery-frame"></div>
+   <div class="guide-gallery-frame"><iframe title="Dry Fall Forest Carpentry photo gallery on Instagram" loading="lazy" referrerpolicy="no-referrer" src="https://www.instagram.com/forestcarpentry_av_since_1981/embed/"></iframe></div>
    <nav aria-label="Dry Fall project galleries">
     <a href="https://forestcarpentry.dryfall.org/keeth-house" target="_blank" rel="noopener noreferrer">Keeth House ↗</a>
     <a href="https://forestcarpentry.dryfall.org/aurogreen-auroville" target="_blank" rel="noopener noreferrer">Aurogreen House ↗</a>
@@ -50,9 +50,11 @@
   const host=box.querySelector('.guide-gallery-frame');
   if(!box.open){host.replaceChildren();return;}
   if(box.dataset?.mapsGallery)return showMapsGallery(box,host);
+  if(host.firstElementChild)return;
   const frame=document.createElement('iframe');
   frame.title='Dry Fall Forest Carpentry photo gallery on Instagram';
   frame.referrerPolicy='no-referrer';
+  frame.loading='lazy';
   frame.src='https://www.instagram.com/forestcarpentry_av_since_1981/embed/';
   host.replaceChildren(frame);
  }

@@ -59,7 +59,7 @@ test('Products and services guide opens directly from guideq and keeps its own b
  assert.equal(node('#local-guide-details').hidden,true);
 });
 
-test('Only the Dry Fall service loads its gallery on request and releases it on close',async()=>{
+test('Only the Dry Fall service opens its gallery by default and releases it on close',async()=>{
  const {window,root,node}=setup('local-guide','?guideq=carpentry',async()=>({entries:[
   {id:'a',title:'Carpentry and tree-cutting services',provider:'Mani',kind:'Service',location:'Dryfall forestcarpentry, Rajeshwari College Rd'},
   {id:'b',title:'Other carpentry',provider:'Mani',kind:'Service',location:'Auroville'},
@@ -70,17 +70,31 @@ test('Only the Dry Fall service loads its gallery on request and releases it on 
  await settle();
  const results=node('.guide-results');
  assert.equal(results.innerHTML.match(/View gallery/g)?.length,1);
- assert.match(results.innerHTML,/Carpentry and tree-cutting services.*<details class="guide-portfolio">/);
+ assert.match(results.innerHTML,/Carpentry and tree-cutting services.*<details class="guide-portfolio" open>/);
  assert.match(results.innerHTML,/forestcarpentry\.dryfall\.org\/keeth-house/);
- assert.doesNotMatch(results.innerHTML,/<iframe/);
+ assert.match(results.innerHTML,/<iframe[^>]*loading="lazy"[^>]*src="https:\/\/www\.instagram\.com\/forestcarpentry_av_since_1981\/embed\/"/);
  let frame;
  const target={open:true,matches:selector=>selector==='details.guide-portfolio',querySelector:()=>({replaceChildren(child){frame=child;}})};
  results.ontoggle({target});
  assert.equal(frame.tag,'iframe');
+ assert.equal(frame.loading,'lazy');
  assert.equal(frame.src,'https://www.instagram.com/forestcarpentry_av_since_1981/embed/');
  target.open=false;
  results.ontoggle({target});
  assert.equal(frame,undefined);
+});
+
+test('Uploaded listing images appear immediately, while billable Maps photos remain opt-in',async()=>{
+ const {window,root,node}=setup('local-guide','?guideq=repair',async url=>{
+  assert.equal(url,'/api/local-guide?scope=published');
+  return {entries:[{id:'a',title:'Bicycle repair',kind:'Service',images:['/example.jpg'],mapsGallery:true,mapUrl:'https://maps.google.com/example'}],canReview:false};
+ });
+ window.AuroLocalGuide.mount(root);
+ await settle();
+ const html=node('.guide-results').innerHTML;
+ assert.match(html,/<img src="\/example\.jpg"/);
+ assert.match(html,/<details class="guide-portfolio" data-maps-gallery="a">/);
+ assert.doesNotMatch(html,/<details[^>]*\bopen\b/);
 });
 
 test('AuroSocial no longer displays its own search field and sends both responsive controls to the shared dialog',()=>{
