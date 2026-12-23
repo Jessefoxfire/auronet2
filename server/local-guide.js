@@ -1,4 +1,4 @@
-export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos,listContent}){
+export function createLocalGuide({directory,serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos,listContent}){
  const ids=/^[a-f0-9-]{36}$/,imagePattern=/^\/guide-media\/[a-f0-9]{64}\.jpg$/;
  const allowed=u=>{if(u.isPublic||!['Admin','Moderator','User'].includes(u.role))throw new HttpError(403,'An approved account is required.');};
  const generated=r=>r.source_key!==r.id;
@@ -91,6 +91,82 @@ export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFi
   }
   return {};
  }
+ // Request photos only when a member opens a published service gallery.
+ // Never persist Places photos, transient resource names or author data.
+ function galleryLink(data){
+  const link=mapLink(data.mapUrl);
+  return data.kind==='Service'&&link&&googlePlace(link)?link:null;
+ }
+ async function gallery(request,env,u,id){
+  if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');
+  exactFields(await readBody(request),[]);
+  const row=await env.DB.prepare("SELECT * FROM auronet_guide WHERE id=? AND status='Published'").bind(id).first();
+  const item=row&&await output(env,row,u);
+  let url=item&&galleryLink(item);
+  if(!url||!env.GOOGLE_PLACES_API_KEY)throw new HttpError(404,'Gallery unavailable.');
+  await rateLimit(env,u,'guide-gallery',12,3600);
+  const get=env.GUIDE_FETCH||fetch,signal=AbortSignal.timeout(12000);
+  async function places(path,mask,body){
+   const headers={'X-Goog-Api-Key':env.GOOGLE_PLACES_API_KEY};
+   if(mask)headers['X-Goog-FieldMask']=mask;
+   if(body)headers['Content-Type']='application/json';
+   const res=await get('https://places.googleapis.com/v1/'+path,{
+    method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal
+   });
+   if(!res.ok)throw Error('Places unavailable');
+   return res.json();
+  }
+  const empty=()=>json({photos:[]});
+  try{
+   for(let hop=0;hop<3&&['goo.gl','maps.app.goo.gl'].includes(url.hostname);hop++){
+    const response=await get(url.href,{redirect:'manual',signal});
+    const to=response.headers.get('location');
+    await response.body?.cancel();
+    if(!to||response.status<300||response.status>=400)return empty();
+    url=new URL(to,url);
+    if(!googlePlace(url))return empty();
+   }
+   const params=url.searchParams;
+   const placeId=params.get('query_place_id')||params.get('place_id')||params.get('q')?.match(/^place_id:(.+)$/)?.[1]||url.pathname.match(/!1s(ChIJ[\w-]+)/)?.[1];
+   let place;
+   if(placeId&&/^[\w-]{8,255}$/.test(placeId)){
+    place=await places('places/'+placeId,'photos');
+   }else{
+    // Resolve only the business identified by the Maps link. Never send member contacts or reviews.
+    const name=addressFromLink(url).trim().slice(0,250);
+    const hexCid=url.pathname.match(/!1s0x[\da-f]+:0x([\da-f]{1,16})/i)?.[1];
+    const cid=params.get('cid')||(hexCid&&String(BigInt('0x'+hexCid)));
+    const normal=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+    const provider=item.provider?.trim();
+    const query=name===item.location&&provider&&!normal(name).includes(normal(provider))?provider+', '+name:name;
+    if(!query||/^[-\d.,\s]+$/.test(query))return empty();
+    const {places:matches=[]}=await places('places:searchText','places.photos,places.displayName,places.formattedAddress,places.googleMapsUri',
+     {textQuery:query.slice(0,400),pageSize:3,languageCode:'en',regionCode:'IN'});
+    const exact=matches.filter(p=>{
+     if(cid)return p.googleMapsUri&&new URL(p.googleMapsUri).searchParams.get('cid')===cid;
+     const label=normal(p.displayName?.text);
+     if(label.length<4||![name.split(',')[0],provider,item.location.split(',')[0]].some(x=>normal(x)===label))return false;
+     const address=normal(p.formattedAddress);
+     return item.location.split(/[,\n]/).map(normal).some(x=>x.length>=5&&x!==label&&address.includes(x));
+    });
+    if(exact.length!==1)return empty();
+    place=exact[0];
+   }
+   const refs=(place.photos||[]).filter(p=>/^places\/[\w-]+\/photos\/[\w-]+$/.test(p.name)).slice(0,6);
+   const photos=await Promise.all(refs.map(async ref=>{
+    try{
+     const {photoUri}=await places(ref.name+'/media?maxWidthPx=960&maxHeightPx=960&skipHttpRedirect=true');
+     if(!/^https:\/\/lh3\.googleusercontent\.com\//.test(photoUri))return null;
+     const authors=(ref.authorAttributions||[]).map(a=>({
+      name:a.displayName||'Google Maps contributor',uri:/^https:\/\/(?:www\.|maps\.)?google\.com\//.test(a.uri)?a.uri:''
+     }));
+     return {src:photoUri,authors};
+    }catch{return null;}
+   }));
+   if(refs.length&&!photos.some(Boolean))throw Error('Media unavailable');
+   return json({photos:photos.filter(Boolean)});
+  }catch{throw new HttpError(502,'Photos are temporarily unavailable. Open Google Maps or try again later.');}
+ }
  async function importListing(request,env,u){
   const input=await readBody(request,16000);exactFields(input,['text']);
   const text=textField(input.text,4000,true);
@@ -112,16 +188,57 @@ export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFi
   }
   return json({suggestion:details});
  }
+ const categoriesFor=data=>data.kind==='Service'?directory.categoriesFor(data.title,data.serviceCategory):[];
+ async function publishedServices(env){
+  const {results}=await env.DB.prepare("SELECT id,payload FROM auronet_guide WHERE status='Published' LIMIT 2000").all();
+  const entries=await Promise.all(results.map(r=>decrypt(env,r.payload,'guide:'+r.id)));
+  return entries.filter(item=>item.kind==='Service');
+ }
+ // Keep derived photos separate from editable directory data. Removing a guide entry
+ // immediately withdraws its photo, even if a directory entry was edited in between.
+ async function attachPhotos(env,entries){
+  const missing=entries.filter(e=>!e.photo);
+  if(!missing.length)return;
+  const normal=s=>String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const phone=s=>String(s||'').replace(/\D/g,'').replace(/^(?:91|0)(?=\d{10}$)/,'');
+  const guide=(await publishedServices(env)).filter(p=>imagePattern.test(p.images?.[0]));
+  for(const entry of missing){
+   const name=normal(entry.name);
+   const numbers=[...(entry.phone||'').split(/[\n,;]/),...(entry.contacts||[]).filter(c=>c.kind==='phone').map(c=>c.value)].map(phone).filter(v=>v.length>=10);
+   const emails=[...(entry.email||'').split(/[\s,;]+/),...(entry.contacts||[]).filter(c=>c.kind==='email').map(c=>c.value)].map(v=>v.toLowerCase()).filter(Boolean);
+   const candidates=guide.filter(p=>{
+    const provider=normal(p.provider);
+    if(!provider||!name)return false;
+    const sameContact=numbers.includes(phone(p.phone))||emails.includes(p.email?.toLowerCase());
+    if(sameContact)return provider===name||Math.min(name.length,provider.length)>=4&&(name.startsWith(provider)||provider.startsWith(name));
+    if((numbers.length&&phone(p.phone))||(emails.length&&p.email))return false;
+    return name===provider&&name.length>=8&&entry.name.trim().includes(' ');
+   });
+   if(candidates.length===1)entry.servicePhoto=candidates[0].images[0];
+  }
+ }
+ async function categoryList(env){
+  const categories=new Map();
+  function add(label,source){
+   const key=label.toLowerCase();
+   if(!categories.has(key))categories.set(key,{label});
+   categories.get(key)[source]=true;
+  }
+  for(const item of await publishedServices(env))for(const label of categoriesFor(item))add(label,'guide');
+  for(const label of await directory.shortcutCategories(env))add(label,'directory');
+  return json({categories:[...categories.values()].sort((a,b)=>a.label.localeCompare(b.label))});
+ }
  async function output(env,r,u){
   const data=await decrypt(env,r.payload,'guide:'+r.id);
-  return {...data,...locationDetails(data.location,data.mapUrl),id:r.id,status:r.status,version:r.version,createdAt:r.created_at,publishedAt:r.published_at,canEdit:editable(r,u),generated:generated(r),canApprove:r.status==='Pending'&&approvable(r,u)};}
+  return {...data,...locationDetails(data.location,data.mapUrl),serviceCategories:categoriesFor(data),mapsGallery:Boolean(env.GOOGLE_PLACES_API_KEY&&r.status==='Published'&&galleryLink(data)),id:r.id,status:r.status,version:r.version,createdAt:r.created_at,publishedAt:r.published_at,canEdit:editable(r,u),generated:generated(r),canApprove:r.status==='Pending'&&approvable(r,u)};}
  function validate(input){
-  exactFields(input,['title','kind','provider','description','location','mapUrl','website','phone','email','images','version','publish']);
+  exactFields(input,['title','kind','provider','description','location','mapUrl','website','phone','email','images','serviceCategory','version','publish']);
   if(input.publish!==undefined&&typeof input.publish!=='boolean')throw new HttpError(400,'Confirm whether to publish this entry.');
   const parsed=locationDetails(textField(input.location||'',250,true),textField(input.mapUrl||'',1000));
   input={...input,...parsed};
   const data=Object.fromEntries(Object.entries({title:120,provider:120,description:3000,location:250,mapUrl:1000,website:1000,phone:60,email:254}).map(([k,max])=>[k,textField(input[k]||'',max,['title','description','location'].includes(k))]));
   if(!['Product','Service'].includes(input.kind))throw new HttpError(400,'Choose product or service.');data.kind=input.kind;
+  data.serviceCategory=data.kind==='Service'?directory.categoryLabel(input.serviceCategory??''):'';
   for(const key of ['mapUrl','website'])if(data[key]){let url;try{url=new URL(data[key]);}catch{throw new HttpError(400,'Enter a complete HTTPS '+(key==='mapUrl'?'map':'website')+' link.');}if(url.protocol!=='https:'||url.username||url.password)throw new HttpError(400,'Use a secure HTTPS link without login details.');if(key==='mapUrl'&&!mapHosts.includes(url.hostname))throw new HttpError(400,'Use a Google Maps, Apple Maps or OpenStreetMap location link.');data[key]=url.href;}
   if(data.email&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(data.email))throw new HttpError(400,'Check the contact email.');
   data.images=input.images||[];if(!Array.isArray(data.images)||data.images.length>4||data.images.some(p=>typeof p!=='string'||!imagePattern.test(p)))throw new HttpError(400,'Choose up to four guide photos.');data.images=[...new Set(data.images)];return data;
@@ -143,6 +260,7 @@ export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFi
  }
  async function api(request,env,u,path,requestId,webSuggestions=[]){
   allowed(u);const admin=u.role==='Admin',url=new URL(request.url);
+  if(path==='/api/local-guide/categories'&&request.method==='GET')return categoryList(env);
   if(path==='/api/local-guide/import'&&request.method==='POST')return importListing(request,env,u);
   if(path==='/api/local-guide/sync'&&request.method==='POST'){if(!admin)throw new HttpError(403,'Administrator access is required.');exactFields(await readBody(request),[]);return sync(env,u,webSuggestions);}
   if(path==='/api/local-guide/photo'&&request.method==='POST'){
@@ -153,6 +271,8 @@ export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFi
    const stmt=env.DB.prepare('SELECT * FROM auronet_guide WHERE '+(scope==='review'?"status='Pending' AND source_key<>id":scope==='removed'?"status='Removed'":scope==='mine'?'owner_actor=?':"status='Published'")+' ORDER BY '+(scope==='published'?'published_at':'created_at')+' DESC,id DESC LIMIT 2000');const {results}=await(scope==='mine'?stmt.bind(u.actor):stmt).all();let entries=await Promise.all(results.map(r=>output(env,r,u)));const q=(url.searchParams.get('q')||'').slice(0,200).trim().toLocaleLowerCase();if(q)entries=entries.filter(p=>[p.title,p.description,p.provider,p.location,p.kind].join(' ').toLocaleLowerCase().includes(q));await serviceRatings.load(env,u,'guide',entries.filter(p=>p.status==='Published'&&p.kind==='Service'));
    return json({entries,canReview:admin});
   }
+  const galleryPath=path.match(/^\/api\/local-guide\/([a-f0-9-]{36})\/gallery$/);
+  if(galleryPath)return gallery(request,env,u,galleryPath[1]);
   const rate=path.match(/^\/api\/local-guide\/([a-f0-9-]{36})\/(rating|reviews)$/);
   if(rate){
    const row=await env.DB.prepare("SELECT * FROM auronet_guide WHERE id=? AND status='Published'").bind(rate[1]).first();
@@ -177,5 +297,5 @@ export function createLocalGuide({serviceRatings,HttpError,json,readBody,exactFi
    if(search.length<=1000)suggestion.mapUrl=search;
   }
  }
- return {api,media,cleanSuggestion};
+ return {api,media,cleanSuggestion,attachPhotos};
 }

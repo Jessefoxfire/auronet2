@@ -46,3 +46,10 @@
 .guide-gallery-frame iframe{display:block;width:100%;max-width:540px;margin:auto;height:540px;height:calc(min(66.67cqw,360px) + 226px);border:0}
 .guide-portfolio nav{display:flex;flex-wrap:wrap;gap:8px 16px;padding:12px 14px;font-size:13px}
 .guide-portfolio nav a{color:#306250;text-underline-offset:3px}
+.guide-place-photos{padding:10px;font-size:13px;color:#416354}
+.guide-place-photos:has(figure){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:12px}
+.guide-place-photos figure{margin:0;min-width:0}
+.guide-place-photos img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}
+.guide-place-photos figcaption{margin-top:5px;color:#36443f;font:12px/1.45 sans-serif;overflow-wrap:anywhere}
+.home-quick-services>.home-category-link{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.guide-dialog [data-category-field][hidden],.directory-edit-fields label[hidden]{display:none!important}

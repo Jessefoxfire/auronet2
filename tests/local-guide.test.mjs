@@ -122,3 +122,118 @@ test('Maps screenshots separate address and link, accept only bounded crops and 
   assert.equal((await read()).mapUrl,'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(first.location));
  }finally{h.sqlite.close();}
 });
+
+test('Maps gallery needs a published service and key, keeps credentials server-side and attributes photos',async()=>{
+ const h=harness();
+ try{
+  const {admin,user}=await sessions(h);
+  const item={...data,mapUrl:'https://maps.app.goo.gl/sample',publish:true};
+  const p=await create(h,user,item),pending=await create(h,user,{...item,publish:false}),product=await create(h,user,{...item,kind:'Product'});
+  const gallery=(p,identity=member)=>h.request('/api/local-guide/'+p.id+'/gallery',{method:'POST',token:user.csrfToken,data:{}},identity);
+  assert.equal(p.mapsGallery,false);
+  assert.equal((await gallery(p)).status,404);
+  h.env.GOOGLE_PLACES_API_KEY='sample-test-value';
+  assert.equal((await gallery(p,{})).status,401);
+  for(const other of [pending,product])assert.equal((await gallery(other)).status,404);
+  let calls=0;
+  h.env.GUIDE_FETCH=async(url,opts)=>{
+   calls++;
+   if(url===item.mapUrl){
+    assert.ok(!opts.headers);
+    return Response.redirect('https://www.google.com/maps/search/?api=1&query=shop&query_place_id=ChIJWorkshop',302);
+   }
+   assert.equal(opts.headers['X-Goog-Api-Key'],h.env.GOOGLE_PLACES_API_KEY);
+   assert.equal(opts.redirect,'error');
+   if(url==='https://places.googleapis.com/v1/places/ChIJWorkshop')return Response.json({photos:Array.from({length:10},(_,i)=>({name:'places/ChIJWorkshop/photos/img'+i,authorAttributions:[{displayName:'Photographer',uri:'https://www.google.com/maps/contrib/123'}]}))});
+   assert.match(url,/^https:\/\/places\.googleapis\.com\/v1\/places\/ChIJWorkshop\/photos\/img\d\/media\?/);
+   return Response.json({photoUri:'https://lh3.googleusercontent.com/p/picture'});
+  };
+  const list=await(await h.request('/api/local-guide')).json();
+  assert.equal(list.entries.find(e=>e.id===p.id).mapsGallery,true);
+  assert.equal(calls,0);
+  const response=await gallery(p);
+  assert.match(response.headers.get('cache-control'),/no-store/);
+  const result=await response.json();
+  assert.equal(result.photos.length,6);
+  assert.equal(result.photos[0].authors[0].name,'Photographer');
+  assert.ok(!JSON.stringify(result).includes(h.env.GOOGLE_PLACES_API_KEY));
+  assert.equal(calls,8);
+  h.env.GUIDE_FETCH=async()=>Response.redirect('https://example.com',302);
+  assert.deepEqual(await(await gallery(p)).json(),{photos:[]});
+  await action(h,p,admin,'remove');
+  assert.equal((await gallery(p)).status,404);
+ }finally{h.sqlite.close();}
+});
+test('Maps does not borrow photos for an ambiguous business or address',async()=>{
+ const h=harness();
+ try{
+  const {user}=await sessions(h);
+  h.env.GOOGLE_PLACES_API_KEY='sample-test-value';
+  const p=await create(h,user,{...data,publish:true,mapUrl:'https://www.google.com/maps/place/Local+cycle+workshop',location:'Workshop Street, Auroville'});
+  let places=[];
+  h.env.GUIDE_FETCH=async(url,opts)=>{
+   if(url.endsWith('places:searchText')){
+    assert.equal(JSON.parse(opts.body).textQuery,'Local cycle workshop');
+    return Response.json({places});
+   }
+   return Response.json({photoUri:'https://lh3.googleusercontent.com/p/picture'});
+  };
+  const read=async()=> (await(await h.request('/api/local-guide/'+p.id+'/gallery',{method:'POST',token:user.csrfToken,data:{}},member)).json()).photos.length;
+  const match={displayName:{text:'Local cycle workshop'},formattedAddress:'Workshop Street, Auroville',photos:[{name:'places/test/photos/ref'}]};
+  places=[match,match];assert.equal(await read(),0);
+  places=[{...match,formattedAddress:'Other city'}];assert.equal(await read(),0);
+  places=[match];assert.equal(await read(),1);
+ }finally{h.sqlite.close();}
+});
+
+test('Shortcuts combine contributed directory trades with published guide categories only',async()=>{
+ const h=harness();
+ try{
+  const {user}=await sessions(h);
+  const list=async()=> (await(await h.request('/api/local-guide/categories',{},member)).json()).categories;
+  assert.equal((await h.request('/api/local-guide/categories',{},{})).status,401);
+  await create(h,user,{...data,serviceCategory:'Pending'});
+  await create(h,user,{...data,kind:'Product',serviceCategory:'Product',publish:true});
+  assert.deepEqual(await list(),[]);
+  const live=await create(h,user,{...data,title:'Carpentry and tree-cutting services',publish:true});
+  const other=await create(h,user,{...data,serviceCategory:'Shoe repair',publish:true});
+  const add=async(name,contactType,serviceCategory)=>h.request('/api/directory/people',{method:'POST',token:user.csrfToken,data:{
+   listingFor:'other',contactType,name,serviceCategory,address:'',photo:'',phone:'9000012345',email:'',subtitle:'',aliasOrType:''
+  }},member);
+  assert.equal((await add('Example carpenter','auto','')).status,201);
+  assert.equal((await add('Example Cleaner','person','')).status,201);
+  assert.equal((await add('Example workshop','service','Shoe repair')).status,201);
+  assert.deepEqual(await list(),[{label:'Carpentry',guide:true,directory:true},{label:'Shoe repair',guide:true,directory:true},{label:'Tree cutting',guide:true}]);
+  const query=await(await h.request('/api/directory?kind=all&serviceCategory=Shoe%20repair',{},member)).json();
+  assert.deepEqual(query.entries.map(r=>r.name),['Example workshop']);
+  await action(h,live,user,'remove',member);
+  await action(h,other,user,'remove',member);
+  assert.deepEqual(await list(),[{label:'Carpentry',directory:true},{label:'Shoe repair',directory:true}]);
+ }finally{h.sqlite.close();}
+});
+
+test('Directory service photos follow published, unambiguous guide matches and stay out of personal cards',async()=>{
+ const h=harness();
+ try{
+  const {user}=await sessions(h);
+  const add=async(name,contactType)=>h.request('/api/directory/people',{method:'POST',token:user.csrfToken,data:{
+   listingFor:'other',contactType,name,address:'',photo:'',phone:'',email:'',subtitle:'',aliasOrType:'',contacts:[{kind:'phone',label:'Office',value:'9000012345'}]
+  }},member);
+  await add('Sample plumbing works','service');
+  await add('Sample plumbing works personal','person');
+  const read=async()=> (await(await h.request('/api/directory?kind=all&q=Sample',{},member)).json()).entries;
+  const item={...data,provider:'Sample plumbing works',phone:'+91 90000 12345',images:['/guide-media/'+'a'.repeat(64)+'.jpg']};
+  await create(h,user,item);
+  await create(h,user,{...item,phone:'9100012345',publish:true});
+  assert.equal((await read()).some(p=>p.servicePhoto),false);
+  const p=await create(h,user,{...item,publish:true});
+  const rows=await read();
+  assert.equal(rows.filter(r=>r.servicePhoto).length,1);
+  const service=rows.find(r=>r.servicePhoto);
+  assert.equal(service.servicePhoto,item.images[0]);
+  assert.equal(service.photo,'');
+  assert.equal((await(await h.request('/api/directory?kind=people&entry='+service.id,{},member)).json()).entry.servicePhoto,item.images[0]);
+  await action(h,p,user,'remove',member);
+  assert.equal((await read()).some(r=>r.servicePhoto),false);
+ }finally{h.sqlite.close();}
+});

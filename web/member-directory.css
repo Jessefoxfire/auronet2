@@ -127,3 +127,5 @@
 .service-reviews [data-review-list] article p{font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;color:#304f62}
 .service-reviews article button{color:#984d40;font-weight:500}
 .service-reviews [hidden]{display:none}
+.directory-service-photo{display:block;margin:0 0 16px;border-radius:12px;overflow:hidden;background:#f1f6f3;cursor:zoom-in}
+.directory-service-photo img{display:block;width:100%;height:clamp(145px,17vw,210px);object-fit:contain}

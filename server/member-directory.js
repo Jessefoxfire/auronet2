@@ -1,4 +1,4 @@
-export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos}){
+export function createMemberDirectory({guidePhotos,serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos}){
  let cachedKey,cachedPayload,task;
  const clean=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
  async function state(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('directory:current').first();return row?JSON.parse(row.value):null;}
@@ -21,7 +21,7 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
   task=snapshot;
   return snapshot;
  }
- function index(record){return {...record,_search:clean([record.name,record.subtitle,record.aliasOrType,record.address,record.email,record.phone,record.category,record.scope,record.website,...(record.contacts||[]).map(c=>c.label+' '+c.value),...(record.executives||[]).map(p=>p.name+' '+p.details)].join(' '))};}
+ function index(record){return {...record,_search:clean([record.name,record.serviceCategory,record.subtitle,record.aliasOrType,record.address,record.email,record.phone,record.category,record.scope,record.website,...(record.contacts||[]).map(c=>c.label+' '+c.value),...(record.executives||[]).map(p=>p.name+' '+p.details)].join(' '))};}
  function allowed(user){if(user.isPublic||!['Admin','Moderator','User'].includes(user.role))throw new HttpError(403,'An approved account is required to view the directory.');}
  const emails=value=>[...new Set((String(value||'').match(/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/gi)||[]).map(v=>v.toLowerCase()))];
  const entryKey=(id,kind='people')=>'directory:entry:'+kind+':'+id;
@@ -83,7 +83,7 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
  async function createEntry(request,env,user,requestId){
   if(request.method!=='POST')throw new HttpError(405,'Method not allowed.');await rateLimit(env,user,'directory-create',5,3600);
   const input=await readBody(request,12000);
-  exactFields(input,['listingFor','contactType','name','subtitle','aliasOrType','address','email','phone','photo','contacts']);
+  exactFields(input,['listingFor','contactType','serviceCategory','name','subtitle','aliasOrType','address','email','phone','photo','contacts']);
   const {listingFor='self'}=input;
   if(!['self','other'].includes(listingFor))throw new HttpError(400,'Choose who the listing is for.');
   const personal=listingFor==='self';
@@ -149,13 +149,49 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
   if(input.contactType!==undefined&&(!contributed||!['auto','person','service'].includes(input.contactType)))
    throw new HttpError(400,'Choose a valid contact type.');
   if(contributed)fields.contactType=input.contactType??prior;
+  if(fields.contactType==='service'&&input.serviceCategory)fields.serviceCategory=categoryLabel(input.serviceCategory);
+ }
+ const trades=[
+  ['Plumber',/\b(?:plumbers?|plumbing)\b/],
+  ['Carpentry',/\b(?:carpenters?|carpentry|woodworking)\b/],
+  ['Tree cutting',/\b(?:tree[ -](?:cutting|surgery|removal|pruning)|arborists?)\b/],
+  ['Electrician',/\b(?:electricians?|electrical (?:services?|repairs?|works?))\b/],
+  ['Gardening',/\b(?:garden(?:ers?|ing| cutting| maintenance)|landscaping|grass cutting|lawn care)\b/],
+  ['Appliance repair',/\b(?:appliances?|fridge|washing machine|refrigerator|electronics? repair|ac repair)\b/],
+  ['Bicycle repair',/\b(?:bicycles?|cycles?|cycling)\b/],
+  ['Mechanic',/\b(?:mechanics?|motorcycles?|scooters?|two[ -]wheelers?|car repairs?|auto repairs?)\b/],
+  ['Taxi',/\b(?:taxis?|cab service|drivers?)\b/],
+  ['Cleaning',/\bclean(?:ers?|ing)\b/],['Pest control',/\bpest control\b/],
+  ['Tailoring',/\btailor(?:s|ing)?\b/],['Catering',/\bcater(?:ers?|ing)\b/],
+  ['Painting',/\bpaint(?:ers?|ing)\b/],['Massage',/\bmassage\b/]
+ ];
+ function categoryLabel(value){
+  const label=field(value,40).replace(/\s+/g,' ');
+  if(label&&!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &'.\/-]*$/u.test(label))throw new HttpError(400,'Enter a short service category, such as Carpentry.');
+  return label;
+ }
+ function categoriesFor(text,custom){
+  const label=clean(custom||text);
+  const inferred=trades.filter(([,re])=>re.test(label)).map(([name])=>name);
+  if(!custom)return inferred;
+  return [trades.find(([name])=>clean(name)===label)?.[0]||(/^plumb(?:er|ers|ing)$/.test(label)?'Plumber':custom)];
+ }
+ const contactCategories=r=>categoriesFor([r.name,r.subtitle,r.aliasOrType,...(r.contacts||[]).map(c=>c.label)].join(' '),r.serviceCategory);
+ async function shortcutCategories(env){
+  const categories=new Set();
+  for(const edit of (await edits(env)).values()){
+   if(!edit.created||!edit.editorMemberId)continue;
+   const record={createdByMember:true,contactType:'auto',...edit.fields};
+   if(isServiceContact(record))for(const name of contactCategories(record))categories.add(name);
+  }
+  return categories;
  }
  function isServiceContact(entry){
   if(!entry.createdByMember||!entry.contactType)return false;
   if(entry.contactType!=='auto')return entry.contactType==='service';
   // Older cards often have only a trade in the name or a labelled phone number.
   const labels=[entry.name,entry.aliasOrType,entry.subtitle,...(entry.contacts||[]).map(c=>c.label)];
-  return labels.some(label=>/\b(?:services?|plumbers?|plumbing|electricians?|carpenters?|mechanics?|repairs?|gardeners?|gardening|landscaping|grass cutting|taxi|cleaning|pest control|technicians?|tailoring|catering)\b/.test(clean(label)));
+  return contactCategories(entry).length>0||labels.some(label=>/\b(?:services?|plumbers?|plumbing|electricians?|carpenters?|mechanics?|repairs?|gardeners?|gardening|landscaping|grass cutting|taxi|cleaning|pest control|technicians?|tailoring|catering)\b/.test(clean(label)));
  }
  function visible(record,edit,user,who,importedPhotos={}){const {_search,...original}=record;return {...original,photo:importedPhotos[record.id]||'',...(edit?.fields||{}),...(record.createdByMember&&edit?.editorMemberId?{contactType:edit.fields.contactType||'auto'}:{}),version:edit?.version||0,canEdit:user.role==='Admin'||who.owns(record)||!!user.memberId&&edit?.editorMemberId===user.memberId,updatedAt:edit?.updatedAt||null};}
  function field(value,max,required=false){if(typeof value!=='string'||value.length>max||required&&!value.trim())throw new HttpError(400,'Check the name and directory details.');return value.trim();}
@@ -172,7 +208,7 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
    await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});return json({photo:'/'+key.replace('directory-photos/','directory-media/')},201);
   }
   if(request.method==='GET')return json({entry});if(request.method!=='PUT')throw new HttpError(405,'Method not allowed.');
-  await rateLimit(env,user,'directory-edit',20,3600);const input=await readBody(request,12000);exactFields(input,['version','name','subtitle','aliasOrType','address','email','phone','photo','contacts','contactType']);
+  await rateLimit(env,user,'directory-edit',20,3600);const input=await readBody(request,12000);exactFields(input,['version','name','subtitle','aliasOrType','address','email','phone','photo','contacts','contactType','serviceCategory']);
   if(!Number.isSafeInteger(input.version)||input.version!==entry.version)throw new HttpError(409,'This listing changed. Reopen the editor before saving.');
   const fields=details(input,entry);
   setContactType(fields,input,!!entry.contactType,entry.contactType);
@@ -274,20 +310,24 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
    if(!record)throw new HttpError(404,'Directory entry not found.');
    if(kind==='units'){
     const entry=unitVisible(record,(await edits(env,'units')).get(id),user);
+    await guidePhotos?.(env,[entry]);
     if(listingType(entry)==='service')await serviceRatings.load(env,user,'directory',[entry]);
     return json({entry});
    }
    const entry=visible(record,overrides.get(id),user,await identity(env,user,data,overrides),await sourcePhotos(env));
+   if(isServiceContact(entry))await guidePhotos?.(env,[entry]);
    if(isServiceContact(entry))await serviceRatings.load(env,user,'directory',[entry]);
    return json({entry});
   }
   if(!['people','units','all'].includes(kind)||(listing&&(kind!=='units'||!['unit','service'].includes(listing)))||!/^\d{1,5}$/.test(rawPage)||Number(rawPage)<1)throw new HttpError(400,'Choose a valid directory page.');
   if(url.searchParams.get('view')==='search'&&kind!=='all')return searchSummaries(env,kind,q,listing);
   const overrides=await edits(env),data=await directoryData(env,overrides),importedPhotos=kind!=='units'?await sourcePhotos(env):{},who=await identity(env,user,data,overrides),unitOverrides=await edits(env,'units'),units=data.units.map(r=>index(unitVisible(r,unitOverrides.get(r.id),user))),people=kind!=='units'?data.people.map(r=>index({...visible(r,overrides.get(r.id),user,who,importedPhotos),...(kind==='all'?{entryKind:'people'}:{})})):[],all=kind==='all'?[...people,...units]:kind==='people'?people:listing?units.filter(r=>listingType(r)===listing):units,categoryOf=r=>kind==='people'||r.entryKind==='people'?r.subtitle:r.category;
-  const {query,nameRank,match}=queryMatcher(q,listing),matches=all.filter(r=>match(r)&&(!category||categoryOf(r)===category)&&(!address||r.address===address));
+  const serviceCategory=clean(url.searchParams.get('serviceCategory'));
+  const {query,nameRank,match}=queryMatcher(q,listing),matches=all.filter(r=>(!serviceCategory||isServiceContact(r)&&contactCategories(r).some(c=>clean(c)===serviceCategory))&&match(r)&&(!category||categoryOf(r)===category)&&(!address||r.address===address));
   if(listing&&query)matches.sort((a,b)=>nameRank(a)-nameRank(b));
   const pages=Math.max(1,Math.ceil(matches.length/30)),page=Math.min(Number(rawPage),pages),start=(page-1)*30;
   const entries=matches.slice(start,start+30).map(({_search,...record})=>record);
+  await guidePhotos?.(env,entries.filter(r=>r.entryKind==='units'||isServiceContact(r)));
   await serviceRatings.load(env,user,'directory',entries.filter(r=>r.entryKind==='units'?listingType(r)==='service':isServiceContact(r)));
   return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries,categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
  }
@@ -333,5 +373,5 @@ export function createMemberDirectory({serviceRatings,HttpError,json,encrypt,dec
   if(added){const value=await encrypt(env,next,sourcePhotosKey),result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,sourcePhotosKey,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(sourcePhotosKey,value).run();if(!result.meta.changes)throw new HttpError(409,'The photo import changed. Retry this batch.');}
   await audit(env,user,'directory.photos.import','success',requestId);return json({added,importedCount:Object.keys(next).length});
  }
- return {api,linkedPerson,linkedAccountId,importApi,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
+ return {api,categoryLabel,categoriesFor,shortcutCategories,linkedPerson,linkedAccountId,importApi,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
 }

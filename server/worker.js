@@ -77,7 +77,7 @@ function headers(nonce) {
   'Content-Security-Policy':[
    "default-src 'none'", `script-src ${nonce?"'nonce-"+nonce+"' 'strict-dynamic'":"'self'"}`, "script-src-attr 'none'",
    "style-src 'self' https://fonts.googleapis.com", "style-src-attr 'none'", "font-src 'self' https://fonts.gstatic.com",
-   "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://aiis.auroville.org.in https://upload.wikimedia.org",
+   "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://lh3.googleusercontent.com https://aiis.auroville.org.in https://upload.wikimedia.org",
    "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com/forestcarpentry_av_since_1981/embed/", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
@@ -259,8 +259,8 @@ const serviceRatings={
   return json({rating:entry.rating,reviewCount:entry.reviewCount,hasReview:entry.hasReview});
  }
 };
-const memberDirectory=createMemberDirectory({serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
-const localGuide=createLocalGuide({serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
+const memberDirectory=createMemberDirectory({guidePhotos:(env,entries)=>localGuide.attachPhotos(env,entries),serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
+const localGuide=createLocalGuide({directory:memberDirectory,serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const newsBulletinCards=createNewsCard(newsCardFont);
 const newsBulletinTasks=new Map();
