@@ -78,7 +78,7 @@ function headers(nonce) {
    "default-src 'none'", `script-src ${nonce?"'nonce-"+nonce+"' 'strict-dynamic'":"'self'"}`, "script-src-attr 'none'",
    "style-src 'self' https://fonts.googleapis.com", "style-src-attr 'none'", "font-src 'self' https://fonts.gstatic.com",
    "img-src 'self' data: https://auronet.auroville.biz https://www.auroville.org.in https://ci6.googleusercontent.com https://aiis.auroville.org.in https://upload.wikimedia.org",
-   "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in https://www.youtube-nocookie.com https://player.vimeo.com", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+   "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' https://radiofeed.auroville.org.in https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com/forestcarpentry_av_since_1981/embed/", "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
    "form-action 'self'", "base-uri 'none'", "object-src 'none'", 'upgrade-insecure-requests'
   ].join('; '),
   'Strict-Transport-Security':'max-age=31536000', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',

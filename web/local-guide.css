@@ -32,3 +32,17 @@
 .guide-map-import p{font-size:13px;margin:6px 0 0}
 .guide-map-import [data-map-status]:not(:empty){font-weight:600;color:#2a5544}
 .guide-location{overflow-wrap:anywhere}
+
+.guide-portfolio{margin:12px 0 18px;border:1px solid #d4e4db;border-radius:10px;background:#f5f9f6;overflow:hidden}
+.guide-portfolio summary{display:flex;align-items:center;gap:12px;padding:11px 14px;color:#32644e;cursor:pointer;list-style:none}
+.guide-portfolio summary::-webkit-details-marker{display:none}
+.guide-portfolio summary:hover{background:#eaf4ed}
+.guide-portfolio summary:focus-visible{outline:2px solid #365caa;outline-offset:-3px}
+.guide-portfolio summary>span{flex:1;min-width:0;font-size:14px;line-height:1.45}
+.guide-portfolio summary small{display:block;font-size:12px;color:#517262}
+.guide-portfolio:not([open]) .guide-gallery-close,.guide-portfolio[open] .guide-gallery-open{display:none}
+.guide-portfolio[open] summary svg:last-child{transform:rotate(180deg)}
+.guide-gallery-frame{background:white;container-type:inline-size}
+.guide-gallery-frame iframe{display:block;width:100%;max-width:540px;margin:auto;height:540px;height:calc(min(66.67cqw,360px) + 226px);border:0}
+.guide-portfolio nav{display:flex;flex-wrap:wrap;gap:8px 16px;padding:12px 14px;font-size:13px}
+.guide-portfolio nav a{color:#306250;text-underline-offset:3px}
