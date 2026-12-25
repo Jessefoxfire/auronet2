@@ -1,4 +1,4 @@
-export function createMemberDirectory({guidePhotos,serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos}){
+export function createMemberDirectory({digest,guidePhotos,serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos}){
  let cachedKey,cachedPayload,task;
  const clean=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
  async function state(env){const row=await env.DB.prepare('SELECT value FROM auronet_settings WHERE key=?').bind('directory:current').first();return row?JSON.parse(row.value):null;}
@@ -331,6 +331,62 @@ export function createMemberDirectory({guidePhotos,serviceRatings,HttpError,json
   await serviceRatings.load(env,user,'directory',entries.filter(r=>r.entryKind==='units'?listingType(r)==='service':isServiceContact(r)));
   return json({kind,ownEntryId:data.people.find(r=>who.owns(r))?.id||null,copiedAt:data.copiedAt,sourceUrl:'https://aiis.auroville.org.in/'+(kind==='people'?'directory':'units'),counts:{people:data.people.length,units:data.units.length},total:matches.length,page,pages,entries,categories:[...new Set(all.map(categoryOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),addresses:[...new Set(all.map(r=>r.address).filter(v=>v&&v!=='None'))].sort((a,b)=>a.localeCompare(b))});
  }
+ // Contact imports are additive. Never rewrite an AIIS record or link a service to an account.
+ function phoneKey(value){
+  const digits=value.replace(/\D/g,'');
+  if(/^91\d{10}$/.test(digits))return digits.slice(2);
+  if(/^0\d{10}$/.test(digits))return digits.slice(1);
+  return digits;
+ }
+ function contactKeys(record){
+  const phones=[record.phone,...(record.contacts||[]).filter(c=>c.kind==='phone').map(c=>c.value)];
+  const mail=[record.email,...(record.contacts||[]).filter(c=>c.kind==='email').map(c=>c.value)];
+  return [...phones.flatMap(p=>String(p||'').split(/[\n,;/|]+/)).map(phoneKey).filter(k=>k.length>=7),...emails(mail.join(' '))];
+ }
+ async function importContacts(request,env,user,requestId){
+  if(user.isPublic||user.role!=='Admin'||!user.memberId)throw new HttpError(403,'Administrator access is required.');
+  if(request.method!=='POST')throw new HttpError(405,'Use POST.');
+  await rateLimit(env,user,'directory-contacts-hour',20,3600);
+  const input=await readBody(request,100000);
+  exactFields(input,['entries','confirm']);
+  if(!Array.isArray(input.entries)||!input.entries.length||input.entries.length>75||typeof input.confirm!=='boolean')
+   throw new HttpError(400,'Choose a file with 1–75 service contacts.');
+  const rows=input.entries.map((row,i)=>{
+   if(!row||typeof row!=='object'||Array.isArray(row))throw new HttpError(400,'Invalid contact '+(i+1)+'.');
+   exactFields(row,['name','subtitle','aliasOrType','address','email','phone','serviceCategory']);
+   const fields=details({subtitle:'',aliasOrType:'',address:'',email:'',photo:'',...row});
+   if(!fields.phone||fields.phone.split('\n').some(p=>!/^\+?[\d ().-]+$/.test(p)||!/^\d{7,15}$/.test(phoneKey(p))))
+    throw new HttpError(400,'Check the phone number for contact '+(i+1)+'.');
+   setContactType(fields,{contactType:'service',serviceCategory:row.serviceCategory},true);
+   return fields;
+  });
+  const people=await edits(env),units=await edits(env,'units'),data=await directoryData(env,people);
+  const seen=new Set();
+  for(const [records,changes] of [[data.people,people],[data.units,units]]){
+   for(const record of records){
+    const current={...record,...changes.get(record.id)?.fields};
+    for(const key of contactKeys(current))seen.add(key);
+   }
+  }
+  const skipped=[],pending=[];
+  for(const [i,fields] of rows.entries()){
+   const keys=contactKeys(fields);
+   // Stable opaque keys also prevent concurrent retries from adding the same primary number twice.
+   const id='person-'+await digest(env,'directory-service:'+keys[0]);
+   if(people.has(id)||keys.some(key=>seen.has(key))){skipped.push(i+1);continue;}
+   keys.forEach(key=>seen.add(key));
+   pending.push({key:entryKey(id),fields});
+  }
+  if(!input.confirm)return json({ready:pending.length,skipped});
+  const statements=await Promise.all(pending.map(async({key,fields})=>{
+   const entry={created:true,fields,editorMemberId:user.memberId,version:1,updatedAt:Date.now()};
+   return env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(key,await encrypt(env,entry,key));
+  }));
+  const results=statements.length?await env.DB.batch(statements):[];
+  const added=results.reduce((n,r)=>n+r.meta.changes,0);
+  await audit(env,user,'directory.contacts.import','success',requestId);
+  return json({added,skipped,total:rows.length});
+ }
  async function importApi(request,env,user,requestId){
   if(user.isPublic||user.role!=='Admin')throw new HttpError(403,'Administrator access is required.');
   const current=await state(env);if(request.method==='GET')return json({revision:current?.revision||'',counts:current?.counts||null,copiedAt:current?.copiedAt||null});
@@ -373,5 +429,5 @@ export function createMemberDirectory({guidePhotos,serviceRatings,HttpError,json
   if(added){const value=await encrypt(env,next,sourcePhotosKey),result=row?await env.DB.prepare('UPDATE auronet_settings SET value=? WHERE key=? AND value=?').bind(value,sourcePhotosKey,row.value).run():await env.DB.prepare('INSERT OR IGNORE INTO auronet_settings (key,value) VALUES (?,?)').bind(sourcePhotosKey,value).run();if(!result.meta.changes)throw new HttpError(409,'The photo import changed. Retry this batch.');}
   await audit(env,user,'directory.photos.import','success',requestId);return json({added,importedCount:Object.keys(next).length});
  }
- return {api,categoryLabel,categoriesFor,shortcutCategories,linkedPerson,linkedAccountId,importApi,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
+ return {api,categoryLabel,categoriesFor,shortcutCategories,linkedPerson,linkedAccountId,importApi,importContacts,media,importPhotos,photoCopy:(request,env,requestId)=>importPhotos(request,env,null,requestId,true)};
 }

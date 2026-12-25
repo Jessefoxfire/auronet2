@@ -259,7 +259,7 @@ const serviceRatings={
   return json({rating:entry.rating,reviewCount:entry.reviewCount,hasReview:entry.hasReview});
  }
 };
-const memberDirectory=createMemberDirectory({guidePhotos:(env,entries)=>localGuide.attachPhotos(env,entries),serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
+const memberDirectory=createMemberDirectory({digest,guidePhotos:(env,entries)=>localGuide.attachPhotos(env,entries),serviceRatings,HttpError,json,encrypt,decrypt,readBody,exactFields,rateLimit,audit,photos:carouselService});
 const localGuide=createLocalGuide({directory:memberDirectory,serviceRatings,HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService,listContent:async env=>(await records(env,'content')).filter(p=>p.visibility==='Public'&&p.status==='Published').slice(0,200)});
 const marketplaceService=createMarketplace({HttpError,json,readBody,exactFields,textField,encrypt,decrypt,rateLimit,audit,photos:carouselService});
 const newsBulletinCards=createNewsCard(newsCardFont);
@@ -485,6 +485,7 @@ export function createWorker({assets,routes,privateData,publicAccess=false}) {
     }
     else if(path.startsWith('/api/profile/telegram/'))response=await telegramProfile.api(request,env,user,path);
     else if(path==='/api/profile'||path.startsWith('/api/profile/'))response=await profileService.api(request,env,user,path,requestId);
+    else if(path==='/api/admin/directory-contacts')response=await memberDirectory.importContacts(request,env,user,requestId);
     else if(path==='/api/admin/directory-import')response=await memberDirectory.importApi(request,env,user,requestId);
     else if(path==='/api/admin/directory-photos')response=await memberDirectory.importPhotos(request,env,user,requestId);
     else if(path==='/api/directory'||path.startsWith('/api/directory/')){

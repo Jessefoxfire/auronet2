@@ -458,3 +458,32 @@ test('Community-added service contacts show ratings in People, All and direct li
   }
  }finally{h.sqlite.close();}
 });
+
+test('Admin service contact import previews, validates, skips matches and appends encrypted cards once',async()=>{
+ const h=await harness();
+ try{
+  const {admin,user}=await sessions(h);
+  const send=(entries,confirm=true,token=admin.csrfToken,who=owner)=>h.request('/api/admin/directory-contacts',{method:'POST',token,data:{entries,confirm}},who);
+  const service={name:'Sample repair shop',phone:'+91 81234 55555\n044 12345678',serviceCategory:'Repair'};
+  const entries=[service,{...service,phone:'8123455555'},{...service,phone:'9000000001'},{...service,phone:'+91 413 1234567'},{...service,phone:'8888888888',email:'Workshop@example.test'}];
+  const count=()=>h.sqlite.prepare("SELECT count(*) n FROM auronet_settings WHERE key LIKE 'directory:entry:people:%'").get().n;
+  assert.equal((await send(entries,true,user.csrfToken,member)).status,403);
+  assert.equal((await send(entries,true,'')).status,403);
+  assert.equal((await send([service,{...service,phone:'--'}])).status,400);
+  assert.equal((await send([{...service,ownerMemberId:'someone'}])).status,400);
+  const preview=await send(entries,false);
+  assert.equal(preview.status,200,await preview.clone().text());
+  assert.deepEqual(await preview.json(),{ready:1,skipped:[2,3,4,5]});
+  assert.equal(count(),0);
+  assert.equal((await (await send(entries)).json()).added,1);
+  assert.equal((await (await send(entries)).json()).added,0);
+  assert.equal(count(),1);
+  assert.ok(!h.sqlite.prepare("SELECT value FROM auronet_settings WHERE key LIKE 'directory:entry:people:%'").get().value.includes(service.name));
+  const view=await (await h.request('/api/directory?kind=all&serviceCategory=Repair',{},member)).json();
+  assert.equal(view.total,1);
+  assert.equal(view.entries[0].phone,service.phone);
+  assert.equal(view.entries[0].canEdit,false);
+  assert.equal(view.entries[0].contactType,'service');
+  assert.deepEqual(view.counts,{people:66,units:1});
+ }finally{h.sqlite.close();}
+});
